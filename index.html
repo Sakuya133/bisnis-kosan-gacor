@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Bisnis Kosan Gacor</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <link type="text/css" rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="loading-screen">
+        <div class="loading-container">
+            <div class="loader"></div>
+            <div class="loading-text">Loading Game...</div>
+            <div class="loading-progress">0%</div>
+        </div>
+    </div>
+    <div id="ui-wrapper">
+        <div id="stats-container"></div>
+        <div id="info">
+            WASD to move<br/>
+            Press G to toggle the GUI and UI overlay<br/>
+            Press V to toggle view mode
+        </div>
+    </div>
+    <div id="container"></div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.163.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.163.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>
