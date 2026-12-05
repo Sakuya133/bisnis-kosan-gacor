@@ -81,13 +81,3 @@ Gravitasi & pergerakan objek, collision bola↔dunia (static + door Octree) & bo
 Menyimpan `visibilitySettings` (viewMode, cameraFar) yang dipakai kamera & GUI. Loader dunia
 demo lama tidak lagi dipanggil (digantikan `world/assembleKos.js`).
 
-## Catatan
-
-- **Yang di-push ke repo ini**: kode interaksi/web app + karakter (`assets/Soldier.glb`). Kit
-  model Blender (`../export/`) tidak termasuk — dihubungkan lewat symlink `export` saat dev lokal.
-- **Koreksi data kit (ditangani di kode, `export/` tidak diubah)**: sebagian aset katalog
-  mesh visualnya masih "terparkir" jauh di sumbu +X — otomatis dipusatkan ulang ke X=0 saat dirakit
-  (`assembleKos.js`). Beberapa collider perabot berukuran tak wajar (20–35 m) dilewati octree &
-  disembunyikan dari render. Lihat `docs/STEP1_REPORT.md`.
-- **Randomness**: default `VARIATION=false` → isi tiap kamar deterministik (pakai preset teruji),
-  jadi tampilan kamar konsisten tiap load.
