@@ -4,7 +4,6 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { GRAVITY } from '../physics/physics.js';
 import { visibilitySettings } from '../utils/loader.js';
 
-// --- Player State ---
 const playerCollider = new Capsule(new THREE.Vector3(0, 0.35, 0), new THREE.Vector3(0, 1, 0), 0.35);
 const playerVelocity = new THREE.Vector3();
 const playerDirection = new THREE.Vector3();
@@ -14,14 +13,15 @@ let playerOnFloor = false;
 let mouseTime = 0;
 let isRunning = false;
 
-// Scene references
+let _spawnPos = new THREE.Vector3(0, 0, 0);
+let _spawnYaw = 0;
+
 let _scene;
 let _camera;
 let _playerCollider;
 let _playerDirection;
 let _spheres;
 
-// Third-person helpers
 const cameraTarget = new THREE.Vector3();
 const cameraOffset = new THREE.Vector3();
 const cameraUp = new THREE.Vector3(0, 1, 0);
@@ -33,7 +33,6 @@ const tempVector = new THREE.Vector3();
 let _cameraYaw = 0;
 let _cameraPitch = 0.15;
 
-// Character model
 const playerGroup = new THREE.Group();
 let playerModel = null;
 let mixer = null;
@@ -41,10 +40,9 @@ let actions = {};
 let currentAction = null;
 let modelReady = false;
 
-// Sphere throwing state
 let sphereIdx = 0;
 
-const MODEL_OFFSET = new THREE.Vector3(0, -1.0, 0); // Roughly align model feet with collider
+const MODEL_OFFSET = new THREE.Vector3(0, -1.0, 0);
 const CAMERA_DISTANCE_THIRD = 6;
 const CAMERA_HEIGHT_THIRD = 2.8;
 const CAMERA_DISTANCE_FIRST = 0.2;
@@ -84,7 +82,6 @@ function clampCameraPitch() {
     _cameraPitch = THREE.MathUtils.clamp(_cameraPitch, min, max);
 }
 
-// --- Input Handling ---
 function initPlayerControls(scene, camera, collider, direction, spheres) {
     _scene = scene;
     _camera = camera;
@@ -178,11 +175,10 @@ function onKeyUp(event) {
     keyStates[event.code] = false;
 }
 
-// --- Character Loading ---
 function loadCharacter() {
     const loader = new GLTFLoader();
     loader.load(
-        'https://threejs.org/examples/models/gltf/Soldier.glb',
+        './assets/Soldier.glb',
         (gltf) => {
             playerModel = gltf.scene;
             playerModel.traverse((child) => {
@@ -192,7 +188,6 @@ function loadCharacter() {
                 }
             });
 
-            // Align initial orientation to face forward (positive Z)
             playerModel.rotation.y = Math.PI;
 
             playerGroup.add(playerModel);
@@ -256,20 +251,38 @@ function setAction(name) {
     }
 }
 
-// --- Player Movement & Collision ---
-function playerCollisions(worldOctree) {
-    const result = worldOctree.capsuleIntersect(_playerCollider);
+function setPlayerSpawn(pos, lookDir) {
+    _spawnPos.copy(pos);
+    if (lookDir) _spawnYaw = Math.atan2(-lookDir.x, -lookDir.z);
+    respawn();
+}
+
+function respawn() {
+    _playerCollider.start.set(_spawnPos.x, _spawnPos.y + 0.35, _spawnPos.z);
+    _playerCollider.end.set(_spawnPos.x, _spawnPos.y + 1.0, _spawnPos.z);
+    _playerCollider.radius = 0.35;
+    playerVelocity.set(0, 0, 0);
+    _cameraYaw = _spawnYaw;
+    _cameraPitch = 0.15;
+    if (_camera) {
+        updateCameraTarget();
+        updateCameraFollow(0);
+    }
+    alignCharacterWithCollider();
+}
+
+function playerCollisions(octrees) {
     playerOnFloor = false;
-
-    if (result) {
-        playerOnFloor = result.normal.y > 0;
-
-        if (!playerOnFloor) {
-            playerVelocity.addScaledVector(result.normal, -result.normal.dot(playerVelocity));
-        }
-
-        if (result.depth >= 1e-10) {
-            _playerCollider.translate(result.normal.multiplyScalar(result.depth));
+    const list = Array.isArray(octrees) ? octrees : [octrees];
+    for (const octree of list) {
+        if (!octree) continue;
+        const result = octree.capsuleIntersect(_playerCollider);
+        if (result) {
+            if (result.normal.y > 0) playerOnFloor = true;
+            else playerVelocity.addScaledVector(result.normal, -result.normal.dot(playerVelocity));
+            if (result.depth >= 1e-10) {
+                _playerCollider.translate(result.normal.multiplyScalar(result.depth));
+            }
         }
     }
 }
@@ -403,25 +416,15 @@ function controls(deltaTime) {
     }
 }
 
-// --- Teleport ---
 function teleportPlayerIfOob() {
     if (!_playerCollider || !_camera) return;
 
     if (_playerCollider.end.y <= -25) {
-        console.log('Player fell out of bounds, teleporting...');
-        _playerCollider.start.set(0, 0.35, 0);
-        _playerCollider.end.set(0, 1, 0);
-        _playerCollider.radius = 0.35;
-        playerVelocity.set(0, 0, 0);
-        _cameraYaw = 0;
-        _cameraPitch = 0.15;
-        alignCharacterWithCollider();
-        updateCameraTarget();
-        updateCameraFollow(0);
+        console.log('Player fell out of bounds, respawning...');
+        respawn();
     }
 }
 
-// --- Export ---
 export {
     playerCollider,
     playerVelocity,
@@ -429,5 +432,6 @@ export {
     keyStates,
     initPlayerControls,
     updatePlayer,
-    teleportPlayerIfOob
+    teleportPlayerIfOob,
+    setPlayerSpawn
 };
