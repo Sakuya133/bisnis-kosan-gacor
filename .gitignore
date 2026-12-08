@@ -1,8 +1,4 @@
 .vscode
 
-# Symlink ke kit model (../export) — hanya untuk dev lokal, bukan bagian repo web.
-# Lihat README (Menjalankan) untuk cara membuatnya.
-/export
-
 # Artefak sementara
 test_headless.html

@@ -1,8 +1,8 @@
 # Bisnis Kosan Gacor — Virtual Tour Kos 4 Kamar
 
 Web app Three.js (three@0.163.0, tanpa bundler) yang merakit sebuah kos 4 kamar dari
-**kit model** di `../export/` (hasil Blender), lalu menjalankannya sebagai tur
-FPS/third-person. Lihat `../export/HANDOFF.md` untuk spesifikasi kit.
+**kit model** di `export/` (hasil Blender, ikut di repo), lalu menjalankannya sebagai tur
+FPS/third-person. Lihat `export/HANDOFF.md` untuk spesifikasi kit.
 
 > **`three` di-vendor lokal** di `vendor/three/` (importmap menunjuk ke sana) dan karakter
 > `assets/Soldier.glb` juga lokal — jadi app **tidak butuh internet** sama sekali. (Memakai
@@ -10,18 +10,18 @@ FPS/third-person. Lihat `../export/HANDOFF.md` untuk spesifikasi kit.
 
 ## Menjalankan
 
-Butuh server statis (ES modules + importmap tidak jalan dari `file://`). Kit model berada
-di folder `../export/`; agar bisa diakses dari web root, dibuat **symlink** `export`:
+Semua yang dibutuhkan sudah ada di repo — cukup clone lalu jalankan server statis
+(ES modules + importmap **tidak** jalan kalau `index.html` dibuka langsung dari `file://`):
 
 ```bash
+git clone <url-repo>
 cd bisnis-kosan-gacor
-ln -s ../export export          # sekali saja (symlink di-gitignore)
 python3 -m http.server 8000     # atau: npx serve .
 # buka http://localhost:8000
 ```
 
-> Memilih symlink (bukan menyalin) agar kit tetap satu sumber & tidak menggandakan ~1,3 MB
-> GLB. `export` ada di `.gitignore` karena menunjuk ke luar repo.
+> Kit model (`export/`, ~1,5 MB) disalin dari hasil export Blender. Kalau kit di-export
+> ulang, salin lagi isinya ke `export/` lalu commit.
 
 ## Kontrol
 
