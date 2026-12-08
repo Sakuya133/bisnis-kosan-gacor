@@ -103,6 +103,36 @@ export async function assembleKos(scene) {
     return world;
 }
 
+const MODEL_OVERRIDES = {
+    chair: './assets/bedroom/chair.glb',
+    desk: './assets/bedroom/desk.glb',
+    bed_single: './assets/bedroom/single_bed.glb',
+    bed_double: './assets/bedroom/double_bed.glb',
+    nightstand: './assets/bedroom/nightstand1.glb',
+    wardrobe_2door: './assets/bedroom/wardrobe2.glb', 
+    wardrobe_tall: './assets/bedroom/wardrobe_thin.glb',
+    wardrobe_sliding: './assets/bedroom/wardrobe2.glb',
+    shelf_floating: './assets/bedroom/shelf.glb',
+    wall_shelf: './assets/bedroom/shelf.glb',
+    ac_split: './assets/bedroom/air_conditioner.glb',
+
+    toilet_duduk: './assets/bathroom/toilet.glb',
+    toilet_jongkok: './assets/bathroom/toilet_squat.glb',
+    gentong: './assets/bathroom/baskom.glb',
+    bak_putih: './assets/bathroom/baskom.glb',
+    shower_column: './assets/bathroom/shower1.glb',
+    shower_glass: './assets/bathroom/shower2.glb',
+};
+
+const texturedAssets = [
+    'chair', 'desk', 'bed_single', 'bed_double',
+    'nightstand', 'wardrobe_2door', 'wardrobe_tall',
+    'wardrobe_sliding', 'shelf_floating', 'wall_shelf',
+    'ac_split', 'toilet_duduk', 'toilet_jongkok',
+    'gentong', //'bak_putih', 
+    'shower_column', 'shower_glass'
+];
+
 export async function fillAllRooms(world, seedBump = 0) {
     for (const rg of world.roomGroups) {
 
@@ -130,7 +160,10 @@ export async function fillAllRooms(world, seedBump = 0) {
         for (const [slotName, assetName] of chosen) {
             const slotDef = world.slots.get(slotName);
             if (!slotDef) { console.warn(`[assembleKos] slot tak dikenal: ${slotName}`); continue; }
-            const raw = await loadGLB(`${EXPORT}/catalog/${assetName}.glb`);
+            //const raw = await loadGLB(`${EXPORT}/catalog/${assetName}.glb`);
+
+            const modelPath = MODEL_OVERRIDES[assetName] || `${EXPORT}/catalog/${assetName}.glb`;
+            const raw = await loadGLB(modelPath);
 
             const cx = visualCenterX(raw);
             if (Math.abs(cx) > 0.5) {
@@ -143,12 +176,44 @@ export async function fillAllRooms(world, seedBump = 0) {
 
             const asset = new THREE.Group();
             asset.add(raw);
-            asset.position.set(slotDef.pos[0], slotDef.pos[1], slotDef.pos[2]);
-            asset.rotation.y = deg2rad(slotDef.rot_y_deg || 0);
+            asset.scale.setScalar(0.8);
+            asset.position.set(
+                slotDef.pos[0] 
+                + ( assetName === 'desk' ? 0.3 : 
+                    assetName === 'chair' ? 0.2 : 
+                    assetName === 'bed_single' ? -0.7 : 
+                    assetName === 'bed_double' ? -0.5 : 
+                    assetName === 'nightstand' ? -0.2 : 
+                    assetName === 'wall_shelf' ? -0.1 : 
+                    assetName === 'wardrobe_sliding' ? 0.3 : 
+                    assetName === 'wardrobe_2door' ? 0.3 : 
+                    assetName === 'wardrobe_tall' ? 0.2 : 
+                    assetName === 'gentong' ? 0.4 : 
+                    assetName === 'bak_putih' ? 0.4 : 
+                    assetName === 'toilet_jongkok' ? 0.3 : 
+                    assetName === 'toilet_duduk' ? 0.4 : 0), 
+                slotDef.pos[1] + 
+                    (assetName === 'shower_column' ? 1.4 :
+                    assetName === 'shower_glass' ? 1.9 :  0), 
+                slotDef.pos[2] + 
+                    (assetName === 'desk' ? 0.3 : 
+                    assetName === 'shower_glass' ? 0.1 :
+                    assetName === 'chair' ? 0.2 : 0));
+            asset.rotation.y = deg2rad(slotDef.rot_y_deg || 0)
+                + (assetName === 'chair' ? Math.PI : 0);
+
 
             let dims = null;
+
+            const preserveTexture = texturedAssets.includes(assetName);
+
             raw.traverse((o) => {
                 o.userData.roomNumber = r.number;
+
+                if (o.isMesh && texturedAssets.includes(assetName)) {
+                    o.userData.preserveMaterials = true;
+                }
+
                 if (o.userData && o.userData.category && o.userData.w !== undefined) {
                     dims = { w: o.userData.w, d: o.userData.d, h: o.userData.h };
                 }

@@ -103,6 +103,8 @@ export function applyMaterials(root) {
     root.traverse((o) => {
         if (!o.isMesh) return;
         if (o.name && o.name.startsWith('col_')) { o.visible = false; return; }
+        if (o.userData.preserveMaterials) return;
+
         const roomNumber = o.userData?.roomNumber;
         const m = pickMaterial(o.name, roomNumber);
         if (m) {
