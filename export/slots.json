@@ -1,0 +1,202 @@
+[
+  {
+    "name": "slot_ac",
+    "pos": [
+      1.5,
+      3.2,
+      -0.55
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "ac_split"
+    ],
+    "max_w": 80
+  },
+  {
+    "name": "slot_bathmat",
+    "pos": [
+      -2.0,
+      0.0,
+      0.8
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "bath_mat"
+    ],
+    "max_w": 60
+  },
+  {
+    "name": "slot_bed_L",
+    "pos": [
+      1.5,
+      0.0,
+      0.3
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "bed_single"
+    ],
+    "max_w": 100
+  },
+  {
+    "name": "slot_bed_R",
+    "pos": [
+      1.5,
+      0.0,
+      -1.4
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "bed_single"
+    ],
+    "max_w": 100
+  },
+  {
+    "name": "slot_bed_main",
+    "pos": [
+      1.5,
+      0.0,
+      -0.55
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "bed_double"
+    ],
+    "max_w": 160
+  },
+  {
+    "name": "slot_chair",
+    "pos": [
+      -1.1,
+      0.0,
+      -0.2
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "chair"
+    ],
+    "max_w": 45
+  },
+  {
+    "name": "slot_desk",
+    "pos": [
+      -1.5,
+      0.0,
+      -0.2
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "desk"
+    ],
+    "max_w": 120
+  },
+  {
+    "name": "slot_headpanel",
+    "pos": [
+      1.5,
+      0.0,
+      -0.55
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "headboard_panel"
+    ],
+    "max_w": 280
+  },
+  {
+    "name": "slot_nightstand",
+    "pos": [
+      1.5,
+      0.0,
+      -0.55
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "nightstand"
+    ],
+    "max_w": 40
+  },
+  {
+    "name": "slot_shelf_float",
+    "pos": [
+      -1.5,
+      1.2,
+      -0.2
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "shelf_floating"
+    ],
+    "max_w": 90
+  },
+  {
+    "name": "slot_shower",
+    "pos": [
+      -2.3,
+      0.0,
+      -0.0
+    ],
+    "rot_y_deg": 0,
+    "accepts": [
+      "shower_column",
+      "shower_glass"
+    ],
+    "max_w": 90
+  },
+  {
+    "name": "slot_toilet",
+    "pos": [
+      -3.0,
+      0.08,
+      1.6
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "toilet_duduk",
+      "toilet_jongkok"
+    ],
+    "max_w": 55
+  },
+  {
+    "name": "slot_wallshelf",
+    "pos": [
+      1.5,
+      1.8,
+      -0.55
+    ],
+    "rot_y_deg": -90,
+    "accepts": [
+      "wall_shelf"
+    ],
+    "max_w": 120
+  },
+  {
+    "name": "slot_wardrobe",
+    "pos": [
+      -1.5,
+      0.0,
+      -1.4
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "wardrobe_2door",
+      "wardrobe_tall",
+      "wardrobe_sliding"
+    ],
+    "max_w": 120
+  },
+  {
+    "name": "slot_water",
+    "pos": [
+      -3.0,
+      0.08,
+      0.95
+    ],
+    "rot_y_deg": 90,
+    "accepts": [
+      "gentong",
+      "bak_putih"
+    ],
+    "max_w": 60
+  }
+]
