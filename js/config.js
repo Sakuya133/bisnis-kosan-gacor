@@ -2,6 +2,12 @@
 // bukan menulis angka sendiri. Satuan: meter, detik, derajat bila disebut.
 
 export const CONFIG = {
+    // ---------------------------------------------------------------- arsitektur
+    ARCH: {
+        SCALE: 1.35,               // skala horizontal (XZ) grup arsitektur; perabot tidak diskala (Fase C)
+        ROOM_PITCH: 4.0,           // jarak antar-kamar di kit (m, sebelum skala): offset kamar k = -k·PITCH·SCALE
+    },
+
     // ---------------------------------------------------------------- fisika & pemain
     PHYSICS: {
         GRAVITY: 30,
@@ -37,8 +43,10 @@ export const CONFIG = {
         LIFETIME: 12,              // detik sebelum bola kembali ke pool
     },
     CAMERA: {
-        FOV: 70,
-        NEAR: 0.1,
+        FOV: 75,                   // default; bisa diubah di Pengaturan (FOV_MIN–FOV_MAX)
+        FOV_MIN: 60,
+        FOV_MAX: 90,
+        NEAR: 0.05,
         FAR: 1000,
         THIRD_DISTANCE: 6,
         THIRD_DISTANCE_MIN: 2.5,
@@ -64,13 +72,29 @@ export const CONFIG = {
     // ---------------------------------------------------------------- pencahayaan
     LIGHTING: {
         HEMI: { sky: 0xcfe2f0, ground: 0x5a5248, intensity: 0.55 },
-        SUN: { color: 0xfff2de, intensity: 2.3, pos: [-4, 20, 10], target: [0, 0, -6], mapSize: 2048, bias: -0.0004, normalBias: 0.02 },
+        // pos/target/extent dalam koordinat kit (sebelum ARCH.SCALE); lighting.js mengalikan X/Z dengan skala.
+        SUN: { color: 0xfff2de, intensity: 2.3, pos: [-4, 20, 10], target: [0, 0, -6], mapSize: 2048, bias: -0.0004, normalBias: 0.02,
+               extent: 16, near: 1, far: 80 },
         POINT: {
             room: { color: 0xfff1d6, intensity: 12, distance: 7 },
             bath: { color: 0xfdeccb, intensity: 6, distance: 7 },
             corr: { color: 0xfff1d6, intensity: 10, distance: 8 },
         },
         BULB_EMISSIVE: 1.4,
+    },
+
+    // ---------------------------------------------------------------- properti kecil (props.js)
+    PROPS: {
+        SWITCH: { HEIGHT: 1.2, GAP: 0.12, W: 0.08, H: 0.12, D: 0.02 },  // saklar di sisi gagang pintu kamar
+        PLATE: { W: 0.14, H: 0.105 },                                  // pelat nomor kamar
+    },
+
+    // ---------------------------------------------------------------- tekstur prosedural (CanvasTexture)
+    TEXTURES: {
+        CANVAS: 512,               // resolusi kanvas = 1 m × 1 m (UV kit world-scale: 1 tile = 1 m)
+        FLOOR_TILE: 0.5,           // ubin keramik kamar 50 × 50 cm
+        PLANK_WIDTH: 0.2,          // papan kayu koridor 20 cm
+        ANISOTROPY: 8,
     },
 
     // ---------------------------------------------------------------- debug & ukur

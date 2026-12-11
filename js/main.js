@@ -13,6 +13,7 @@ import { visibilitySettings } from './utils/loader.js';
 
 import { assembleKos, fillAllRooms } from './world/assembleKos.js';
 import { applyMaterials } from './world/materials.js';
+import { setMaxAnisotropy } from './world/textures.js';
 import { addProps } from './world/props.js';
 import { setupLighting } from './world/lighting.js';
 import { createCollisionSystem } from './world/collision.js';
@@ -29,6 +30,7 @@ let colliderView = null;
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
 const kos = {
     ready: false,
+    archScale: CONFIG.ARCH.SCALE,
     renderer, scene, camera, probe,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
@@ -115,6 +117,7 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         status('Merakit kamar & memuat model…');
         world = await assembleKos(scene);
         status('Memasang material…');
+        setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
         addProps(world);
         status('Menyiapkan pencahayaan & collision…');

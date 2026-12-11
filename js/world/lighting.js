@@ -1,34 +1,37 @@
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
 
+// Cahaya: hemisphere + matahari (bayangan) + PointLight per empty light_* (posisi dunia, sudah ikut ARCH.SCALE).
 export function setupLighting(scene, world) {
+    const L = CONFIG.LIGHTING;
+    const S = CONFIG.ARCH.SCALE;
 
-    const hemi = new THREE.HemisphereLight(0xcfe2f0, 0x5a5248, 0.55);
+    const hemi = new THREE.HemisphereLight(L.HEMI.sky, L.HEMI.ground, L.HEMI.intensity);
     scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff2de, 2.3);
-    sun.position.set(-4, 20, 10);
+    const sun = new THREE.DirectionalLight(L.SUN.color, L.SUN.intensity);
+    sun.position.set(L.SUN.pos[0] * S, L.SUN.pos[1], L.SUN.pos[2] * S);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(L.SUN.mapSize, L.SUN.mapSize);
     const cam = sun.shadow.camera;
-    cam.near = 1; cam.far = 80;
-    cam.left = -16; cam.right = 16; cam.top = 16; cam.bottom = -16;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.02;
+    const e = L.SUN.extent * S;
+    cam.near = L.SUN.near; cam.far = L.SUN.far;
+    cam.left = -e; cam.right = e; cam.top = e; cam.bottom = -e;
+    sun.shadow.bias = L.SUN.bias;
+    sun.shadow.normalBias = L.SUN.normalBias;
 
-    sun.target.position.set(0, 0, -6);
+    sun.target.position.set(L.SUN.target[0] * S, L.SUN.target[1], L.SUN.target[2] * S);
     scene.add(sun);
     scene.add(sun.target);
 
-    for (const L of world.lights) {
-        const warm = L.kind === 'bath' ? 0xfdeccb : 0xfff1d6;
-        const intensity = L.kind === 'corr' ? 10 : (L.kind === 'bath' ? 6 : 12);
-        const distance = L.kind === 'corr' ? 8 : 7;
-        const p = new THREE.PointLight(warm, intensity, distance, 2);
-        p.position.copy(L.worldPos);
+    for (const lt of world.lights) {
+        const P = L.POINT[lt.kind] || L.POINT.room;
+        const p = new THREE.PointLight(P.color, P.intensity, P.distance, 2);
+        p.position.copy(lt.worldPos);
         p.castShadow = false;
-        p.visible = L.on;
+        p.visible = lt.on;
         scene.add(p);
-        L.pointLight = p;
+        lt.pointLight = p;
     }
 
     return { hemi, sun };

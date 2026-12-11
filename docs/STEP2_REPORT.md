@@ -113,3 +113,62 @@ Rencana cadangan `three-mesh-bvh` **tidak dikerjakan** karena Octree sudah lolos
 
 Bola −0,7 ms dan interaksi −0,15 ms per frame. Waktu render belum berubah (itu bagian Fase F). Octree: statis
 89 mesh / 4.948 segitiga / 0,54 s (sekali), perabot 37 kotak / 444 segitiga / 5 ms, pintu 108 segitiga.
+
+## Fase C — Ruangan lebih lega — PASS
+
+### Yang diubah
+
+- `CONFIG.ARCH.SCALE = 1.35`. Grup arsitektur (shell kamar, `r01_extras`, koridor, eksterior) diberi `scale (S, 1, S)`,
+  dan offset kamar menjadi z = −4·k·S. Hasilnya setara dengan skala terhadap titik asal dunia; tinggi tidak berubah.
+  Daun pintu berputar di sumbu Y, dan skala XZ yang seragam komutatif dengan rotasi Y, jadi pintu tidak terdistorsi saat
+  membuka.
+- **Perabot tidak diskala.** Posisi slot menjadi (x·S, y, z·S). Koreksi pivot per model dari tim di Step 1 tidak diskala,
+  karena itu koreksi model, bukan jarak ruangan. Perabot tetap menempel di dinding yang sama.
+- Benda yang ikut pindah tapi tidak boleh melebar (pohon, tanaman, pelat nomor pintu) diberi skala balik (1/S, 1, 1/S).
+- **Kompensasi repeat tekstur.** UV kit berskala dunia (lantai 3×4 m ↔ UV 3×4). Lantai/plafon memakai repeat (S, S),
+  dinding (S, 1), lewat `archVariant()` di `js/world/textures.js` (clone tekstur, gambar sumber dipakai bersama). Supaya
+  kompensasinya terlihat dan teruji, lantai kini bertekstur prosedural (`CanvasTexture`, tanpa unduhan): keramik 50 cm
+  (kamar), papan kayu 20 cm (koridor), granit (KM), dan plester halus di semua dinding.
+- **Kamera.** FOV 75 dan near 0,05 dari `CONFIG.CAMERA`; rentang FOV 60–90 untuk menu Pengaturan di Fase I.
+  `lighting.js` kini membaca `CONFIG.LIGHTING`; frustum bayangan matahari ikut diskala.
+- **Saklar lampu** diturunkan dari bbox daun pintu: dinding dalam, sisi gagang, 12 cm dari tepi daun, tinggi 1,2 m. Di
+  Step 1 saklar ada di (1,47; 1,1; 1,3), tepat di dalam bukaan pintu.
+- **Z-fighting atap KM** dengan dinding barat kamar diperbaiki (lihat `BLENDER_ISSUES.md` #6).
+- `tools/perf.mjs`: pose ditulis dalam koordinat kit lalu dikali `__kos.archScale`, jadi "kamar-02" tetap di tengah
+  kamar 02 sebelum dan sesudah skala.
+
+### Uji (`node tools/selftest.mjs`) — 40/40 lolos, console 0 error
+
+Grup baru `arch`, 10 uji, semuanya lolos:
+
+| Uji | Hasil |
+|---|---|
+| Ukuran kamar | 4,050 × 5,400 m (target ≈ 4,05 × 5,4) |
+| Lebar koridor | 1,350 m, panjang 22,95 m (target ≈ 1,35) |
+| Lebar pintu kamar | 1,148 m, tinggi 2,10 m (target ≈ 1,15) |
+| Kamar bersambung, koridor menempel dinding timur | celah 0,0 cm |
+| Collider 9 pintu menempel di daunnya | selisih maks < 3 cm (sumbu tipis: pusat) |
+| 45 collider dinding kit menempel di mesh visualnya | selisih maks 0,0 cm |
+| 12 lampu (`light_*`) di dalam ruangnya | semua di dalam |
+| `spawn_player` di koridor, semua empty `slot_*` di kamar/KM | spawn (2,70; 0; 3,24) |
+| Saklar di dinding sisi gagang dan bisa ditarget E | 4/4 |
+| Pintu kamar bisa ditarget E dari koridor | 4/4 |
+
+Grup `collision` (30 uji Fase B) tetap lolos semua di dunia yang sudah diskala. Pemeriksaan visual F4 (wireframe collider
+di kamar dan koridor) juga cocok dengan dinding, pintu, dan perabot.
+
+Catatan: "first person" Step 1 sebenarnya kamera 1 m di atas kepala yang menatap ke bawah (offset (0, 1, 0,2) diputar
+pitch). Untuk pemeriksaan visual Fase C kamera ditempatkan langsung. Kamera ditulis ulang di Fase G.
+
+### Performa sesudah Fase C (1920×1080 @ 1,25, pose ikut diskala)
+
+| Pose | fps | render ms | draw call | segitiga | PointLight | CPU ms/frame |
+|---|---|---|---|---|---|---|
+| koridor-spawn | 43,6 | 2,8 / 2,9 | 543 | 3.264.024 | 12 | pemain 0,30 · bola 0,01 · interaksi 0,08 · render 4,37 |
+| kamar-02 | 48,7 | 2,4 / 2,6 | 447 | 2.909.196 | 12 | pemain 0,25 · bola 0,00 · interaksi 0,09 · render 3,76 |
+| halaman-depan | 50,9 | 2,8 / 3,1 | 543 | 3.264.024 | 12 | pemain 0,27 · bola 0,01 · interaksi 0,09 · render 4,08 |
+
+Tidak ada perubahan berarti. Selisih fps koridor (46,3 → 43,6) masih dalam variasi antar-run headless (Fase A: 43,8–49,0
+untuk pose yang sama); draw call dan waktu render sama. Tekstur prosedural menambah 4 tekstur (±1 MB VRAM). Octree statis
+naik dari 4.948 ke 7.084 segitiga karena dinding yang lebih lebar dipecah lebih banyak (pembangunan 0,7 s, sekali saat
+muat).

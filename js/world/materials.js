@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import { floorTileTexture, woodPlankTexture, graniteTexture, plasterTexture, archVariant } from './textures.js';
+
+// Permukaan arsitektur (sudah diskala (S,1,S)) memakai varian tekstur dengan repeat terkompensasi:
+// lantai/plafon (S,S), dinding (S,1). Lihat textures.js.
+const floorMap = (tex) => archVariant(tex, 'floor');
+const wallMap = () => archVariant(plasterTexture(), 'wall');
 
 const ROOM_WALL_TINTS = {
     '01': 0xF3ECE0,
@@ -14,12 +20,12 @@ function mat(key, factory) {
 }
 
 const M = {
-    wallDefault: () => mat('wallDefault', () => new THREE.MeshStandardMaterial({ color: 0xF2ECE2, roughness: 0.95, metalness: 0, side: THREE.DoubleSide })),
-    wallMaroon: () => mat('wallMaroon', () => new THREE.MeshStandardMaterial({ color: 0x6B3A35, roughness: 0.9, side: THREE.DoubleSide })),
+    wallDefault: () => mat('wallDefault', () => new THREE.MeshStandardMaterial({ color: 0xF2ECE2, map: wallMap(), roughness: 0.95, metalness: 0, side: THREE.DoubleSide })),
+    wallMaroon: () => mat('wallMaroon', () => new THREE.MeshStandardMaterial({ color: 0x6B3A35, map: wallMap(), roughness: 0.9, side: THREE.DoubleSide })),
     ceiling: () => mat('ceiling', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 1, side: THREE.DoubleSide })),
-    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xDADDE0, roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
-    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xA0623A, roughness: 0.7, side: THREE.DoubleSide })),
-    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0x3A3B3D, roughness: 0.5, side: THREE.DoubleSide })),
+    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(floorTileTexture()), roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
+    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(woodPlankTexture()), roughness: 0.7, side: THREE.DoubleSide })),
+    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(graniteTexture()), roughness: 0.5, side: THREE.DoubleSide })),
     granite: () => mat('granite', () => new THREE.MeshStandardMaterial({ color: 0x6E6A66, roughness: 0.6 })),
     tile: () => mat('tile', () => new THREE.MeshStandardMaterial({ color: 0xF4F4F2, roughness: 0.4 })),
     wood: () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0xC9A27E, roughness: 0.7 })),
@@ -58,7 +64,7 @@ function pickMaterial(name, roomNumber) {
     if (/wall/i.test(name)) {
         if (roomNumber && ROOM_WALL_TINTS[roomNumber]) {
             const key = `wallRoom_${roomNumber}`;
-            return mat(key, () => new THREE.MeshStandardMaterial({ color: ROOM_WALL_TINTS[roomNumber], roughness: 0.95, side: THREE.DoubleSide }));
+            return mat(key, () => new THREE.MeshStandardMaterial({ color: ROOM_WALL_TINTS[roomNumber], map: wallMap(), roughness: 0.95, side: THREE.DoubleSide }));
         }
         return M.wallDefault();
     }

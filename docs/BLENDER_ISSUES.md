@@ -10,6 +10,7 @@ di sumber Blender (lalu export ulang) akan membuat workaround tidak diperlukan l
 | 3 | Visual beberapa aset katalog "terparkir" jauh di sumbu X (mis. `bak_putih_body` x≈33 m, `bed_double_frame` x≈10 m, `wardrobe_sliding_body` x≈13 m dan melayang y≈0,94 m) | Aset muncul di luar kamar | Step 1: koreksi X (`visualCenterX`). **Fase D**: origin dinormalisasi dari Box3 visual (tengah-belakang-bawah) | Pindahkan mesh ke origin induk (0,0,0) |
 | 4 | Collider katalog rusak (dimensi 20–35 m, melar dari origin ke posisi terparkir) | Octree hang / perabot tak bisa dilewati | Step 1: collider > 8 m dilewati. **Fase B**: collider perabot dibuat ulang dari Box3 visual; `col_*` > 1,5× bbox visual diabaikan dan dicatat | Regenerasi `col_<aset>` seukuran bbox aset |
 | 5 | `export/catalog/{bed_single,chair,desk}.glb` ditimpa model bertekstur (commit `02af94b`, 1–8 MB, chair 264 rb segitiga) | Kit katalog tidak lagi sesuai HANDOFF (tanpa `col_*`, tanpa extras dimensi) | Model bertekstur dibaca dari `assets/`; katalog hanya cadangan | Kembalikan versi kit asli di `export/catalog/`, simpan model bertekstur di `assets/` saja |
+| 6 | Muka ujung `ext_roof_bath_*` (x −3,0..−1,5) sebidang dengan dinding barat kamar (x = −1,5) | Z-fighting: garis merah 10 cm di dinding barat kamar, makin terlihat dengan `near` kamera 0,05 (Fase C) | **Fase C**: atap KM dipendekkan 1 cm dari sisi kamar (`fixBathRoofs` di `assembleKos.js`) | Ujung atap berhenti di sisi luar dinding (x = −1,5 − tebal dinding), jangan sebidang |
 
 ## Detail #4: collider katalog (`export/catalog/*.glb`)
 

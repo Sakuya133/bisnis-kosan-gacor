@@ -12,6 +12,8 @@ const URL_ = opt('--url', 'http://127.0.0.1:8123/');
 const SHOTS = opt('--shots', null);
 const LABEL = opt('--label', 'run');
 const GPU = !argv.includes('--nogpu');
+// Pose dalam koordinat KIT (sebelum ARCH.SCALE). x/z dikali skala arsitektur halaman (window.__kos.archScale),
+// jadi "kamar-02" tetap di tengah kamar 02 sebelum dan sesudah Fase C.
 const POSES = JSON.parse(opt('--poses', 'null')) || [
     { name: 'koridor-spawn', x: 2.0, y: 0, z: 2.4, yaw: 0 },
     { name: 'kamar-02', x: 0.0, y: 0, z: -4.0, yaw: 0 },
@@ -44,8 +46,10 @@ const gpuName = await page.eval(`(() => { const gl = (window.__drv && window.__d
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
+const ARCH_S = await page.eval(`(window.__kos && window.__kos.archScale) || 1`);
 for (const pose of POSES) {
-    await page.eval(`(async () => { const d = await window.__drv; d.setPose(${JSON.stringify(pose)}); })()`);
+    const p = { ...pose, x: pose.x * ARCH_S, z: pose.z * ARCH_S };
+    await page.eval(`(async () => { const d = await window.__drv; d.setPose(${JSON.stringify(p)}); })()`);
     await sleep(2500);
     const m = await page.eval(`(async () => {
       const d = await window.__drv; const r = d.renderer; const gl = r.getContext();

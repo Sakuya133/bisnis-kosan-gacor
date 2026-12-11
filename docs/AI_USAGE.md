@@ -22,3 +22,6 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
 - **Fase B**: AI menulis aturan collider, resolusi tumbukan per kontak, ground-snap, pool bola, raycast proxy, dan uji
   otomatis. Uji pertama menemukan pintu kamar bisa ditembus. AI menelusuri penyebabnya sampai ke margin kotak akar
   `Octree` three.js, lalu memperbaikinya di kode proyek (file vendor tidak diubah).
+- **Fase C**: AI menerapkan skala arsitektur, tekstur prosedural dengan kompensasi repeat, penempatan saklar dari bbox
+  pintu, dan 10 uji `arch`. Pemeriksaan visual pertama menemukan z-fighting atap KM; diperbaiki di kode dan dicatat
+  untuk tim Blender.

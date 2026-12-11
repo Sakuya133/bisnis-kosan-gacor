@@ -1,8 +1,41 @@
 import * as THREE from 'three';
 import { loadGLB, loadJSON } from './kitLoader.js';
 import { buildFurnitureCollider } from './colliders.js';
+import { CONFIG } from '../config.js';
 
 const EXPORT = './export';
+
+// Fase C: arsitektur diskala (S, 1, S) terhadap titik asal dunia supaya ruangan lebih lega
+// (kamar 3×4 → 4,05×5,4 m, koridor 1,0 → 1,35 m, pintu 0,85 → 1,15 m). Tinggi tidak berubah.
+// Perabot TIDAK diskala; posisinya (x·S, y, z·S). Pintu berputar di sumbu Y; skala XZ yang seragam
+// komutatif dengan rotasi Y, jadi daun pintu tidak terdistorsi (shear) saat membuka.
+const S = CONFIG.ARCH.SCALE;
+
+// Mesh "benda" (pivot node di pusat benda) yang ikut pindah tapi tidak ikut melebar:
+// pohon & tanaman (kalau diskala jadi gepeng) dan pelat nomor pintu (angkanya jadi lebar).
+const KEEP_PROPORTION_RE = /^(ext_tree_crown|ext_tree_trunk|ext_plant_\d+|door_room_plate)$/;
+
+function scaleArch(group) {
+    group.scale.set(S, 1, S);
+    group.userData.archScale = S;
+    group.traverse((o) => {
+        if (o !== group && o.name && KEEP_PROPORTION_RE.test(o.name)) o.scale.set(o.scale.x / S, o.scale.y, o.scale.z / S);
+    });
+}
+
+// Muka ujung atap KM (ext_roof_bath_*, x −3,0..−1,5) sebidang dengan dinding barat kamar (x −1,5): z-fighting
+// berupa garis merah di dinding kamar. Atap dipendekkan ROOF_INSET dari sisi kamar (BLENDER_ISSUES #6).
+const ROOF_INSET = 0.01;
+function fixBathRoofs(exterior) {
+    exterior.traverse((o) => {
+        if (!o.isMesh || !/^ext_roof_bath_\d+$/.test(o.name)) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        const w = o.geometry.boundingBox.max.x - o.geometry.boundingBox.min.x;  // lebar lokal (kit)
+        const k = (w - ROOF_INSET / S) / w;
+        o.scale.x *= k;
+        o.position.x -= (w * (1 - k)) / 2;      // sisi barat tetap, sisi kamar mundur
+    });
+}
 
 const VARIATION = false;
 
@@ -48,26 +81,31 @@ export async function assembleKos(scene) {
 
     const corridor = await loadGLB(`${EXPORT}/corridor.glb`);
     corridor.name = 'corridor';
+    scaleArch(corridor);
     root.add(corridor);
 
     const exterior = await loadGLB(`${EXPORT}/exterior.glb`);
     exterior.name = 'exterior';
+    scaleArch(exterior);
+    fixBathRoofs(exterior);
     root.add(exterior);
 
     const roomGroups = [];
     for (const r of rooms) {
         const g = new THREE.Group();
         g.name = `room_${r.number}`;
-        g.position.set(r.offset[0], r.offset[1], r.offset[2]);
+        g.position.set(r.offset[0] * S, r.offset[1], r.offset[2] * S);   // z = −4·k·S
         g.userData = { roomNumber: r.number, preset: r.room_preset, bathPreset: r.bath_preset, seed: r.seed };
 
         const shell = await loadGLB(`${EXPORT}/shell_room.glb`);
         shell.name = `shell_${r.number}`;
+        scaleArch(shell);
         g.add(shell);
 
         if (r.has_exit) {
             const extras = await loadGLB(`${EXPORT}/r01_extras.glb`);
             extras.name = `r01_extras_${r.number}`;
+            scaleArch(extras);
             g.add(extras);
         }
 
@@ -92,6 +130,7 @@ export async function assembleKos(scene) {
 
     const world = {
         root, rooms, layouts, slots, roomGroups,
+        archScale: S,
         doors: [], lights: [], switches: [], spawn: null, spawnLookDir: null,
         VARIATION,
         brokenColliders: new Map(),   // col_* bawaan perabot yang rusak (nama → ukuran), untuk laporan
@@ -179,8 +218,10 @@ export async function fillAllRooms(world, seedBump = 0) {
             const asset = new THREE.Group();
             asset.add(raw);
             asset.scale.setScalar(0.8);
+            // Posisi slot diskala bersama arsitektur; koreksi per model (angka tim Step 1) tidak diskala
+            // karena itu koreksi pivot model, bukan jarak ruangan. Fase D menggantinya dengan planner.
             asset.position.set(
-                slotDef.pos[0] 
+                slotDef.pos[0] * S
                 + ( assetName === 'desk' ? 0.3 : 
                     assetName === 'chair' ? 0.2 : 
                     assetName === 'bed_single' ? -0.7 : 
@@ -197,7 +238,7 @@ export async function fillAllRooms(world, seedBump = 0) {
                 slotDef.pos[1] + 
                     (assetName === 'shower_column' ? 1.4 :
                     assetName === 'shower_glass' ? 1.9 :  0), 
-                slotDef.pos[2] + 
+                slotDef.pos[2] * S +
                     (assetName === 'desk' ? 0.3 : 
                     assetName === 'shower_glass' ? 0.1 :
                     assetName === 'chair' ? 0.2 : 0));

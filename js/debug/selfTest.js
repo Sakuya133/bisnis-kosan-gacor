@@ -248,7 +248,161 @@ function testOutOfBounds(kos, sim) {
     return [{ name: `di bawah y=${CONFIG.PLAYER.OOB_Y} → respawn ke spawn_player`, pass: ok, detail: `kaki (${f.x.toFixed(2)}, ${f.y.toFixed(2)}, ${f.z.toFixed(2)})` }];
 }
 
+// ------------------------------------------------------------------ Fase C: skala arsitektur
+// Kriteria: pintu, collider, lampu, dan empty ikut bergeser benar. Ukuran kit (3×4 m kamar, koridor 1 m,
+// daun pintu 0,85 m) adalah fakta kit; yang diuji adalah hasil skalanya di dunia.
+const _v = new THREE.Vector3();
+const near = (a, b, tol = 0.02) => Math.abs(a - b) <= tol;
+const insideXZ = (p, b, m = 0) => p.x >= b.min.x - m && p.x <= b.max.x + m && p.z >= b.min.z - m && p.z <= b.max.z + m;
+const fmt = (v) => `(${v.x.toFixed(2)}, ${v.y.toFixed(2)}, ${v.z.toFixed(2)})`;
+
+// Raycast interaksi dari kepala pemain ke titik `target` (kamera dipindah sementara ke kepala).
+function interactFrom(kos, sim, from, target) {
+    sim.place(from.x, from.y, from.z, yawToward(target.x - from.x, target.z - from.z));
+    const cam = kos.camera;
+    const saved = { p: cam.position.clone(), q: cam.quaternion.clone() };
+    const head = new THREE.Vector3();
+    kos.player.getState();
+    head.set(sim.center().x, from.y + CONFIG.PLAYER.HEIGHT - CONFIG.PLAYER.RADIUS * 0.5, sim.center().z);
+    cam.position.copy(head);
+    cam.lookAt(target);
+    cam.updateMatrixWorld(true);
+    const hit = kos.interaction.raycast();
+    cam.position.copy(saved.p); cam.quaternion.copy(saved.q); cam.updateMatrixWorld(true);
+    return hit;
+}
+
+function testArchScale(kos, sim) {
+    const S = kos.world.archScale || 1;
+    const out = [];
+    const rooms = roomBoxes(kos);
+    const corr = findAll(kos.world.root, (o) => o.isMesh && o.name === 'corr_floor').map(worldBox);
+
+    // 1. Ukuran hasil skala
+    const fs = rooms[0].floor.getSize(new THREE.Vector3());
+    out.push({ name: `kamar ${(3 * S).toFixed(2)} × ${(4 * S).toFixed(2)} m`, pass: near(fs.x, 3 * S) && near(fs.z, 4 * S), detail: `${fs.x.toFixed(3)} × ${fs.z.toFixed(3)} m` });
+    const cs = corr[0].getSize(new THREE.Vector3());
+    out.push({ name: `lebar koridor ${(1 * S).toFixed(2)} m`, pass: near(cs.x, 1 * S), detail: `${cs.x.toFixed(3)} m, panjang ${cs.z.toFixed(2)} m` });
+    const dr = kos.world.doors.find((d) => d.kind === 'room');
+    const dl = visualLeafBox(dr.node);
+    const dw = Math.max(dl.max.x - dl.min.x, dl.max.z - dl.min.z);
+    out.push({ name: `lebar pintu kamar ${(0.85 * S).toFixed(2)} m`, pass: near(dw, 0.85 * S), detail: `${dw.toFixed(3)} m, tinggi ${(dl.max.y - dl.min.y).toFixed(2)} m` });
+
+    // 2. Kamar bersambung tanpa celah/tumpang tindih; koridor menempel dinding timur kamar
+    let gap = 0;
+    for (let i = 1; i < rooms.length; i++) gap = Math.max(gap, Math.abs(rooms[i].floor.max.z - rooms[i - 1].floor.min.z));
+    const cgap = Math.abs(corr[0].min.x - rooms[0].floor.max.x);
+    out.push({ name: 'kamar bersambung & koridor menempel', pass: gap < 0.01 && cgap < 0.01, detail: `celah antar-kamar maks ${(gap * 100).toFixed(1)} cm, koridor ${(cgap * 100).toFixed(1)} cm` });
+
+    // 3. Collider pintu = daun pintu (ukuran & posisi)
+    let worstDoor = 0, worstName = '';
+    for (const d of kos.world.doors) {
+        const leaf = visualLeafBox(d.node);
+        const cols = findAll(d.node, (o) => o.isMesh && o.name.startsWith('col_door'));
+        if (!cols.length) { worstDoor = Infinity; worstName = d.node.name + ' tanpa collider'; continue; }
+        const cb = new THREE.Box3(); for (const c of cols) cb.union(worldBox(c));
+        const err = Math.max(...['x', 'y', 'z'].map((k) => {
+            const lsz = leaf.max[k] - leaf.min[k], csz = cb.max[k] - cb.min[k];
+            // sumbu tipis: collider boleh lebih tebal (min. 0,1 m), pusatnya harus sama
+            if (lsz < 0.15) return Math.abs((leaf.max[k] + leaf.min[k]) / 2 - (cb.max[k] + cb.min[k]) / 2);
+            return Math.max(Math.abs(leaf.min[k] - cb.min[k]), Math.abs(leaf.max[k] - cb.max[k]));
+        }));
+        if (err > worstDoor) { worstDoor = err; worstName = `${d.node.name} kamar ${d.roomNumber}`; }
+    }
+    out.push({ name: `collider ${kos.world.doors.length} pintu menempel di daunnya`, pass: worstDoor < 0.03, detail: `selisih maks ${(worstDoor * 100).toFixed(1)} cm (${worstName})` });
+
+    // 4. Collider dinding kit menempel di dinding visualnya (col_X ↔ X)
+    let worstWall = 0, worstWallName = '', pairs = 0;
+    for (const rg of kos.world.roomGroups) {
+        const byName = new Map();
+        rg.group.traverse((o) => { if (o.isMesh) byName.set(o.name, o); });
+        for (const [name, col] of byName) {
+            if (!name.startsWith('col_') || name.startsWith('col_door') || name.startsWith('col_gen')) continue;
+            const vis = byName.get(name.slice(4));
+            if (!vis) continue;
+            pairs++;
+            const cb = worldBox(col), vb = worldBox(vis);
+            const sep = Math.max(0, ...['x', 'y', 'z'].map((k) => Math.max(cb.min[k] - vb.max[k], vb.min[k] - cb.max[k])));
+            const long = Math.max(...['x', 'y', 'z'].map((k) => {
+                const a = cb.max[k] - cb.min[k], b = vb.max[k] - vb.min[k];
+                return (a > 0.2 && b > 0.2) ? Math.abs(a - b) : 0;
+            }));
+            const e = Math.max(sep, long);
+            if (e > worstWall) { worstWall = e; worstWallName = `${name} kamar ${rg.def.number}`; }
+        }
+    }
+    out.push({ name: `${pairs} collider dinding kit menempel di mesh visualnya`, pass: pairs > 0 && worstWall < 0.02, detail: `selisih maks ${(worstWall * 100).toFixed(1)} cm ${worstWallName}` });
+
+    // 5. Lampu (empty light_*) di dalam ruangnya
+    const bad = [];
+    for (const L of kos.world.lights) {
+        const p = L.worldPos;
+        const r = rooms.find((x) => x.number === L.roomNumber);
+        const box = L.kind === 'room' ? r && r.floor : L.kind === 'bath' ? r && r.bath : corr.find((c) => insideXZ(p, c, 0.01));
+        if (!box || !insideXZ(p, box, 0.01) || p.y < 2.0) bad.push(`${L.name}${L.roomNumber ? ' ' + L.roomNumber : ''} ${fmt(p)}`);
+    }
+    out.push({ name: `${kos.world.lights.length} lampu di dalam ruangnya`, pass: bad.length === 0, detail: bad.length ? bad.join('; ') : 'semua di dalam' });
+
+    // 6. Empty: spawn di lantai koridor, slot_* di dalam kamar/KM-nya
+    const sp = kos.world.spawn;
+    const spOk = corr.some((c) => insideXZ(sp, c, 0.01));
+    const badSlots = [];
+    for (const r of rooms) {
+        r.rg.group.traverse((o) => {
+            if (!o.name || !o.name.startsWith('slot_') || o.isMesh || o === r.rg.slotContainer) return;
+            o.getWorldPosition(_v);
+            if (!insideXZ(_v, r.floor, 0.01) && !(r.bath && insideXZ(_v, r.bath, 0.01))) badSlots.push(`${o.name} ${r.number} ${fmt(_v)}`);
+        });
+    }
+    out.push({ name: 'spawn_player di koridor, empty slot_* di kamar/KM', pass: spOk && badSlots.length === 0, detail: `spawn ${fmt(sp)}${badSlots.length ? '; di luar: ' + badSlots.join('; ') : ''}` });
+
+    // 7. Saklar di dinding dalam, di luar bukaan pintu, bisa ditarget E
+    const swBad = [];
+    let swHit = 0;
+    for (const sw of kos.world.switches) {
+        const r = rooms.find((x) => x.number === sw.roomNumber);
+        const door = kos.world.doors.find((d) => d.kind === 'room' && d.roomNumber === sw.roomNumber);
+        const leaf = visualLeafBox(door.node);
+        const p = sw.mesh.getWorldPosition(new THREE.Vector3());
+        const onWall = Math.abs(p.x - r.floor.max.x) < 0.03;
+        const outsideOpening = p.z < leaf.min.z - 0.05 || p.z > leaf.max.z + 0.05;
+        if (!onWall || !outsideOpening) swBad.push(`saklar ${sw.roomNumber} ${fmt(p)}`);
+        const from = new THREE.Vector3(p.x - 1.0, r.floor.max.y, p.z);
+        const hit = interactFrom(kos, sim, from, p);
+        if (hit === sw.mesh) swHit++;
+        else swBad.push(`saklar ${sw.roomNumber} tidak tertarget (${hit ? hit.name : 'kosong'})`);
+    }
+    out.push({ name: 'saklar di dinding sisi gagang pintu & bisa ditarget E', pass: swBad.length === 0, detail: swBad.length ? swBad.join('; ') : `${swHit}/${kos.world.switches.length} tertarget` });
+
+    // 8. Pintu kamar bisa ditarget E dari koridor
+    const doorBad = [];
+    for (const d of kos.world.doors.filter((x) => x.kind === 'room')) {
+        const c = visualLeafBox(d.node).getCenter(new THREE.Vector3());
+        const from = new THREE.Vector3(c.x + 1.0, corr[0].max.y, c.z);
+        const hit = interactFrom(kos, sim, from, c.setY(1.2));
+        if (hit !== d.node) doorBad.push(`pintu ${d.roomNumber} (${hit ? hit.name : 'kosong'})`);
+    }
+    out.push({ name: 'pintu kamar bisa ditarget E dari koridor', pass: doorBad.length === 0, detail: doorBad.length ? doorBad.join('; ') : 'semua' });
+
+    kos.player.respawn();
+    return out;
+}
+
+// bbox daun pintu saja (tanpa collider, pelat nomor, gagang/kenop yang menonjol), dunia
+function visualLeafBox(node) {
+    node.updateWorldMatrix(true, true);
+    const box = new THREE.Box3();
+    node.traverse((o) => {
+        if (!o.isMesh || o.name.startsWith('col_') || o.userData.isCollider || /plate|knob|handle/.test(o.name)) return;
+        // geometri mesh ini saja (setFromObject ikut menghitung anak, mis. kenop di bawah daun pintu)
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        box.union(new THREE.Box3().copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
+    });
+    return box;
+}
+
 export const TESTS = {
+    arch: (kos, sim) => testArchScale(kos, sim),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),
         ...testBathAndCorridorStress(kos, sim),
