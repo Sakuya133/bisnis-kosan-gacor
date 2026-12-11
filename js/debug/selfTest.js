@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { isStaticColliderMesh } from '../world/colliders.js';
+import { getSettings, updateSettings } from '../core/settings.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -782,10 +783,154 @@ function testPerf(kos, sim) {
     return out;
 }
 
+// ------------------------------------------------------------------ Fase G: kamera
+function testCamera(kos, sim) {
+    const out = [];
+    const w = kos.world, rig = kos.rig, cam = kos.camera, P = kos.player;
+    const T = CONFIG.CAMERA.TPS, F = CONFIG.CAMERA.FPS;
+    const prevView = P.getState().viewMode;
+    const s0 = { ...getSettings() };
+    const model = () => { let g = null; kos.scene.traverse((o) => { if (!g && o.isSkinnedMesh) g = o; }); while (g && g.parent && g.parent !== kos.scene) g = g.parent; return g; };
+    const headOf = (f) => new THREE.Vector3(f.x, f.y + T.PIVOT_HEIGHT, f.z);
+    closeAllDoors(kos);
+    P.setViewMode('third');
+
+    // 1. geometri spring arm di ruang terbuka (halaman)
+    let geo = null;
+    for (const [x, z, yaw] of [[4.6, 6.0, -Math.PI / 2], [1.0, 6.5, Math.PI], [-2.0, 6.0, Math.PI / 2], [4.6, 0.0, Math.PI]]) {
+        kos.setPose({ x, y: 0, z, yaw, pitch: T.PITCH_DEFAULT });
+        if (rig.lastHit !== null) continue;
+        const f = sim.feet();
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const wantPivot = headOf(f).addScaledVector(right, T.RIGHT);
+        geo = { pivotErr: rig.pivotOf().distanceTo(wantPivot), arm: cam.position.distanceTo(rig.pivotOf()), at: fmt(f) };
+        break;
+    }
+    out.push({ name: `spring arm: bahu ${T.PIVOT_HEIGHT} m, kanan ${T.RIGHT} m, lengan ${T.DISTANCE} m`, pass: !!geo && geo.pivotErr < 1e-6 && Math.abs(geo.arm - T.DISTANCE) < 1e-3,
+        detail: geo ? `di ${geo.at}: selisih pivot ${(geo.pivotErr * 1000).toFixed(2)} mm, lengan ${geo.arm.toFixed(3)} m` : 'tidak ada pose bebas halangan' });
+
+    // 2. kisi pose: koridor lt 1 & 2 (1,35 m), KM, kamar, tangga — semua yaw × 5 pitch
+    const pts = [];
+    for (const cf of findAll(w.root, (o) => o.isMesh && o.name === 'corr_floor').map(worldBox)) {
+        for (let z = cf.min.z + 0.6; z < cf.max.z - 0.4; z += 1.7) for (const x of [cf.min.x + 0.33, (cf.min.x + cf.max.x) / 2, cf.max.x - 0.33]) pts.push(['koridor', x, cf.max.y, z]);
+    }
+    for (const rb of roomBoxes(kos)) {
+        const b = rb.bath;
+        if (b) for (const [u, v] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]) {
+            pts.push([`KM ${rb.number}`, THREE.MathUtils.lerp(b.min.x + 0.32, b.max.x - 0.32, u), b.max.y, THREE.MathUtils.lerp(b.min.z + 0.32, b.max.z - 0.32, v)]);
+        }
+        const fb = rb.floor;
+        for (const [u, v] of [[0.85, 0.5], [0.85, 0.12], [0.85, 0.88]]) pts.push([`kamar ${rb.number}`, THREE.MathUtils.lerp(fb.min.x, fb.max.x, u), fb.max.y, THREE.MathUtils.lerp(fb.min.z, fb.max.z, v)]);
+    }
+    const st = w.stairs;
+    for (const [x, y, z] of [[(st.laneA[0] + st.laneA[1]) / 2, st.y0, (st.zHall + st.zEnd) / 2], [(st.laneA[0] + st.laneB[1]) / 2, st.yL, (st.zLand + st.zBack) / 2],
+        [(st.laneB[0] + st.laneB[1]) / 2, st.y2, (st.zHall + st.zEnd) / 2]]) pts.push(['tangga', x, y, z]);
+    const pitches = [T.PITCH_MIN, -0.6, T.PITCH_DEFAULT, 0.3, T.PITCH_MAX];
+    let n = 0, bad = 0, minClear = Infinity, worst = '', hidden = 0;
+    const fails = [];
+    for (const [label, x, y, z] of pts) {
+        for (let k = 0; k < 12; k++) {
+            for (const pitch of pitches) {
+                const yaw = k * Math.PI / 6;
+                kos.setPose({ x, y, z, yaw, pitch });
+                n++;
+                const f = sim.feet(), h = headOf(f), pv = rig.pivotOf(), c = cam.position.clone();
+                const clear = rig.clearanceAt(c, 0.5);
+                if (clear < minClear) { minClear = clear; worst = `${label} ${fmt(f)} yaw ${(yaw * 180 / Math.PI).toFixed(0)}° pitch ${pitch.toFixed(2)}`; }
+                if (rig.distance < T.HIDE_BELOW) hidden++;
+                if (rig.segmentBlocked(h, pv) || rig.segmentBlocked(pv, c) || clear < 0.1) {
+                    bad++;
+                    if (fails.length < 3) fails.push(`${label} ${fmt(f)} yaw ${(yaw * 180 / Math.PI).toFixed(0)}° pitch ${pitch.toFixed(2)}: jarak ${clear.toFixed(3)}`);
+                }
+            }
+        }
+    }
+    out.push({ name: 'kamera tidak menembus dinding (koridor 1,35 m, KM, kamar, tangga; 12 yaw × 5 pitch)', pass: bad === 0,
+        detail: bad ? `${bad}/${n} gagal: ${fails.join('; ')}` : `${n} pose, jarak min ke dinding ${minClear.toFixed(3)} m (${worst}); lengan < ${T.HIDE_BELOW} m di ${hidden} pose` });
+
+    // 3. dinamis: jalan sambil memutar kamera di koridor lt 1 & lt 2
+    let dynBad = null, frames = 0, dynMin = Infinity;
+    for (const y of [0, CONFIG.FLOORS.HEIGHT]) {
+        kos.setPose({ x: 2.7, y, z: 2.0, yaw: 0, pitch: T.PITCH_DEFAULT });
+        let yaw = 0, pitch = T.PITCH_DEFAULT;
+        sim.simulate(9, (t) => {
+            yaw += 2.2 / 60; pitch = T.PITCH_DEFAULT + 0.7 * Math.sin(t * 1.3);
+            P.setLook(yaw, pitch);
+            sim.keys.KeyW = Math.sin(t * 0.9) > -0.3; sim.keys.ShiftLeft = true;
+            rig.update(1 / 60);
+            frames++;
+            if (dynBad) return;
+            const f = sim.feet(), c = cam.position.clone(), pv = rig.pivotOf();
+            const clear = rig.clearanceAt(c, 0.5);
+            dynMin = Math.min(dynMin, clear);
+            if (rig.segmentBlocked(headOf(f), pv) || rig.segmentBlocked(pv, c) || clear < 0.1) dynBad = `${fmt(f)} t=${t.toFixed(2)} jarak ${clear.toFixed(3)}`;
+        });
+    }
+    out.push({ name: 'dinamis: lari + putar kamera 2 × 9 s di koridor lt 1/lt 2', pass: !dynBad, detail: dynBad || `${frames} frame, jarak min ${dynMin.toFixed(3)} m` });
+
+    // 4. lengan: memendek seketika, memanjang pelan; Soldier disembunyikan bila lengan < 0,6 m
+    kos.setPose({ x: 2.36, y: 0, z: -8, yaw: -Math.PI / 2, pitch: 0 });       // menghadap keluar: lengan ke dinding kamar
+    const dWall = rig.distance, hidWall = model() ? !model().visible : null;
+    P.setLook(Math.PI, 0);                                                     // lengan sepanjang koridor (−z): bebas
+    rig.update(1 / 60);
+    const d1 = rig.distance;
+    for (let i = 0; i < 179; i++) rig.update(1 / 60);
+    const d2 = rig.distance, visFar = model() ? model().visible : null;
+    P.setLook(-Math.PI / 2, 0);
+    rig.update(1 / 60);
+    const d3 = rig.distance;
+    out.push({ name: 'lengan memendek seketika, memanjang pelan; Soldier tersembunyi bila < 0,6 m', pass: dWall < T.HIDE_BELOW && hidWall === true && d1 < dWall + 0.2 && d2 > T.DISTANCE - 0.05 && visFar === true && d3 <= dWall + 1e-6,
+        detail: `ke dinding ${dWall.toFixed(2)} m (tersembunyi ${hidWall}) → 1 frame ${d1.toFixed(2)} → 3 s ${d2.toFixed(2)} (tampil ${visFar}) → balik 1 frame ${d3.toFixed(2)}` });
+
+    // 5. V: transisi 0,3 s ke first person; mata 1,6 m; head-bob
+    kos.setPose({ x: 2.7, y: 0, z: -8, yaw: 0, pitch: 0 });
+    const tpsPos = cam.position.clone();
+    P.setViewMode('first');
+    rig.update(CONFIG.CAMERA.SWITCH_TIME / 2);
+    const mid = cam.position.clone();
+    rig.update(CONFIG.CAMERA.SWITCH_TIME / 2);
+    const f0 = sim.feet();
+    const eyeErr = cam.position.distanceTo(new THREE.Vector3(f0.x, f0.y + F.EYE, f0.z));
+    const fpsPos = cam.position.clone();
+    const midOk = mid.distanceTo(tpsPos) > 0.3 && mid.distanceTo(fpsPos) > 0.3;
+    const bobRange = (on) => {
+        updateSettings({ headBob: on });
+        kos.setPose({ x: 2.7, y: 0, z: 2.0, yaw: 0, pitch: 0 });
+        let lo = Infinity, hi = -Infinity;
+        sim.simulate(2.5, () => { sim.keys.KeyW = true; rig.update(1 / 60); const d = cam.position.y - sim.feet().y; lo = Math.min(lo, d); hi = Math.max(hi, d); });
+        return hi - lo;
+    };
+    const bobOn = bobRange(true), bobOff = bobRange(false);
+    updateSettings({ headBob: s0.headBob });
+    const hiddenFps = model() ? !model().visible : null;
+    out.push({ name: 'V: transisi 0,3 s; first person di mata 1,6 m; head-bob bisa dimatikan', pass: midOk && eyeErr < 1e-6 && bobOn > 0.02 && bobOff < 0.002 && hiddenFps === true,
+        detail: `tengah transisi ${mid.distanceTo(tpsPos).toFixed(2)} m dari pose 3rd · mata selisih ${(eyeErr * 1000).toFixed(2)} mm · bob ${(bobOn * 100).toFixed(1)} cm / mati ${(bobOff * 1000).toFixed(2)} mm · Soldier tersembunyi ${hiddenFps}` });
+    P.setViewMode('third');
+    rig.snap();
+
+    // 6. FOV & sensitivitas dari Pengaturan
+    updateSettings({ fov: 90 });
+    const fov90 = cam.fov;
+    updateSettings({ fov: s0.fov });
+    P.setLook(0, 0);
+    updateSettings({ sensitivity: 2 });
+    P.applyLookDelta(100, 0);
+    const yaw2 = P.getState().yaw;
+    updateSettings({ sensitivity: s0.sensitivity });
+    const wantYaw = -100 * CONFIG.CAMERA.MOUSE_SENSITIVITY * 2;
+    out.push({ name: 'FOV & sensitivitas mouse dari Pengaturan', pass: fov90 === 90 && cam.fov === s0.fov && Math.abs(yaw2 - wantYaw) < 1e-9,
+        detail: `fov 90 → ${fov90}, kembali ${cam.fov} · 100 px × sensitivitas 2 → yaw ${yaw2.toFixed(3)} rad` });
+
+    P.setViewMode(prevView);
+    kos.player.respawn();
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),
+    camera: (kos, sim) => testCamera(kos, sim),
     layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),

@@ -527,3 +527,105 @@ Uji collision, tangga, dan pintu Fase B–E tetap lolos setelah penggabungan.
   langsung sebagai `DataTexture`.
 - Kit memecah banyak objek menjadi mesh kecil: 12 panel kaca per jendela, 5 kisi per pintu KM. Inilah sumber utama draw
   call (dicatat di `BLENDER_ISSUES.md` #9).
+
+## Fase G — Kamera — PASS
+
+### Yang dibuat
+
+- **`js/core/cameraRig.js`** (baru) menghitung kamera **sekali per frame setelah substep fisika** dan sebelum raycast
+  interaksi. Sebelumnya kamera dihitung di dalam `updatePlayer` per substep.
+- **Third person — spring arm** (pola SpringArm3D Godot):
+  - Pivot di bahu: kaki + 1,5 m, digeser 0,35 m ke kanan.
+  - Geseran bahu dicek dulu dengan sapuan dari sumbu badan. Di koridor 1,35 m bahu tidak pernah masuk dinding.
+  - Lengan 2,5 m ke belakang arah pandang. Roda mouse mengubah panjangnya 1,2–4 m (hanya saat pointer lock).
+  - Lengan di-raycast ke octree **statis + pintu** dengan 5 sinar: sumbu + 4 sinar ±0,1 m. Kamera berhenti 0,2 m
+    sebelum titik tabrak.
+  - Lengan **memendek seketika** (tidak pernah menembus) dan **memanjang pelan** (laju 4/s).
+  - Terakhir kamera didorong keluar dari segitiga yang lebih dekat dari 0,14 m. Pojok near plane (0,05 m, FOV ≤ 90°)
+    berjarak ≤ 0,114 m dari mata kamera, jadi tidak pernah memotong dinding.
+  - Soldier disembunyikan bila lengan < 0,6 m.
+- **First person:** mata 1,6 m di atas kaki. Head-bob ±3,5 cm vertikal dan ±1,1 cm ke samping, fasenya dari jarak
+  tempuh. Bisa dimatikan lewat `settings.headBob`.
+- **V:** transisi 0,3 s (smoothstep) antara pose third dan first person. Arah pandang tetap sama di kedua mode.
+- **Pengaturan** dibaca dari `js/core/settings.js` saat dipakai:
+  - FOV diterapkan ulang setiap ada event `settings-change`.
+  - Sensitivitas mouse = `MOUSE_SENSITIVITY × settings.sensitivity`.
+- `player.js` sekarang hanya menyimpan input kamera: yaw, pitch, mode pandang, zoom. Fungsi barunya:
+  - `getCameraInput`, `applyLookDelta`, `setModelHidden`;
+  - `setCameraSnapHook` (teleport/respawn langsung memposisikan ulang kamera);
+  - `setViewMode` / `toggleViewMode`.
+  Setelah teleport, Soldier menghadap arah pandang.
+- Semua angka ada di `CONFIG.CAMERA.TPS` / `CONFIG.CAMERA.FPS` / `SWITCH_TIME`. Konstanta lama dihapus: jarak 6 m,
+  tinggi 2,8 m, `FOLLOW_LERP`.
+- Probe F3 punya baris baru `kamera`: **0,05–0,09 ms/frame**.
+
+### Kenapa raycast sendiri, bukan `Octree.rayIntersect`
+
+- `Octree.rayIntersect` di three.js r163 memakai backface culling (`intersectTriangle(..., true)`). Dinding kit adalah
+  bidang tanpa tebal dengan satu arah normal (`BLENDER_ISSUES.md` #8), jadi sinar dari sisi belakang menembus.
+- `getRayTriangles` memakai sinar tak hingga dan dedupe `indexOf` O(n²).
+- Rig memakai traversal ruas sendiri: hanya node octree yang dilewati ruas sepanjang lengan, lalu `intersectTriangle`
+  dua sisi. Dorongan keluar juga memakai titik terdekat segitiga, jadi tidak bergantung pada arah normal.
+
+### Bug yang ditemukan saat uji
+
+1. **`Ray.intersectBox` mengembalikan titik KELUAR bila origin ada di dalam kotak.** Traversal pertama membuang node
+   yang jaraknya > panjang lengan, sehingga node yang **berisi pivot** sering terlewat.
+   - Akibatnya 27 dari 8.700 pose uji gagal di ujung koridor: kamera masuk ke celah antara dua muka dinding tangga
+     setebal 15–20 cm.
+   - Diperbaiki dengan memeriksa `box.containsPoint(origin)` dulu.
+2. **Vektor sementara dipakai ganda.** Arah sapuan bahu (`_right`) ikut ditimpa sebagai sumbu sinar tambahan, sehingga
+   geseran bahu berputar ke +z. Ketahuan dari uji geometri pertama (pivot tidak di x + 0,35).
+3. Sisa head-bob dari langkah sebelumnya masih terbawa sesudah teleport (17,8 mm saat bob mati). `snap()` sekarang
+   me-reset amplitudo.
+
+### Uji (`node tools/selftest.mjs`) — 95/95 lolos, console 0 error
+
+Grup baru `camera` (6 uji):
+
+| Uji | Hasil |
+|---|---|
+| Geometri spring arm di halaman: pivot = kaki + 1,5 m + 0,35 m ke kanan, lengan 2,5 m | selisih pivot 0,00 mm, lengan 2,500 m |
+| **Tidak menembus dinding**: 145 titik × 12 yaw × 5 pitch (−1,2…0,75) = **8.700 pose**. Titiknya di koridor lt 1 dan lt 2 (tiap 1,7 m, 3 lajur), 5 titik di tiap KM, 3 titik di tiap kamar, dan 3 di tangga. Syarat: ruas kepala→pivot dan pivot→kamera tidak memotong segitiga, dan jarak kamera ke segitiga ≥ 0,1 m | 0 gagal, jarak minimum 0,140 m. Lengan < 0,6 m (Soldier tersembunyi) di 2.805 pose: KM dan arah menyamping di koridor |
+| Dinamis: lari + kamera berputar (yaw 2,2 rad/s, pitch berayun) 2 × 9 s di koridor lt 1 dan lt 2 | 1.080 frame, jarak minimum 0,140 m |
+| Lengan memendek seketika, memanjang pelan; Soldier tersembunyi bila < 0,6 m | ke dinding 0,00 m (tersembunyi) → 1 frame 0,16 → 3 s 2,50 (tampil) → balik 1 frame 0,00 |
+| V: separuh transisi berada di tengah (1,26 m dari pose 3rd); mata tepat 1,6 m; head-bob 3,5 cm, saat mati 0,00 mm | lolos |
+| FOV 90 dari Pengaturan langsung ke kamera; 100 px × sensitivitas 2 → yaw −0,400 rad | lolos |
+
+- Titik uji di lajur dekat dinding (x = lantai + 0,33) sengaja lebih rapat ke dinding daripada yang bisa dicapai kapsul
+  pemain. Muka dinding kamar ada di x = 2,16, jadi kapsul berjari-jari 0,3 m di titik itu menempel 10 cm ke dalam
+  dinding. Uji ini lebih ketat daripada permainan sebenarnya.
+- Uji Fase B–F (collision, tangga, pintu, zona, performa) tetap lolos.
+
+### Sebelum / sesudah (Sedang, 1920×1080 @ 1,25, RTX 4060 Laptop)
+
+Pose pemain sama dengan Fase F. Posisi kamera berubah: kamera lama 6 m di belakang dan 2,8 m di atas target, kamera
+baru di lengan 2,5 m dari bahu.
+
+| Pose | Fase F: fps | draw call | segitiga | Fase G: fps | render ms | draw call | segitiga | zona (kamar berperabot) |
+|---|---|---|---|---|---|---|---|---|
+| koridor-spawn | 56,9 | 301 | 2.877.430 | 55,3 | 1,2 / 1,8 | 285 | 2.826.758 | luar lt 1 + koridor lt 1 (4) |
+| kamar-02 | 57,3 | 199 | 800.228 | 61,9 | 0,9 / 1,2 | **138** | **634.110** | kamar 02 (**1**, sebelumnya 2) |
+| halaman-depan | 59,6 | 250 | 1.596.174 | 55,1 | 0,9 / 1,4 | 234 | 1.581.714 | luar lt 1 (2) |
+| koridor-lt2 | 56,2 | 264 | 2.087.924 | 57,0 | 1,0 / 1,2 | 223 | 1.492.846 | koridor lt 2 (4) |
+| kamar-06 | 55,8 | 185 | 367.716 | 58,5 | 0,7 / 0,8 | **139** | **52.602** | kamar 06 (**1**, sebelumnya 2) |
+| tangga-bordes | 58,3 | 324 | 3.376.790 | 56,7 | 1,1 / 1,3 | 294 | 2.864.984 | tangga lt 1 (4) |
+
+- Kamera tidak lagi keluar ke kamar sebelah, jadi culling zona Fase F bekerja penuh. Di dalam kamar, draw call turun
+  25–30 %.
+- fps rAF headless tetap dibatasi kompositor (±60).
+
+### Tangkapan layar
+
+| | |
+|---|---|
+| ![koridor](img/fase_g_koridor_tps.jpg) Koridor 1,35 m, lengan penuh 2,5 m dari bahu kanan | ![dinding](img/fase_g_koridor_dinding.jpg) Lengan ke dinding kamar memendek jadi 0,58 m, Soldier disembunyikan |
+| ![km](img/fase_g_km_tps.jpg) Kamera tetap di dalam KM 02 (lengan 1,02 m) | ![tangga](img/fase_g_tangga_tps.jpg) Dari ruang tangga menghadap koridor |
+| ![fps](img/fase_g_kamar_fps.jpg) First person (V), mata 1,6 m, kamar 03 | |
+
+### Keputusan
+
+- Sesuai spesifikasi, perabot **tidak** ikut menahan lengan kamera, hanya statis + pintu. Kamera boleh melewati lemari
+  kecil. Menahan lengan di setiap perabot membuat kamera melompat-lompat di kamar sempit.
+- Pitch dibatasi −1,2…0,75 rad (third person) dan ±1,45 rad (first person). Arah pandang dipertahankan saat berganti
+  mode, jadi tidak ada lompatan pandangan ketika menekan V.

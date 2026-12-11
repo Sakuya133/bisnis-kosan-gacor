@@ -4,6 +4,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { visibilitySettings } from '../utils/loader.js';
 import { CONFIG } from '../config.js';
 import { throwBall } from '../physics/physics.js';
+import { getSettings } from './settings.js';
 
 const P = CONFIG.PLAYER;
 const C = CONFIG.CAMERA;
@@ -27,9 +28,6 @@ let _playerCollider;
 let _playerDirection;
 let _spheres;
 
-const cameraTarget = new THREE.Vector3();
-const cameraOffset = new THREE.Vector3();
-const cameraUp = new THREE.Vector3(0, 1, 0);
 const desiredForward = new THREE.Vector3();
 const horizontalVelocity = new THREE.Vector3();
 const tempQuaternion = new THREE.Quaternion();
@@ -47,23 +45,15 @@ let modelReady = false;
 
 let sphereIdx = 0;
 
-const CAMERA_DISTANCE_THIRD = C.THIRD_DISTANCE;
-const CAMERA_HEIGHT_THIRD = C.THIRD_HEIGHT;
-const CAMERA_DISTANCE_FIRST = C.FIRST_DISTANCE;
-const CAMERA_HEIGHT_FIRST = C.FIRST_HEIGHT;
-const CAMERA_MIN_PITCH_THIRD = -Math.PI / 3;
-const CAMERA_MAX_PITCH_THIRD = Math.PI / 4;
-const CAMERA_MIN_PITCH_FIRST = -Math.PI / 2 + 0.1;
-const CAMERA_MAX_PITCH_FIRST = Math.PI / 2 - 0.1;
-const CAMERA_PITCH_THIRD = 0.18;
-const CAMERA_PITCH_FIRST = 1;
-const CAMERA_DISTANCE_THIRD_MIN = C.THIRD_DISTANCE_MIN;
-const CAMERA_DISTANCE_THIRD_MAX = C.THIRD_DISTANCE_MAX;
+// Kamera (Fase G) dihitung js/core/cameraRig.js sekali per frame setelah fisika. Modul ini hanya menyimpan
+// input kamera: yaw/pitch (pitch > 0 = melihat ke atas), mode pandang, dan panjang lengan yang diinginkan.
+const T = C.TPS, FP = C.FPS;
 const ANIMATION_FADE_DURATION = CONFIG.CHARACTER.ANIM_FADE;
 
-let thirdPersonDistance = CAMERA_DISTANCE_THIRD;
-
-let viewMode = visibilitySettings.viewMode || 'third';
+let thirdPersonDistance = T.DISTANCE;
+let viewMode = visibilitySettings.viewMode === 'first' ? 'first' : 'third';
+let _modelHidden = false;       // diatur rig kamera: lengan < HIDE_BELOW atau first person
+let _snapHook = null;           // rig kamera: posisikan ulang seketika setelah teleport/respawn
 
 function isMovementInputActive() {
     return !!(
@@ -75,10 +65,8 @@ function isMovementInputActive() {
 }
 
 function getPitchLimits(mode = viewMode) {
-    if (mode === 'first') {
-        return { min: CAMERA_MIN_PITCH_FIRST, max: CAMERA_MAX_PITCH_FIRST };
-    }
-    return { min: CAMERA_MIN_PITCH_THIRD, max: CAMERA_MAX_PITCH_THIRD };
+    if (mode === 'first') return { min: FP.PITCH_MIN, max: FP.PITCH_MAX };
+    return { min: T.PITCH_MIN, max: T.PITCH_MAX };
 }
 
 function clampCameraPitch() {
@@ -177,22 +165,14 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
     });
 
     document.body.addEventListener('mousemove', (event) => {
-        if (document.pointerLockElement === document.body) {
-            _cameraYaw -= event.movementX * C.MOUSE_SENSITIVITY;
-            _cameraPitch -= event.movementY * C.MOUSE_SENSITIVITY;
-            clampCameraPitch();
-        }
+        if (document.pointerLockElement === document.body) applyLookDelta(event.movementX, event.movementY);
     });
 
     window.addEventListener('wheel', (event) => {
-        if (viewMode !== 'third') return;
-        const zoomDelta = event.deltaY * 0.0025;
+        if (viewMode !== 'third' || document.pointerLockElement !== document.body) return;
+        const zoomDelta = event.deltaY * T.ZOOM_PER_PIXEL;
         if (zoomDelta !== 0) {
-            thirdPersonDistance = THREE.MathUtils.clamp(
-                thirdPersonDistance + zoomDelta,
-                CAMERA_DISTANCE_THIRD_MIN,
-                CAMERA_DISTANCE_THIRD_MAX
-            );
+            thirdPersonDistance = THREE.MathUtils.clamp(thirdPersonDistance + zoomDelta, T.DIST_MIN, T.DIST_MAX);
             event.preventDefault();
         }
     }, { passive: false });
@@ -216,21 +196,13 @@ function toggleViewMode() {
     setViewMode(viewMode === 'third' ? 'first' : 'third', { persist: true });
 }
 
+// Arah pandang (yaw/pitch) dipertahankan saat berganti mode; rig kamera melakukan transisi 0,3 s.
 function setViewMode(mode, options = {}) {
     viewMode = mode === 'first' ? 'first' : 'third';
     visibilitySettings.viewMode = viewMode;
-    _cameraPitch = viewMode === 'third' ? CAMERA_PITCH_THIRD : CAMERA_PITCH_FIRST;
     clampCameraPitch();
-    if (viewMode === 'third') {
-        thirdPersonDistance = THREE.MathUtils.clamp(
-            thirdPersonDistance,
-            CAMERA_DISTANCE_THIRD_MIN,
-            CAMERA_DISTANCE_THIRD_MAX
-        );
-    }
-    if (modelReady) {
-        playerGroup.visible = viewMode === 'third';
-    }
+    thirdPersonDistance = THREE.MathUtils.clamp(thirdPersonDistance, T.DIST_MIN, T.DIST_MAX);
+    window.dispatchEvent(new CustomEvent('player-view-changed', { detail: viewMode }));
 
     if (options.persist) {
         persistViewMode();
@@ -275,7 +247,7 @@ function loadCharacter() {
             playerModel.rotation.y = Math.PI;
 
             playerGroup.add(playerModel);
-            playerGroup.visible = true;
+            playerGroup.visible = !_modelHidden;
             _scene.add(playerGroup);
 
             mixer = new THREE.AnimationMixer(playerModel);
@@ -295,7 +267,6 @@ function loadCharacter() {
 
             setAction('Idle');
             modelReady = true;
-            setViewMode(viewMode, { immediate: true });
         },
         undefined,
         (error) => {
@@ -348,15 +319,18 @@ function placeCapsule(x, y, z) {
     playerVelocity.set(0, 0, 0);
 }
 
+// Setelah teleport/respawn Soldier menghadap arah pandang (bukan sisa arah gerak sebelumnya).
+function faceYaw(yaw) {
+    if (modelReady) playerGroup.rotation.set(0, yaw + Math.PI, 0);
+}
+
 function respawn() {
     placeCapsule(_spawnPos.x, _spawnPos.y, _spawnPos.z);
     _cameraYaw = _spawnYaw;
-    _cameraPitch = 0.15;
-    if (_camera) {
-        updateCameraTarget();
-        updateCameraFollow(0, true);
-    }
+    _cameraPitch = viewMode === 'first' ? FP.PITCH_DEFAULT : T.PITCH_DEFAULT;
     alignCharacterWithCollider(true);
+    faceYaw(_cameraYaw);
+    if (_snapHook) _snapHook();
 }
 
 // Debug/uji: taruh kaki pemain di (x, y, z) dan atur arah pandang (radian).
@@ -364,11 +338,10 @@ function setPlayerPose(p) {
     placeCapsule(p.x, p.y || 0, p.z);
     if (p.yaw !== undefined) _cameraYaw = p.yaw;
     if (p.pitch !== undefined) _cameraPitch = p.pitch;
-    if (_camera) {
-        updateCameraTarget();
-        updateCameraFollow(0, true);
-    }
+    clampCameraPitch();
     alignCharacterWithCollider(true);
+    faceYaw(_cameraYaw);
+    if (_snapHook) _snapHook();
 }
 
 // ---------------------------------------------------------------- tumbukan (Fase B)
@@ -447,8 +420,6 @@ function groundSnap(octrees, wasOnFloor) {
 function updatePlayer(deltaTime, worldOctree) {
     if (!_camera) return;
 
-    updateCameraTarget();
-
     let damping = Math.exp(-P.DAMPING * deltaTime) - 1;
     const wasOnFloor = playerOnFloor;
 
@@ -469,13 +440,7 @@ function updatePlayer(deltaTime, worldOctree) {
     updateBlobShadow(worldOctree);
 
     alignCharacterWithCollider();
-    updateCameraFollow(deltaTime);
     updateAnimations(deltaTime);
-}
-
-function updateCameraTarget() {
-    cameraTarget.copy(_playerCollider.end);
-    cameraTarget.y += 0.2;
 }
 
 function alignCharacterWithCollider(snap = false) {
@@ -494,29 +459,6 @@ function alignCharacterWithCollider(snap = false) {
         desiredForward.copy(horizontalVelocity).normalize();
         tempQuaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), desiredForward);
         playerGroup.quaternion.slerp(tempQuaternion, 0.2);
-    }
-}
-
-function updateCameraFollow(deltaTime, snap = false) {
-    const isThirdPerson = viewMode === 'third';
-    const targetHeight = isThirdPerson ? CAMERA_HEIGHT_THIRD : CAMERA_HEIGHT_FIRST;
-    const targetDistance = isThirdPerson ? thirdPersonDistance : CAMERA_DISTANCE_FIRST;
-
-    clampCameraPitch();
-
-    cameraOffset.set(0, targetHeight, targetDistance);
-    const offsetEuler = new THREE.Euler(_cameraPitch, _cameraYaw, 0, 'YXZ');
-    cameraOffset.applyEuler(offsetEuler);
-
-    const desiredCameraPos = cameraTarget.clone().add(cameraOffset);
-    _camera.position.lerp(desiredCameraPos, snap ? 1 : THREE.MathUtils.clamp(deltaTime * C.FOLLOW_LERP, 0, 1));
-    _camera.lookAt(cameraTarget);
-    _camera.up.copy(cameraUp);
-
-    if (!isThirdPerson && modelReady) {
-        playerGroup.visible = false;
-    } else if (modelReady) {
-        playerGroup.visible = true;
     }
 }
 
@@ -597,6 +539,32 @@ function setLook(yaw, pitch) {
     clampCameraPitch();
 }
 
+// Gerak mouse (piksel) → yaw/pitch; sensitivitas dari Pengaturan (dikali MOUSE_SENSITIVITY).
+function applyLookDelta(dx, dy) {
+    const sens = C.MOUSE_SENSITIVITY * (getSettings().sensitivity || 1);
+    _cameraYaw -= dx * sens;
+    _cameraPitch -= dy * sens;
+    clampCameraPitch();
+}
+
+// ---------------------------------------------------------------- antarmuka untuk rig kamera (Fase G)
+function getCameraInput(target = {}) {
+    target.yaw = _cameraYaw;
+    target.pitch = _cameraPitch;
+    target.viewMode = viewMode;
+    target.zoom = thirdPersonDistance;
+    target.onFloor = playerOnFloor;
+    target.feet = (target.feet || new THREE.Vector3()).set(_playerCollider.start.x, _playerCollider.start.y - _playerCollider.radius, _playerCollider.start.z);
+    target.speed = Math.hypot(playerVelocity.x, playerVelocity.z);
+    return target;
+}
+function setModelHidden(hidden) {
+    _modelHidden = !!hidden;
+    if (modelReady) playerGroup.visible = !_modelHidden;
+}
+function setCameraSnapHook(fn) { _snapHook = fn; }
+function getViewMode() { return viewMode; }
+
 export {
     playerCollider,
     playerVelocity,
@@ -611,4 +579,11 @@ export {
     getHeadPosition,
     setLook,
     respawn,
+    getCameraInput,
+    applyLookDelta,
+    setModelHidden,
+    setCameraSnapHook,
+    setViewMode,
+    toggleViewMode,
+    getViewMode,
 };

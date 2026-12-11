@@ -77,14 +77,32 @@ export const CONFIG = {
         FOV_MAX: 90,
         NEAR: 0.05,
         FAR: 1000,
-        THIRD_DISTANCE: 6,
-        THIRD_DISTANCE_MIN: 2.5,
-        THIRD_DISTANCE_MAX: 12,
-        THIRD_HEIGHT: 2.8,
-        FIRST_DISTANCE: 0.2,
-        FIRST_HEIGHT: 1.0,
-        MOUSE_SENSITIVITY: 1 / 500,  // radian per piksel
-        FOLLOW_LERP: 8,
+        MOUSE_SENSITIVITY: 1 / 500,  // radian per piksel (dikali pengaturan Sensitivitas 0,25–3)
+        SWITCH_TIME: 0.3,          // V: transisi third ↔ first person (s)
+        // Fase G — third person: spring arm dari bahu (pola SpringArm Godot / three.js games_fps)
+        TPS: {
+            PIVOT_HEIGHT: 1.5,     // tinggi bahu di atas kaki (m)
+            RIGHT: 0.35,           // geser bahu ke kanan (m); dicek raycast supaya pivot tidak masuk dinding
+            DISTANCE: 2.5,         // panjang lengan bawaan (m); roda mouse: DIST_MIN–DIST_MAX
+            DIST_MIN: 1.2,
+            DIST_MAX: 4.0,
+            ZOOM_PER_PIXEL: 0.0025,
+            HIT_PAD: 0.2,          // kamera berhenti 0,2 m sebelum titik tabrak
+            PROBE: 0.1,            // 4 sinar tambahan di sekitar sumbu lengan (sapuan "tebal" ±PROBE m)
+            CLEARANCE: 0.14,       // jarak minimum kamera ke segitiga statis (near plane 0,05 tidak menembus)
+            LERP_OUT: 4,           // lengan memanjang pelan (1/s); memendek seketika (tidak pernah menembus)
+            HIDE_BELOW: 0.6,       // Soldier disembunyikan bila lengan < 0,6 m
+            PITCH_MIN: -1.2, PITCH_MAX: 0.75, PITCH_DEFAULT: -0.22,
+        },
+        // first person: mata 1,6 m di atas kaki, head-bob saat berjalan (bisa dimatikan di Pengaturan)
+        FPS: {
+            EYE: 1.6,
+            PITCH_MIN: -1.45, PITCH_MAX: 1.45, PITCH_DEFAULT: 0,
+            BOB_STEP: 0.75,        // m per langkah (fase bob maju π per langkah)
+            BOB_V: 0.035,          // amplitudo naik-turun (m)
+            BOB_H: 0.022,          // amplitudo sisi (m)
+            BOB_FADE: 8,           // 1/s
+        },
     },
     CHARACTER: {
         URL: './assets/Soldier.glb',

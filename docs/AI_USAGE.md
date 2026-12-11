@@ -48,4 +48,8 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   A/B Lambert vs Standard diukur dari kecerahan rata-rata screenshot. Blob shadow yang tidak tampil di screenshot dilacak
   dengan membaca piksel sampai ke kanvas 2D yang kosong. Target "≥ 30 fps Rendah di perangkat lemah" hanya bisa
   didekati dengan SwiftShader; perlu dicoba di laptop tim yang lebih lemah.
-
+- **Fase G**: AI menulis rig kamera (spring arm + first person + transisi V), traversal octree ruas dua sisi, dan 6 uji
+  `camera`, termasuk 8.700 pose kamera di koridor, KM, kamar, dan tangga. Kegagalan pertama (27 pose) dilacak dengan
+  membuang segitiga di sekitar kamera. Ternyata kamera berada di antara dua muka dinding tangga, dan sumbernya adalah
+  `Ray.intersectBox` yang mengembalikan titik keluar bila origin ada di dalam kotak. Screenshot diperiksa manual untuk
+  memastikan sudut pandang di KM dan koridor masuk akal.

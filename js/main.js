@@ -6,7 +6,7 @@ import { setupScene, camera, renderer, stats } from './core/sceneSetup.js';
 import {
     playerCollider, playerVelocity, playerDirection, keyStates,
     initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
-    getPlayerState, getHeadPosition, setLook, respawn,
+    getPlayerState, getHeadPosition, setLook, respawn, setViewMode, applyLookDelta,
 } from './core/player.js';
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
@@ -26,6 +26,7 @@ import { initShadows, requestShadowUpdate, shadowRequestCount } from './render/s
 import { mergeWorld } from './render/mergeStatic.js';
 import { createZones } from './render/zones.js';
 import { createQuality } from './render/quality.js';
+import { createCameraRig } from './core/cameraRig.js';
 
 const clock = new THREE.Clock();
 const scene = setupScene();
@@ -35,6 +36,7 @@ let colliderView = null;
 let layoutOverlay = null;
 let quality = null;
 let zones = null;
+let rig = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -44,7 +46,7 @@ const kos = {
     renderer, scene, camera, probe,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
-    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn },
+    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
 };
 window.__kos = kos;
 
@@ -166,6 +168,7 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         status('Menyiapkan pencahayaan & collision…');
         const lighting = setupLighting(scene, world);
         collision = createCollisionSystem(world);
+        rig = createCameraRig(camera, () => collision.octrees());
         colliderView = createColliderView(scene, collision, camera);
         layoutOverlay = createLayoutOverlay(world, (out) => { out.x = playerCollider.end.x; out.z = playerCollider.end.z; return out; });
         interaction = initInteraction(scene, camera, world, collision, getHeadPosition);
@@ -186,7 +189,7 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         hideLoadingScreen();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
-            world, collision, interaction, colliderView, layoutOverlay, quality, zones,
+            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -250,6 +253,10 @@ function animate() {
     probe.mark('bola', t2 - t);
     t = t2;
 
+    if (rig) rig.update(rawDelta);              // kamera setelah fisika, sebelum raycast interaksi
+    t2 = performance.now();
+    probe.mark('kamera', t2 - t);
+    t = t2;
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
     if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
