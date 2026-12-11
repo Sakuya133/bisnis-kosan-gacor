@@ -5,6 +5,170 @@
 > Laporan ini diisi per fase. Setiap angka performa diukur dengan `tools/perf.mjs` (Chrome headless + GPU asli,
 > RTX 4060 Laptop lewat ANGLE/Vulkan) kecuali disebut lain.
 
+## Ringkasan akhir (Fase J)
+
+Semua fase A–J **PASS**; tidak ada fase yang gagal atau dilewati.
+
+- Suite uji akhir: **118/118 lolos, console 0 error** (`node tools/selftest.mjs`, ±18 s).
+- `export/` tidak diubah. Data kit yang bermasalah ditangani di `js/` dan dicatat di `docs/BLENDER_ISSUES.md`.
+- Semua angka tuning ada di `js/config.js`.
+- Pemakaian AI dicatat di `docs/AI_USAGE.md`.
+
+### Status per fase
+
+| Fase | Isi | Status | Uji (kumulatif) | Commit |
+|---|---|---|---|---|
+| A | Config terpusat, perfProbe (F3), tampilan collider (F4), alat ukur headless | PASS | — | `00475ad` |
+| B | Collision: collider perabot dari Box3, halaman, `door_exit`, resolusi per segitiga, ground-snap | PASS | 30/30 | `05dd5a7` |
+| C | Ruangan lebih lega: ARCH_SCALE 1,35, tekstur terkompensasi, FOV 75 | PASS | 40/40 | `b07a1ce` |
+| D | Tata letak prosedural (simulated annealing) + overlay L | PASS | 48/48 | `91aa051` |
+| E | Lantai 2 (kamar 05–08), tangga U, balkon berpagar, pool lampu | PASS | 81/81 | `a020a62` |
+| F | Performa: bayangan sesuai permintaan, gabung mesh statis, culling zona, preset kualitas | PASS | 89/89 | `83d3826` |
+| G | Kamera: spring arm bahu kanan, first person 1,6 m + head-bob, transisi V 0,3 s | PASS | 95/95 | `2a5439b` |
+| H | Kustomisasi kamar: cat/wallpaper dinding dan seprai per kamar, localStorage | PASS | 105/105 | `4ebafca` |
+| I | Menu: layar muat, menu utama/jeda, Denah 3D, pengaturan, kredit | PASS | 118/118 | `3db9544` |
+| J | Laporan akhir, README (kontrol), perbaikan `tools/plan_shots.mjs` | PASS | 118/118 | commit Fase J |
+
+### Performa: Step 1 → akhir
+
+1920×1080 @ DPR 1,25 (kanvas 2400×1350), Chrome headless, RTX 4060 Laptop lewat ANGLE/Vulkan.
+
+- fps headless dibatasi kompositor (±60 dengan antialias). Bandingkan terutama render ms (render + `gl.finish`, tanpa
+  vsync), draw call, dan segitiga.
+- Step 1 hanya **1 lantai / 4 kamar**. Versi akhir **2 lantai / 8 kamar** dengan perabot bertekstur, dan pose diskala
+  ARCH_SCALE.
+
+| Pose | Step 1: fps | render ms | draw call | segitiga | PointLight | **Akhir (Sedang)**: fps | render ms | draw call | segitiga | PointLight |
+|---|---|---|---|---|---|---|---|---|---|---|
+| koridor-spawn | 44,8 | 2,7 / 3,0 | 543 | 3.264.024 | 12 | **57,0** | **1,1 / 1,8** | **285** | **2.826.758** | 4 |
+| kamar-02 | 45,9 | 2,7 / 2,9 | 499 | 3.214.042 | 12 | **60,7** | **0,7 / 0,9** | **138** | **634.110** | 4 |
+| halaman-depan | 48,0* | 2,7 / 3,0 | 543 | 3.264.024 | 12 | **56,0** | **1,0 / 1,3** | **234** | **1.581.714** | 4 |
+
+\* Di Step 1 pose halaman depan jatuh menembus tanah lalu respawn di koridor.
+
+Isi gedung dua kali lipat, tetapi draw call turun 47–72 % dan render ms turun 2,5–3,9×. Penyebab utamanya Fase F
+(bayangan sesuai permintaan, 557 → 89 mesh statis, culling perabot per zona, pool 4 lampu).
+
+Akhir, semua preset (6 pose standar + menu dan denah):
+
+| Pose | Rendah: fps | draw call | segitiga | Sedang: fps | draw call | segitiga | Tinggi: fps | draw call | segitiga |
+|---|---|---|---|---|---|---|---|---|---|
+| koridor-spawn | 129,1 | 233 | 1.545.150 | 57,0 | 285 | 2.826.758 | 54,0 | 285 | 2.826.758 |
+| kamar-02 | 141,3 | 138 | 634.110 | 60,7 | 138 | 634.110 | 60,8 | 138 | 634.110 |
+| halaman-depan | 137,1 | 202 | 951.854 | 56,0 | 234 | 1.581.714 | 54,8 | 263 | 2.504.054 |
+| koridor-lt2 | 122,3 | 201 | 993.838 | 56,2 | 223 | 1.492.846 | 57,8 | 223 | 1.492.846 |
+| kamar-06 | 120,5 | 139 | 52.602 | 56,6 | 139 | 52.602 | 59,3 | 139 | 52.602 |
+| tangga-bordes | 120,3 | 199 | 389.352 | 55,1 | 294 | 2.864.984 | 56,1 | 294 | 2.864.984 |
+| menu utama (orbit) | | | | 57,6 | 300 | 2.866.406 | | | |
+| Denah 3D lantai 1 / 2 | | | | 53,2 / 54,8 | 406 / 405 | 4.990.146 / 4.990.102 | | | |
+
+- PointLight aktif: Rendah 2, Sedang 4, Tinggi 6.
+- Console 0 error di semua run. Waktu muat ±2,85 s (server lokal).
+- **Target ≥ 50 fps di LOQ (RTX 4060 Laptop): tercapai** (Sedang 55–61 fps, dibatasi kompositor; render 0,7–1,1 ms).
+- **Target ≥ 30 fps di preset Rendah: tercapai di GPU ini** (120–141 fps). Perangkat GPU lemah tidak tersedia; lihat
+  "Masalah tersisa".
+
+### Planner tata letak (Fase D)
+
+`js/world/layoutPlanner.js` adalah PCG berbasis pencarian: simulated annealing / Metropolis–Hastings seperti Yu dkk. 2011
+*Make it Home*, dengan suku biaya gaya Merrell dkk. 2011. Modulnya murni 2D, jadi bisa diuji dan di-benchmark di Node.
+
+1. **Fitur kamar** dibaca dari mesh shell (tanpa koordinat hardcode): persegi lantai, zona ayunan pintu, ruang bebas
+   depan pintu KM/keluar, zona jendela, gorden, saklar, titik masuk, dinding AC.
+2. **Grammar** ber-seed (mulberry32) memilih tipe kamar (Twin, Single, Double, SinglePlus) dan perabot wajib/opsional.
+   Ukuran perabot diambil dari Box3 aset.
+3. **Pencarian**: 4000 iterasi, T0 = 10, T ← 0,999·T. Gerakan:
+   - geser;
+   - pindah ke dinding;
+   - putar / ganti mode;
+   - tukar perabot sekelas;
+   - kelompok twin (dua ranjang + nakas + panel dipindah bersama).
+4. **Biaya**:
+   - hard ×1000: tabrakan, keluar lantai, masuk zona terlarang;
+   - clearance ×50;
+   - tempel dinding ×20;
+   - relasi ×10;
+   - aksesibilitas ×30: BFS grid 10 cm dari pintu, fraksi titik akses yang tak terjangkau;
+   - keseimbangan ×5.
+
+   BFS hanya dihitung bila suku murah masih bisa lolos ambang (*delayed acceptance*, ±35 % BFS terhemat).
+5. **Validasi**: hard ≠ 0 atau ada titik akses tak terjangkau → ulang dengan seed+1 (maksimal 5×), lalu fallback ke preset
+   slot kit.
+   - Benchmark: 800/800 rencana sah, median ±20 ms per kamar, deterministik.
+   - **R** mengacak ulang semua kamar. **L** menampilkan overlay denah beserta tabel suku biaya.
+
+Tiga seed kamar 02, dirender ulang dengan build akhir. Kiri: tampak atas 3D, dipotong 2,6 m seperti Denah 3D. Kanan:
+overlay L (hijau = area terjangkau dari pintu, garis putus-putus = pita clearance, merah = zona pintu). Totalnya sama
+persis dengan Fase D, jadi planner tetap deterministik sepanjang Fase E–I.
+
+| Seed | Tipe | Total biaya | |
+|---|---|---|---|
+| 21927 | Double | 0,79 | ![seed 21927](img/fase_j_seed_21927.jpg) |
+| 14008 | Twin | 0,62 | ![seed 14008](img/fase_j_seed_14008.jpg) |
+| 45684 | SinglePlus | 1,52 | ![seed 45684](img/fase_j_seed_45684.jpg) |
+
+### Keputusan utama
+
+- **B**:
+  - Tetap memakai Octree three.js dengan resolusi tumbukan **per segitiga**. `three-mesh-bvh` tidak diperlukan karena
+    semua kriteria sudah lolos.
+  - Tiga octree (statis, perabot, pintu): R hanya membangun ulang octree perabot (±5 ms).
+  - Collider perabot dibuat dari Box3 visual karena `col_*` katalog rusak.
+- **C**: ARCH_SCALE 1,35 hanya di x/z (tinggi tetap). Repeat tekstur dikompensasi supaya ubin tidak melar. FOV 75.
+- **D**: Simulated annealing dengan biaya eksplisit, bukan WFC atau grammar saja, karena butuh skor kualitas yang bisa
+  diukur (overlay L) dan jaminan aksesibilitas (BFS).
+- **E**: Lantai 2 menyalin kit lantai 1 (seed +100). Tangga U, pagar, dan pelat dibuat prosedural karena kit hanya satu
+  lantai. Pool PointLight berjumlah tetap supaya saklar atau pindah ruang tidak mengompilasi ulang shader.
+- **F**:
+  - PCFSoft sesuai permintaan, bukan VSM tiap frame.
+  - Gabung mesh statis per material.
+  - Culling perabot per zona.
+  - Preset Rendah/Sedang/Tinggi + resolusi dinamis.
+  - Blob shadow untuk pemain.
+- **G**: Raycast ruas dua sisi sendiri di octree. `Octree.rayIntersect` memakai backface culling dan sinar tak hingga.
+  Spring arm memendek seketika dan memanjang pelan.
+- **H**: Lapisan cat per kamar menghadap ke dalam, karena material dinding dipakai bersama dan bidang dinding dipakai dua
+  kamar. Seprai memakai `material.clone()` per kamar (aturan tetap #3).
+- **I**: Clipping plane global untuk Denah 3D, karena mesh sudah digabung. Varian shader disiapkan di layar muat. `?uji`
+  untuk alat headless.
+
+### Masalah tersisa
+
+1. **Data dari tim**:
+   - peran Gusde, Andra, dan Ami;
+   - sumber dan lisensi aset `assets/*.glb` dan `Soldier.glb`;
+   - judul referensi "Undersander 2013";
+   - harga kamar (`js/data/rooms_info.js` masih contoh).
+
+   Semua ditandai `[isi …]` di kredit, tidak dikarang.
+2. **Belum diuji di GPU lemah.** Batas bawah ekstrem (SwiftShader, CPU murni, Rendah 1280×720) 8,7–19,8 fps. Biaya
+   terbesar berikutnya adalah segitiga perabot bertekstur (kasur double 478 rb, sampai ±0,9 jt per kamar). Langkah
+   lanjutan: LOD atau decimasi aset `assets/`.
+3. **Angka fps berasal dari Chrome headless** (dibatasi kompositor). fps di jendela sungguhan, rasa mouse/pointer lock,
+   kenyamanan kamera, dan estetika perlu dicoba manusia. Pointer lock hanya diverifikasi lewat input CDP.
+4. Opsi Fase D "regenerasi hanya saat kamar tak terlihat" belum dibuat. R meregenerasi semua kamar sekaligus (±0,1 s).
+5. Peta bayangan tidak ikut terpotong di Denah 3D (batasan three.js). Isi kamar diterangi hemisphere ×2,2 sebagai
+   gantinya.
+6. Antialias hanya bisa diganti dengan muat ulang (batasan WebGL); menu Pengaturan menampilkan catatannya.
+7. Sisa kode lama: `js/utils/loader.js` masih menyimpan `visibilitySettings` (viewMode, cameraFar) dan loader demo yang
+   tidak dipakai, dan aturan CSS `#info` tidak terpakai lagi. Calon dirapikan.
+8. Alat uji: Chrome headless (ANGLE/Vulkan) kehilangan dan memulihkan konteks WebGL ±1 s setelah start (Fase I). Alat
+   ukur harus menunggu, seperti yang sudah dilakukan `perf.mjs`.
+
+### Temuan untuk tim Blender (`docs/BLENDER_ISSUES.md`)
+
+| # | Temuan | Penanganan di `js/` | Rekomendasi export |
+|---|---|---|---|
+| 1 | Koridor dan lantai tanpa collider | Collider dari mesh lantai/dinding berdasarkan nama, termasuk `ext_ground` | Tambah `col_corr_*` dan collider lantai/tanah |
+| 2 | `door_exit` tanpa collider | Kotak dari bbox daun, ikut berputar | Tambah `col_door_exit` |
+| 3 | Visual aset katalog "terparkir" jauh di sumbu X | Origin dinormalisasi dari Box3 | Mesh di origin induk |
+| 4 | Collider katalog rusak (20–35 m; `col_headboard_panel` masih 9,3× bbox) | Collider dari Box3 visual; yang rusak diabaikan dan dicatat | Regenerasi `col_<aset>` |
+| 5 | `export/catalog/{bed_single,chair,desk}.glb` tertimpa model bertekstur | Model bertekstur dibaca dari `assets/` | Kembalikan kit asli |
+| 6 | Atap KM sebidang dengan dinding kamar (z-fighting) | Atap dipendekkan 1 cm | Ujung atap di luar dinding |
+| 7 | Kit hanya satu lantai | Tangga, pagar, dan pelat prosedural | Modul `stairs_u.glb`, `corridor_upper.glb` |
+| 8 | Dinding tanpa tebal, dipakai bersama dua ruang | `WALL_GAP`, sabuk pengisi, lapisan cat per kamar | Dinding bertebal, satu mesh per ruang |
+| 9 | ±557 mesh statis kecil | Digabung per material saat runtime (→ 89) | Join per material saat export |
+
 ## Cara mengukur
 
 ```bash
@@ -896,3 +1060,23 @@ menu, bukan event DOM sintetis:
 | ![denah 1](img/fase_i_denah_lt1.jpg) Denah lantai 1: plafon terpotong, hover kamar 03 | ![denah 2](img/fase_i_denah_lt2.jpg) Denah lantai 2: hover kamar 07 |
 
 Kotak hitam di beberapa gambar adalah artefak kompositor screenshot headless (lihat Fase H), bukan bagian dari halaman.
+
+## Fase J — Laporan akhir & README — PASS
+
+- **Ringkasan akhir** di awal laporan ini: status per fase, performa Step 1 → akhir untuk tiga preset (diukur ulang di
+  build akhir), penjelasan planner + 3 seed, keputusan, masalah tersisa, dan temuan Blender.
+- **README**:
+  - judul dan deskripsi 2 lantai / 8 kamar;
+  - cara menjalankan (`?uji` untuk alat uji);
+  - menu;
+  - tabel kontrol lengkap: E, R, V, L, F3, F4, Esc, ditambah WASD, Shift, mouse, klik, roda, G, kontrol Denah 3D dan
+    panel kustomisasi;
+  - struktur folder terbaru;
+  - alat uji dan dokumen.
+- **`tools/plan_shots.mjs` diperbaiki.**
+  - Masalah: render tampak atasnya menyembunyikan plafon dan atap berdasarkan nama mesh. Sejak Fase F mesh statis
+    digabung per material, dan sejak Fase E ada lantai 2 di atas kamar 02, sehingga gambar hanya menampilkan atap merah.
+  - Perbaikan: alat kini memakai bidang potong 2,6 m yang sama dengan Denah 3D dan mematikan culling zona selama render.
+    Tiga gambar seed di atas dibuat dengan alat yang sudah diperbaiki.
+- Uji akhir: 118/118 lolos, console 0 error.
+

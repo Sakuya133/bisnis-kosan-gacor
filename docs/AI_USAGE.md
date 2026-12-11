@@ -74,3 +74,11 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   ±1 s setelah start. Ini dibuktikan dengan halaman kosong. Peran tim, sumber/lisensi aset, harga kamar, dan referensi
   "Undersander 2013" tidak ada di repo, jadi **tidak dikarang**: kredit memakai penanda `[isi …]` dan harga ditandai
   contoh. Tim perlu melengkapinya.
+- **Fase J**: AI menyusun ringkasan akhir laporan dari data yang diukur ulang di build akhir:
+  - perf tiga preset di 6 pose, ditambah menu dan denah;
+  - 3 seed planner dirender ulang. Totalnya identik dengan Fase D, jadi determinisme terbukti.
+
+  Saat merender ulang seed, AI menemukan bahwa alat `plan_shots.mjs` rusak sejak Fase E/F (atap ikut tergambar) dan
+  memperbaikinya dengan bidang potong Denah 3D. README ditulis ulang untuk game Step 2 (kontrol lengkap, struktur,
+  alat uji). Daftar "masalah tersisa" memuat semua yang tidak bisa diverifikasi AI: GPU lemah, rasa kontrol dengan
+  mouse sungguhan, dan data kredit/harga dari tim.
