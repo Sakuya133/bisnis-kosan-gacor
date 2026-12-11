@@ -1,0 +1,82 @@
+// Ukur performa app di Chrome headless (GPU asli via Vulkan/ANGLE).
+// Pemakaian (server statis harus sudah jalan, mis. python3 -m http.server 8123):
+//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu]
+// Untuk tiap pose: fps rAF rata-rata (dibatasi vsync headless ±60), waktu render+gl.finish (ms, tanpa batas),
+// draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
+import { launchChrome, sleep } from './cdp.mjs';
+import { mkdirSync } from 'node:fs';
+
+const argv = process.argv.slice(2);
+const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
+const URL_ = opt('--url', 'http://127.0.0.1:8123/');
+const SHOTS = opt('--shots', null);
+const LABEL = opt('--label', 'run');
+const GPU = !argv.includes('--nogpu');
+const POSES = JSON.parse(opt('--poses', 'null')) || [
+    { name: 'koridor-spawn', x: 2.0, y: 0, z: 2.4, yaw: 0 },
+    { name: 'kamar-02', x: 0.0, y: 0, z: -4.0, yaw: 0 },
+    { name: 'halaman-depan', x: 1.5, y: 0, z: 4.6, yaw: 0 },
+];
+
+// Driver: pakai window.__kos (Step 2) bila ada; jika tidak, impor modul lama langsung (Step 1).
+const DRIVER = `(async () => {
+  if (window.__kos) return window.__kos;
+  const sc = await import('/js/core/sceneSetup.js');
+  const pl = await import('/js/core/player.js');
+  return {
+    renderer: sc.renderer, scene: sc.scene, camera: sc.camera, legacy: true,
+    setPose(p) { const c = pl.playerCollider; const r = c.radius;
+      c.start.set(p.x, p.y + r, p.z); c.end.set(p.x, p.y + 1.0, p.z); pl.playerVelocity.set(0,0,0); },
+  };
+})()`;
+
+const W = +opt('--w', 1920), H = +opt('--h', 1080), DPR = +opt('--dpr', 1.25);
+const browser = await launchChrome({ port: 9351, gpu: GPU, width: W, height: H });
+const page = await browser.newPage();
+await page.init();
+await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile: false });
+await page.goto(URL_);
+const t0 = Date.now();
+await page.waitFor(`(() => { if (window.__kos && window.__kos.ready) return true; const ls = document.getElementById('loading-screen'); return !window.__kos && ls && ls.style.display === 'none'; })()`, 180000, 250);
+const loadMs = Date.now() - t0;
+await page.eval(`window.__drv = ${DRIVER}; true`);
+const gpuName = await page.eval(`(() => { const gl = (window.__drv && window.__drv.renderer || {}).getContext?.(); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; })()`);
+if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+const results = [];
+for (const pose of POSES) {
+    await page.eval(`(async () => { const d = await window.__drv; d.setPose(${JSON.stringify(pose)}); })()`);
+    await sleep(2500);
+    const m = await page.eval(`(async () => {
+      const d = await window.__drv; const r = d.renderer; const gl = r.getContext();
+      const fps = await new Promise((res) => { let n = 0; const t0 = performance.now();
+        const f = () => { n++; const dt = performance.now() - t0; if (dt < 3000) requestAnimationFrame(f); else res(n * 1000 / dt); };
+        requestAnimationFrame(f); });
+      const times = [];
+      for (let i = 0; i < 30; i++) { const a = performance.now(); r.render(d.scene, d.camera); gl.finish(); times.push(performance.now() - a); }
+      times.sort((x, y) => x - y);
+      r.render(d.scene, d.camera);
+      const info = r.info.render;
+      let lights = 0; d.scene.traverse((o) => { if (o.isPointLight && o.visible) lights++; });
+      let meshes = 0; d.scene.traverse((o) => { if (o.isMesh) meshes++; });
+      const snap = d.probe && d.probe.snapshot();
+      const cpu = snap ? Object.fromEntries(Object.entries(snap.cpu).map(([k, v]) => [k, +v.toFixed(2)])) : null;
+      return { fps: +fps.toFixed(1), cpu, renderMsMedian: +times[15].toFixed(2), renderMsP90: +times[27].toFixed(2),
+               calls: info.calls, triangles: info.triangles, pointLights: lights, meshes,
+               pixelRatio: r.getPixelRatio(), cam: d.camera.position.toArray().map((v) => +v.toFixed(2)) };
+    })()`);
+    results.push({ pose: pose.name, ...m });
+    if (SHOTS) await page.screenshot(`${SHOTS}/${LABEL}-${pose.name}.png`);
+}
+const errors = page.errors();
+console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
+console.log('\n| Pose | fps (rAF) | render ms (med/p90) | draw calls | segitiga | PointLight aktif | CPU ms/frame |');
+console.log('|---|---|---|---|---|---|---|');
+for (const r of results) {
+    const cpu = r.cpu ? Object.entries(r.cpu).map(([k, v]) => `${k} ${v}`).join(', ') : '-';
+    console.log(`| ${r.pose} | ${r.fps} | ${r.renderMsMedian} / ${r.renderMsP90} | ${r.calls} | ${r.triangles.toLocaleString('id-ID')} | ${r.pointLights} | ${cpu} |`);
+}
+const OUT = opt('--out', null);
+if (OUT) { const { writeFileSync } = await import('node:fs'); writeFileSync(OUT, JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errorCount: errors.length }, null, 2)); }
+await browser.close();
+process.exit(0);

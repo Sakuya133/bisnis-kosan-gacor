@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Octree } from 'three/addons/math/Octree.js';
+import { CONFIG } from '../config.js';
 
-export const GRAVITY = 30;
+export const GRAVITY = CONFIG.PHYSICS.GRAVITY;
 const NUM_SPHERES = 100;
 const SPHERE_RADIUS = 0.2;
 

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 
+import { CONFIG } from './config.js';
 import { setupScene, camera, renderer, stats } from './core/sceneSetup.js';
 import {
     playerCollider, playerVelocity, playerDirection, keyStates,
-    initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn,
+    initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
 } from './core/player.js';
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
@@ -15,10 +16,24 @@ import { addProps } from './world/props.js';
 import { setupLighting } from './world/lighting.js';
 import { createCollisionSystem } from './world/collision.js';
 import { initInteraction } from './interact/interaction.js';
+import { createPerfProbe } from './debug/perfProbe.js';
+import { createColliderView } from './debug/colliderView.js';
 
 const clock = new THREE.Clock();
 const scene = setupScene();
-const STEPS_PER_FRAME = 5;
+const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
+const probe = createPerfProbe(renderer, scene);
+let colliderView = null;
+
+// Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
+const kos = {
+    ready: false,
+    renderer, scene, camera, probe,
+    world: null, collision: null, interaction: null,
+    setPose: (p) => setPlayerPose(p),
+    player: { collider: playerCollider, velocity: playerVelocity, keyStates },
+};
+window.__kos = kos;
 
 initSpheres(scene);
 initPlayerControls(scene, camera, playerCollider, playerDirection, spheres);
@@ -104,12 +119,15 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         status('Menyiapkan pencahayaan & collision…');
         setupLighting(scene, world);
         collision = createCollisionSystem(world);
+        colliderView = createColliderView(scene, collision);
         interaction = initInteraction(scene, camera, world, collision);
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         hideLoadingScreen();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
+        Object.assign(kos, { world, collision, interaction, colliderView });
         renderer.setAnimationLoop(animate);
+        kos.ready = true;
     } catch (err) {
         console.error('[main] Gagal merakit kos:', err);
         const lp = document.querySelector('.loading-text');
@@ -131,6 +149,8 @@ window.addEventListener('keydown', (event) => {
         window.dispatchEvent(new CustomEvent('gui-visibility-toggle', { detail: { showGUI: visibilitySettings.showGUI } }));
     }
     if ((event.key === 'r' || event.key === 'R') && !event.repeat) reshuffle();
+    if (event.code === 'F3') { event.preventDefault(); probe.toggle(); }
+    if (event.code === 'F4') { event.preventDefault(); if (colliderView) colliderView.toggle(); }
 });
 
 function onWindowResize() {
@@ -140,20 +160,36 @@ function onWindowResize() {
 }
 
 function animate() {
-    const rawDelta = Math.min(0.05, clock.getDelta());
+    const frameDelta = clock.getDelta();
+    const rawDelta = Math.min(CONFIG.PHYSICS.MAX_FRAME_DELTA, frameDelta);
     const deltaTime = rawDelta / STEPS_PER_FRAME;
     const octrees = collision ? collision.octrees() : [];
 
+    let t = performance.now();
     for (let i = 0; i < STEPS_PER_FRAME; i++) {
         updatePlayer(deltaTime, octrees);
-        updateSpheres(deltaTime, octrees, spheres, playerCollider, playerVelocity);
         teleportPlayerIfOob(camera, playerCollider);
     }
+    let t2 = performance.now();
+    probe.mark('pemain', t2 - t);
+    t = t2;
+    for (let i = 0; i < STEPS_PER_FRAME; i++) {
+        updateSpheres(deltaTime, octrees, spheres, playerCollider, playerVelocity);
+    }
+    t2 = performance.now();
+    probe.mark('bola', t2 - t);
+    t = t2;
 
     if (interaction) interaction.update(rawDelta);
+    t2 = performance.now();
+    probe.mark('interaksi', t2 - t);
+    t = t2;
 
     renderer.render(scene, camera);
+    t2 = performance.now();
+    probe.mark('render', t2 - t);
     stats.update();
+    probe.frame(frameDelta);
 }
 
 const container = document.getElementById('container');

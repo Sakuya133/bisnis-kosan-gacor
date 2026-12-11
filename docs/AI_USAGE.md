@@ -1,0 +1,21 @@
+# Catatan Pemakaian AI
+
+Proyek ini memakai asisten AI. Catatan ini merangkum apa yang dikerjakan AI dan bagaimana hasilnya diverifikasi, supaya
+tim bisa menilai bagian mana yang perlu ditinjau manusia.
+
+## Step 2 (branch `feat/step2-game`)
+
+| Aspek | Keterangan |
+|---|---|
+| Alat | Asisten AI untuk coding (agen di terminal), dijalankan dari root repo di mesin pengembang |
+| Masukan manusia | Prompt "Step 2: Game Kos Lengkap" (fase A–J, keputusan desain, referensi) disiapkan oleh tim |
+| Dikerjakan AI | Membaca kode & kit, menulis rencana (`docs/STEP2_PLAN.md`), mengimplementasikan fase per fase, menulis alat uji headless (`tools/`), mengukur performa, menulis laporan |
+| Verifikasi | Tiap fase: server lokal + Chrome headless dengan GPU asli (`tools/perf.mjs`, `tools/selftest.mjs`), console harus 0 error, screenshot ditinjau, uji deterministik (collision, layout planner) |
+| Batasan | Pointer lock & input mouse asli tidak bisa diuji di headless (diganti API debug `window.__kos`). Rasa kontrol, kenyamanan kamera, dan estetika tetap perlu dicek manusia |
+| Data `export/` | Tidak diubah. Masalah data dicatat di `docs/BLENDER_ISSUES.md` |
+
+### Log per fase
+
+- **Fase A**: AI membuat `config.js`, `perfProbe` (F3), tampilan collider (F4), driver CDP, dan alat ukur. Baseline diukur
+  ulang oleh AI. Temuan: overhead presentasi headless membuat fps headless 1080p lebih rendah dari jendela sungguhan
+  (dibuktikan dengan halaman WebGL kosong).

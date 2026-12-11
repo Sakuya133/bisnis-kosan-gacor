@@ -1,10 +1,14 @@
 import * as THREE from 'three';
 import { Capsule } from 'three/addons/math/Capsule.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { GRAVITY } from '../physics/physics.js';
 import { visibilitySettings } from '../utils/loader.js';
+import { CONFIG } from '../config.js';
 
-const playerCollider = new Capsule(new THREE.Vector3(0, 0.35, 0), new THREE.Vector3(0, 1, 0), 0.35);
+const P = CONFIG.PLAYER;
+const C = CONFIG.CAMERA;
+const GRAVITY = CONFIG.PHYSICS.GRAVITY;
+
+const playerCollider = new Capsule(new THREE.Vector3(0, P.RADIUS, 0), new THREE.Vector3(0, P.HEIGHT - P.RADIUS, 0), P.RADIUS);
 const playerVelocity = new THREE.Vector3();
 const playerDirection = new THREE.Vector3();
 const keyStates = {};
@@ -42,20 +46,19 @@ let modelReady = false;
 
 let sphereIdx = 0;
 
-const MODEL_OFFSET = new THREE.Vector3(0, -1.0, 0);
-const CAMERA_DISTANCE_THIRD = 6;
-const CAMERA_HEIGHT_THIRD = 2.8;
-const CAMERA_DISTANCE_FIRST = 0.2;
-const CAMERA_HEIGHT_FIRST = 1.0;
+const CAMERA_DISTANCE_THIRD = C.THIRD_DISTANCE;
+const CAMERA_HEIGHT_THIRD = C.THIRD_HEIGHT;
+const CAMERA_DISTANCE_FIRST = C.FIRST_DISTANCE;
+const CAMERA_HEIGHT_FIRST = C.FIRST_HEIGHT;
 const CAMERA_MIN_PITCH_THIRD = -Math.PI / 3;
 const CAMERA_MAX_PITCH_THIRD = Math.PI / 4;
 const CAMERA_MIN_PITCH_FIRST = -Math.PI / 2 + 0.1;
 const CAMERA_MAX_PITCH_FIRST = Math.PI / 2 - 0.1;
 const CAMERA_PITCH_THIRD = 0.18;
 const CAMERA_PITCH_FIRST = 1;
-const CAMERA_DISTANCE_THIRD_MIN = 2.5;
-const CAMERA_DISTANCE_THIRD_MAX = 12;
-const ANIMATION_FADE_DURATION = 0.35;
+const CAMERA_DISTANCE_THIRD_MIN = C.THIRD_DISTANCE_MIN;
+const CAMERA_DISTANCE_THIRD_MAX = C.THIRD_DISTANCE_MAX;
+const ANIMATION_FADE_DURATION = CONFIG.CHARACTER.ANIM_FADE;
 
 let thirdPersonDistance = CAMERA_DISTANCE_THIRD;
 
@@ -104,8 +107,8 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
 
     document.body.addEventListener('mousemove', (event) => {
         if (document.pointerLockElement === document.body) {
-            _cameraYaw -= event.movementX / 500;
-            _cameraPitch -= event.movementY / 500;
+            _cameraYaw -= event.movementX * C.MOUSE_SENSITIVITY;
+            _cameraPitch -= event.movementY * C.MOUSE_SENSITIVITY;
             clampCameraPitch();
         }
     });
@@ -178,7 +181,7 @@ function onKeyUp(event) {
 function loadCharacter() {
     const loader = new GLTFLoader();
     loader.load(
-        './assets/Soldier.glb',
+        CONFIG.CHARACTER.URL,
         (gltf) => {
             playerModel = gltf.scene;
             playerModel.traverse((child) => {
@@ -257,18 +260,34 @@ function setPlayerSpawn(pos, lookDir) {
     respawn();
 }
 
-function respawn() {
-    _playerCollider.start.set(_spawnPos.x, _spawnPos.y + 0.35, _spawnPos.z);
-    _playerCollider.end.set(_spawnPos.x, _spawnPos.y + 1.0, _spawnPos.z);
-    _playerCollider.radius = 0.35;
+function placeCapsule(x, y, z) {
+    _playerCollider.radius = P.RADIUS;
+    _playerCollider.start.set(x, y + P.RADIUS, z);
+    _playerCollider.end.set(x, y + P.HEIGHT - P.RADIUS, z);
     playerVelocity.set(0, 0, 0);
+}
+
+function respawn() {
+    placeCapsule(_spawnPos.x, _spawnPos.y, _spawnPos.z);
     _cameraYaw = _spawnYaw;
     _cameraPitch = 0.15;
     if (_camera) {
         updateCameraTarget();
-        updateCameraFollow(0);
+        updateCameraFollow(0, true);
     }
-    alignCharacterWithCollider();
+    alignCharacterWithCollider(true);
+}
+
+// Debug/uji: taruh kaki pemain di (x, y, z) dan atur arah pandang (radian).
+function setPlayerPose(p) {
+    placeCapsule(p.x, p.y || 0, p.z);
+    if (p.yaw !== undefined) _cameraYaw = p.yaw;
+    if (p.pitch !== undefined) _cameraPitch = p.pitch;
+    if (_camera) {
+        updateCameraTarget();
+        updateCameraFollow(0, true);
+    }
+    alignCharacterWithCollider(true);
 }
 
 function playerCollisions(octrees) {
@@ -292,7 +311,7 @@ function updatePlayer(deltaTime, worldOctree) {
 
     updateCameraTarget();
 
-    let damping = Math.exp(-4 * deltaTime) - 1;
+    let damping = Math.exp(-P.DAMPING * deltaTime) - 1;
 
     if (!playerOnFloor) {
         playerVelocity.y -= GRAVITY * deltaTime;
@@ -318,13 +337,14 @@ function updateCameraTarget() {
     cameraTarget.y += 0.2;
 }
 
-function alignCharacterWithCollider() {
+function alignCharacterWithCollider(snap = false) {
     if (!modelReady) return;
 
     const colliderBase = tempVector.copy(_playerCollider.start);
     colliderBase.y -= playerCollider.radius;
 
-    playerGroup.position.lerp(colliderBase, 0.25);
+    if (snap) playerGroup.position.copy(colliderBase);
+    else playerGroup.position.lerp(colliderBase, 0.25);
 
     horizontalVelocity.copy(playerVelocity);
     horizontalVelocity.y = 0;
@@ -336,7 +356,7 @@ function alignCharacterWithCollider() {
     }
 }
 
-function updateCameraFollow(deltaTime) {
+function updateCameraFollow(deltaTime, snap = false) {
     const isThirdPerson = viewMode === 'third';
     const targetHeight = isThirdPerson ? CAMERA_HEIGHT_THIRD : CAMERA_HEIGHT_FIRST;
     const targetDistance = isThirdPerson ? thirdPersonDistance : CAMERA_DISTANCE_FIRST;
@@ -348,7 +368,7 @@ function updateCameraFollow(deltaTime) {
     cameraOffset.applyEuler(offsetEuler);
 
     const desiredCameraPos = cameraTarget.clone().add(cameraOffset);
-    _camera.position.lerp(desiredCameraPos, THREE.MathUtils.clamp(deltaTime * 8, 0, 1));
+    _camera.position.lerp(desiredCameraPos, snap ? 1 : THREE.MathUtils.clamp(deltaTime * C.FOLLOW_LERP, 0, 1));
     _camera.lookAt(cameraTarget);
     _camera.up.copy(cameraUp);
 
@@ -395,8 +415,8 @@ function getSideVector() {
 
 function controls(deltaTime) {
     const runKey = keyStates['ShiftLeft'] || keyStates['ShiftRight'];
-    const walkSpeed = playerOnFloor ? 18 : 6;
-    const runSpeed = playerOnFloor ? 32 : 12;
+    const walkSpeed = playerOnFloor ? P.WALK_ACCEL_FLOOR : P.WALK_ACCEL_AIR;
+    const runSpeed = playerOnFloor ? P.RUN_ACCEL_FLOOR : P.RUN_ACCEL_AIR;
     const movementActive = isMovementInputActive();
     isRunning = !!(runKey && movementActive);
 
@@ -419,7 +439,7 @@ function controls(deltaTime) {
 function teleportPlayerIfOob() {
     if (!_playerCollider || !_camera) return;
 
-    if (_playerCollider.end.y <= -25) {
+    if (_playerCollider.end.y <= P.OOB_Y) {
         console.log('Player fell out of bounds, respawning...');
         respawn();
     }
@@ -433,5 +453,6 @@ export {
     initPlayerControls,
     updatePlayer,
     teleportPlayerIfOob,
-    setPlayerSpawn
+    setPlayerSpawn,
+    setPlayerPose
 };

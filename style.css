@@ -148,3 +148,23 @@ pointer-events: none;
 	margin-bottom: 4px;
 }
 #interact-popup .popup-row { opacity: 0.9; }
+
+/* ---------- debug: panel performa (F3) ---------- */
+#perf-panel {
+	position: fixed;
+	top: 8px;
+	left: 8px;
+	z-index: 400;
+	padding: 6px;
+	background: rgba(8, 10, 14, 0.82);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	border-radius: 6px;
+	pointer-events: none;
+}
+#perf-panel[hidden] { display: none; }
+#perf-panel .perf-text {
+	margin: 6px 2px 0;
+	font: 12px/1.45 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+	color: #d8f7e8;
+	white-space: pre;
+}
