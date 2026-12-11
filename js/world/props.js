@@ -76,7 +76,7 @@ function addCeilingLamps(world) {
 const _box = new THREE.Box3();
 const _hinge = new THREE.Vector3();
 const _center = new THREE.Vector3();
-function switchPoseFor(rg) {
+export function switchPoseFor(rg) {
     let door = null;
     rg.group.traverse((o) => { if (!door && o.name === 'door_room') door = o; });
     if (!door) return null;

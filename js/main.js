@@ -11,7 +11,7 @@ import {
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
 
-import { assembleKos, fillAllRooms } from './world/assembleKos.js';
+import { assembleKos, fillAllRooms, planFor, buildRoom } from './world/assembleKos.js';
 import { applyMaterials } from './world/materials.js';
 import { setMaxAnisotropy } from './world/textures.js';
 import { addProps } from './world/props.js';
@@ -20,12 +20,14 @@ import { createCollisionSystem } from './world/collision.js';
 import { initInteraction } from './interact/interaction.js';
 import { createPerfProbe } from './debug/perfProbe.js';
 import { createColliderView } from './debug/colliderView.js';
+import { createLayoutOverlay } from './debug/layoutOverlay.js';
 
 const clock = new THREE.Clock();
 const scene = setupScene();
 const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
 let colliderView = null;
+let layoutOverlay = null;
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
 const kos = {
@@ -60,22 +62,48 @@ let world = null;
 let seedBump = 0;
 let reshuffling = false;
 
-async function reshuffle() {
+function afterFurnitureChange() {
+    world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
+    scene.updateMatrixWorld(true);
+    collision.rebuildFurniture();
+    if (layoutOverlay) layoutOverlay.refresh(true);
+}
+
+// R: semua kamar direncanakan ulang dengan seed baru (seed kamar + bump·SEED_BUMP), collider perabot dibangun ulang.
+async function refillRooms(bump) {
     if (!world || reshuffling) return;
     reshuffling = true;
     try {
-        seedBump += 1;
-        await fillAllRooms(world, seedBump);
-
-        world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
-        scene.updateMatrixWorld(true);
-        collision.rebuildFurniture();
-        console.log(`[main] Kamar diacak ulang (seedBump=${seedBump}).`);
+        const t0 = performance.now();
+        await fillAllRooms(world, bump);
+        seedBump = bump;
+        afterFurnitureChange();
+        const plans = world.roomGroups.map((rg) => rg.plan);
+        const ms = plans.reduce((a, p) => a + (p.ms || 0), 0);
+        console.log(`[main] Kamar diacak ulang (seedBump=${bump}, mode ${world.layoutMode}): planner ${ms.toFixed(0)} ms total, ` +
+            `total ${(performance.now() - t0).toFixed(0)} ms, fallback ${plans.filter((p) => p.fallback).length}.`);
     } catch (e) {
         console.error('[main] Gagal mengacak ulang:', e);
     } finally {
         reshuffling = false;
     }
+}
+const reshuffle = () => refillRooms(seedBump + 1);
+
+// Satu kamar dengan seed tertentu (untuk alat uji & tangkapan layar).
+async function replanRoom(number, seed) {
+    const rg = world.roomGroups.find((r) => r.def.number === number);
+    if (!rg) throw new Error(`kamar ${number} tidak ada`);
+    const plan = planFor(world, rg, world.dims, 0, seed);
+    await buildRoom(world, rg, plan);
+    afterFurnitureChange();
+    return plan;
+}
+
+function setLayoutMode(mode) {
+    if (!world || (mode !== 'procedural' && mode !== 'preset')) return null;
+    world.layoutMode = mode;
+    return refillRooms(seedBump);     // seed sama, hanya mode yang berganti
 }
 
 function setupGUI() {
@@ -124,12 +152,21 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         setupLighting(scene, world);
         collision = createCollisionSystem(world);
         colliderView = createColliderView(scene, collision, camera);
+        layoutOverlay = createLayoutOverlay(world, (out) => { out.x = playerCollider.end.x; out.z = playerCollider.end.z; return out; });
         interaction = initInteraction(scene, camera, world, collision, getHeadPosition);
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         hideLoadingScreen();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
-        Object.assign(kos, { world, collision, interaction, colliderView });
+        Object.assign(kos, {
+            world, collision, interaction, colliderView, layoutOverlay,
+            reshuffle, replanRoom, setLayoutMode,
+            // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
+            plannerFixture: () => ({
+                generated: new Date().toISOString(), archScale: CONFIG.ARCH.SCALE, catalog: world.dims,
+                rooms: world.roomGroups.map((rg) => ({ number: rg.def.number, seed: rg.def.seed, features: rg.features })),
+            }),
+        });
         renderer.setAnimationLoop(animate);
         kos.ready = true;
     } catch (err) {
@@ -155,6 +192,7 @@ window.addEventListener('keydown', (event) => {
     if ((event.key === 'r' || event.key === 'R') && !event.repeat) reshuffle();
     if (event.code === 'F3') { event.preventDefault(); probe.toggle(); }
     if (event.code === 'F4') { event.preventDefault(); if (colliderView) colliderView.toggle(); }
+    if (event.code === 'KeyL' && !event.repeat && layoutOverlay) layoutOverlay.toggle();
 });
 
 function onWindowResize() {
@@ -186,6 +224,7 @@ function animate() {
 
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
+    if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();
     probe.mark('interaksi', t2 - t);
     t = t2;

@@ -401,8 +401,119 @@ function visualLeafBox(node) {
     return box;
 }
 
+// ------------------------------------------------------------------ Fase D: tata letak prosedural
+// Kotak collider perabot (col_gen_*) di ruang lokal grup kamar.
+function furnitureBoxesLocal(rg) {
+    const out = [];
+    const inv = new THREE.Matrix4().copy(rg.group.matrixWorld).invert();
+    const m = new THREE.Matrix4();
+    rg.slotContainer.traverse((o) => {
+        if (!o.isMesh || !o.name.startsWith('col_gen_')) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        m.multiplyMatrices(inv, o.matrixWorld);
+        let root = o.parent;
+        while (root && !root.userData.isFurniture) root = root.parent;
+        out.push({ name: o.name.slice(8), root, box: o.geometry.boundingBox.clone().applyMatrix4(m) });
+    });
+    return out;
+}
+
+async function testLayout(kos) {
+    const out = [];
+    const { planRoom } = await import('../world/layoutPlanner.js');
+    const w = kos.world, LC = CONFIG.LAYOUT;
+    const rooms = w.roomGroups;
+    const r3 = (v) => v.toFixed(3);
+
+    // 1. rencana awal semua kamar sah (hard 0, akses penuh), bukan fallback
+    const bad = rooms.filter((rg) => !rg.plan || rg.plan.preset || !rg.plan.valid || rg.plan.terms.hard > 1e-9 || rg.plan.terms.access > 1e-9);
+    out.push({
+        name: `${rooms.length} kamar direncanakan prosedural, hard = 0 & akses penuh`, pass: w.layoutMode === 'procedural' && bad.length === 0,
+        detail: rooms.map((rg) => `${rg.def.number} ${rg.plan.type} total ${rg.plan.total.toFixed(2)} (${rg.plan.attempts}×)`).join('; '),
+    });
+
+    // 2. waktu planner per kamar (median 8 seed/kamar setelah pemanasan)
+    const ms = [];
+    for (const rg of rooms) planRoom(rg.features, w.dims, 99);
+    for (const rg of rooms) for (let i = 0; i < 8; i++) ms.push(planRoom(rg.features, w.dims, 5000 + i * 31).ms);
+    ms.sort((a, b) => a - b);
+    const med = ms[Math.floor(ms.length / 2)], p90 = ms[Math.floor(ms.length * 0.9)];
+    out.push({ name: `planner < ${LC.TARGET_MS} ms per kamar (median)`, pass: med < LC.TARGET_MS, detail: `median ${med.toFixed(1)} ms, p90 ${p90.toFixed(1)} ms, ${ms.length} rencana` });
+
+    // 3. deterministik: seed sama → tata letak sama
+    const a = planRoom(rooms[0].features, w.dims, 4242), b = planRoom(rooms[0].features, w.dims, 4242);
+    const same = JSON.stringify(a.items.map((i) => [i.asset, i.x, i.z, i.rot])) === JSON.stringify(b.items.map((i) => [i.asset, i.x, i.z, i.rot]));
+    out.push({ name: 'seed sama → tata letak sama', pass: same, detail: `${a.type}, ${a.items.length} perabot, total ${a.total.toFixed(3)} / ${b.total.toFixed(3)}` });
+
+    // 4–5. 3D mengikuti rencana; collider perabot di dalam lantai & di luar zona pintu
+    const check3D = () => {
+        const mism = [], outB = [], inZone = [];
+        for (const rg of rooms) {
+            const boxes = furnitureBoxesLocal(rg);
+            const f = rg.features;
+            for (const it of rg.plan.items) {
+                const fb = boxes.find((x) => x.root && x.root.userData.assetName === it.asset && Math.abs(x.root.position.x - it.x) < 1e-6 && Math.abs(x.root.position.z - it.z) < 1e-6);
+                if (!fb) { mism.push(`${rg.def.number} ${it.asset}: tidak ada collider`); continue; }
+                const c = fb.box.getCenter(new THREE.Vector3()), sz = fb.box.getSize(new THREE.Vector3());
+                const e = Math.max(Math.abs(c.x - it.cx), Math.abs(c.z - it.cz), Math.abs(sz.x / 2 - it.hx), Math.abs(sz.z / 2 - it.hz));
+                if (e > 0.03) mism.push(`${rg.def.number} ${it.asset} selisih ${(e * 100).toFixed(1)} cm`);
+            }
+            for (const fb of boxes) {
+                const bx = fb.box;
+                if (bx.min.x < f.bounds.minX - 0.02 || bx.max.x > f.bounds.maxX + 0.02 || bx.min.z < f.bounds.minZ - 0.02 || bx.max.z > f.bounds.maxZ + 0.02) {
+                    // perlengkapan KM ada di luar lantai kamar: hanya perabot kamar (yang ada di rencana) yang dicek
+                    if (rg.plan.items.some((it) => it.asset === fb.name)) outB.push(`${rg.def.number} ${fb.name}`);
+                }
+                for (const z of f.zones) {
+                    if (z.kind !== 'door_swing' && z.kind !== 'door_clear') continue;
+                    const ox = Math.min(bx.max.x, z.maxX) - Math.max(bx.min.x, z.minX);
+                    const oz = Math.min(bx.max.z, z.maxZ) - Math.max(bx.min.z, z.minZ);
+                    const oy = Math.min(bx.max.y, z.y1) - Math.max(bx.min.y, z.y0);
+                    if (ox > 0.005 && oz > 0.005 && oy > 0) inZone.push(`${rg.def.number} ${fb.name} di ${z.label}`);
+                }
+            }
+        }
+        return { mism, outB, inZone };
+    };
+    let c = check3D();
+    out.push({ name: '3D mengikuti rencana (pusat & ukuran collider ≤ 3 cm)', pass: c.mism.length === 0, detail: c.mism.length ? c.mism.slice(0, 6).join('; ') : 'semua cocok' });
+    out.push({ name: 'collider perabot di dalam kamar & tidak di zona pintu', pass: c.outB.length === 0 && c.inZone.length === 0, detail: [...c.outB.map((x) => 'keluar: ' + x), ...c.inZone].slice(0, 6).join('; ') || 'bersih' });
+
+    // 6. R: acak ulang → rencana baru, collider perabot dibangun ulang, tetap bersih
+    const before = rooms.map((rg) => rg.plan.seedUsed);
+    const tR = performance.now();
+    await kos.reshuffle();
+    const msR = performance.now() - tR;
+    const changed = rooms.filter((rg, i) => rg.plan.seedUsed !== before[i]).length;
+    const nCol = rooms.reduce((n, rg) => n + furnitureBoxesLocal(rg).length, 0);
+    c = check3D();
+    const valid2 = rooms.every((rg) => rg.plan.valid && !rg.plan.fallback);
+    out.push({
+        name: 'R: acak ulang + collider perabot dibangun ulang', pass: changed === rooms.length && valid2 && kos.collision.stats.furnitureMeshes === nCol && c.mism.length + c.outB.length + c.inZone.length === 0,
+        detail: `${changed}/${rooms.length} kamar berubah, ${msR.toFixed(0)} ms, collider ${kos.collision.stats.furnitureMeshes}/${nCol}, octree ${kos.collision.stats.furnitureBuildMs.toFixed(1)} ms`,
+    });
+
+    // 7. mode preset (fallback) memakai slot kit, lalu kembali ke prosedural
+    await kos.setLayoutMode('preset');
+    const presetOk = rooms.every((rg) => rg.plan.preset && rg.plan.items.length > 0 && rg.slotContainer.children.length > rg.plan.items.length);
+    const presetHard = rooms.map((rg) => `${rg.def.number} hard ${r3(rg.plan.terms.hard)}`).join(', ');
+    await kos.setLayoutMode('procedural');
+    out.push({ name: "LAYOUT_MODE 'preset' memasang slot kit, kembali ke 'procedural'", pass: presetOk && rooms.every((rg) => !rg.plan.preset), detail: presetHard });
+
+    // 8. overlay L tergambar
+    const ov = kos.layoutOverlay;
+    ov.toggle(true);
+    const px = ov.canvas.getContext('2d').getImageData(0, 0, ov.canvas.width, ov.canvas.height).data;
+    let lit = 0;
+    for (let i = 0; i < px.length; i += 4 * 97) if (px[i] + px[i + 1] + px[i + 2] > 120) lit++;
+    ov.toggle(false);
+    out.push({ name: 'overlay L tergambar', pass: lit > 50, detail: `${lit} sampel piksel terang` });
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
+    layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),
         ...testBathAndCorridorStress(kos, sim),
@@ -413,12 +524,12 @@ export const TESTS = {
     ],
 };
 
-export function runAll(kos, groups = Object.keys(TESTS)) {
+export async function runAll(kos, groups = Object.keys(TESTS)) {
     const sim = makeSim(kos);
     const results = [];
     const t0 = performance.now();
     for (const g of groups) {
-        for (const r of TESTS[g](kos, sim)) results.push({ group: g, ...r });
+        for (const r of await TESTS[g](kos, sim)) results.push({ group: g, ...r });
     }
     closeAllDoors(kos);
     kos.player.respawn();

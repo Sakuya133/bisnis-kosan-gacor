@@ -172,3 +172,111 @@ Tidak ada perubahan berarti. Selisih fps koridor (46,3 → 43,6) masih dalam var
 untuk pose yang sama); draw call dan waktu render sama. Tekstur prosedural menambah 4 tekstur (±1 MB VRAM). Octree statis
 naik dari 4.948 ke 7.084 segitiga karena dinding yang lebih lebar dipecah lebih banyak (pembangunan 0,7 s, sekali saat
 muat).
+
+## Fase D — Tata letak prosedural (layoutPlanner) — PASS
+
+### Metode
+
+`js/world/layoutPlanner.js` adalah PCG berbasis pencarian (simulated annealing / Metropolis–Hastings) seperti Yu dkk. 2011
+*Make it Home*, dengan suku biaya gaya Merrell dkk. 2011. Modulnya murni 2D tanpa three.js, jadi bisa diuji dan diukur di
+Node (`tools/planner_bench.mjs`).
+
+1. **Input per kamar** (`js/world/roomFeatures.js`), semuanya dibaca dari mesh/empty shell, tidak ada koordinat yang
+   di-hardcode:
+   - Persegi lantai (`room_floor`), dikurangi `WALL_GAP` 1,5 cm per sisi.
+   - Zona ayunan pintu kamar: gabungan bbox daun tertutup dan terbuka.
+   - Ruang bebas 0,7 m di depan pintu KM dan pintu keluar.
+   - Pita bukaan pintu dan boven.
+   - Zona jendela: benda > 1,2 m tidak boleh di depannya.
+   - Gorden dan saklar.
+   - Titik masuk BFS di dalam pintu kamar.
+   - Dinding AC, yaitu dinding terdekat ke unit `ac_out_*` di koridor.
+2. **Grammar isi**: mulberry32 dengan seed kamar. Tipe acak berbobot {Twin, Single, Double, SinglePlus} → perabot wajib
+   + opsional dengan peluang (`CONFIG.LAYOUT.GRAMMAR`). Ukuran tiap perabot diambil dari Box3 asetnya
+   (`js/world/assetCatalog.js`, dari posisi verteks dasar karena bbox three.js ikut menghitung morph target).
+3. **State per perabot**: (x, z, rot ∈ {0, 90, 180, 270}, dinding | null). Perabot dinding disimpan sebagai
+   (dinding, t, mode back/sideL/sideR); kursi bebas.
+4. **Biaya** (bobot di config, semua suku dicatat dan tampil di overlay L):
+
+   | Suku | Bobot | Isi |
+   |---|---|---|
+   | hard | 1000 | Tumpang tindih footprint (dengan cek tinggi), keluar lantai, masuk zona terlarang |
+   | clearance | 50 | Sisi ranjang 0,6 m, depan lemari 0,7 m, depan meja 0,7 m |
+   | wall | 20 | Mode samping dan jarak AC dari unit luar |
+   | relation | 10 | Nakas di samping kepala ranjang; kursi menghadap meja ≤ 0,4 m; panel di belakang ranjang twin; twin sejajar |
+   | access | 30 | Grid 10 cm, rintangan digelembungkan 0,3 m, BFS dari pintu kamar: fraksi titik akses yang tak terjangkau |
+   | balance | 5 | Jarak titik berat footprint ke pusat kamar |
+
+5. **SA**: 4000 iterasi, T0 = 10, T ← 0,999·T. Gerakan:
+   - Geser (σ 0,2 m).
+   - Pindah dinding: nakas ke samping ranjang, kursi ke depan meja.
+   - Putar 90° / ganti mode.
+   - Tukar perabot sekelas.
+   - **Kelompok twin**: dua ranjang, nakas, dan panel dipindah bersama.
+
+   State terbaik disimpan. BFS hanya dihitung bila suku murah masih bisa lolos ambang Metropolis (*delayed acceptance*);
+   keputusannya tetap eksak, dan ±35 % BFS terhemat.
+6. **Validasi**: hard ≠ 0 → ulang dengan seed+1, maksimal 5×, lalu fallback ke preset slot kit. Tambahan di luar spec:
+   rencana sah yang masih punya titik akses tak terjangkau juga diulang.
+
+`LAYOUT.MODE` = `'procedural'` (bawaan) atau `'preset'`. **R** mengacak ulang semua kamar (seed + bump·7919) dan
+membangun ulang octree perabot. **L** menampilkan overlay denah: footprint + panah depan, zona, pita clearance, peta BFS,
+titik akses, dan tabel suku, total, iterasi, diterima, BFS, ms, seed, percobaan.
+
+### Uji
+
+| Uji (`tools/selftest.mjs`, grup `layout`) | Hasil |
+|---|---|
+| 4 kamar prosedural, hard = 0 & akses penuh | PASS |
+| Planner < 30 ms per kamar (median 32 rencana, di halaman) | 20,5 ms (p90 22,1) |
+| Seed sama → tata letak sama | PASS |
+| 3D mengikuti rencana (pusat & ukuran collider ≤ 3 cm) | PASS |
+| Collider perabot di dalam kamar & tidak di zona pintu | PASS |
+| R: acak ulang + collider perabot dibangun ulang | 4/4 kamar, ±85–140 ms total, octree perabot ±4 ms |
+| `LAYOUT_MODE 'preset'` lalu kembali ke prosedural | PASS |
+| Overlay L tergambar | PASS |
+
+Total suite: **48/48** (arch 10, collision 30, layout 8), error console 0.
+
+`node tools/planner_bench.mjs --seeds 200` (fitur kamar asli dari `tools/fixtures/planner.json`): 800/800 rencana sah,
+rata-rata 1,03–1,08 percobaan, median 19,4–20,4 ms, p95 22,8–42,2 ms (kamar 01 lebih sering retry karena punya pintu
+keluar dan dua jendela), akses penuh semua, deterministik. Sapuan T0 5–40: T0 = 10 memberi biaya akhir rata-rata terendah.
+Gerakan kelompok twin menurunkan biaya rata-rata kamar 02 dari 4,06 ke 1,56, dan rencana twin dengan ranjang di dinding
+berbeda dari 18/60 ke 1/61.
+
+### Tiga seed (kamar 02, tampak atas 3D + overlay L)
+
+Ketiganya tercapai dengan tombol R dari awal (bump 2, 1, 5).
+
+| Seed | Tipe | Total | |
+|---|---|---|---|
+| 21927 | Double | 0,79 | ![seed 21927](img/fase_d_seed_21927.png) |
+| 14008 | Twin | 0,62 | ![seed 14008](img/fase_d_seed_14008.png) |
+| 45684 | SinglePlus | 1,52 | ![seed 45684](img/fase_d_seed_45684.png) |
+
+Gambar dibuat dengan `node tools/plan_shots.mjs docs/img '[{"room":"02","seed":21927,"name":"…"}]'`.
+
+### Keputusan & temuan
+
+- **Dinding kit tanpa tebal.** `room_wall_*` adalah bidang tepat di tepi lantai, dan dinding utara satu kamar sekaligus
+  dinding selatan kamar berikutnya. Panel kepala kamar 01 yang menempel persis di bidang itu z-fighting dan terlihat dari
+  kamar 02. Solusinya `WALL_GAP` 1,5 cm. Slot preset kit (±1,5 × 1,35 = ±2,025, tepat di bidang) ikut tergeser lewat
+  evaluasi preset.
+- **Preset kit melanggar aturan jendela.** Lemari tinggi berdiri di depan jendela barat, jadi hard 0,21–0,34. Preset tetap
+  dipakai sebagai fallback (tidak pernah terpakai di 800 rencana uji) dan tetap tampil benar.
+- Angka koreksi per model dari Step 1 (offset, skala 0,8, `VARIATION`) diganti normalisasi Box3 di `assetCatalog.js`.
+- `bak_putih` memakai `baskom.glb` (cangkang tipis, materialnya doubleSided), jadi butuh material keramik DoubleSide
+  tersendiri agar bagian dalamnya tidak hilang.
+- Opsional "regenerasi hanya saat kamar tak terlihat" **belum** dibuat: R meregenerasi semua kamar sekaligus (±0,1 s).
+- Waktu planner pertama kali muat (JIT dingin) 22–55 ms per kamar; setelah hangat ±20 ms.
+
+### Performa sesudah Fase D
+
+| Pose | fps | render ms | draw call | segitiga | PointLight |
+|---|---|---|---|---|---|
+| koridor-spawn | 46,6 | 2,8 / 3,1 | 552 | 3.335.200 | 12 |
+| kamar-02 | 47,8 | 2,4 / 2,7 | 457 | 2.541.688 | 12 |
+| halaman-depan | 49,3 | 2,7 / 2,9 | 552 | 3.335.200 | 12 |
+
+Selisih dari Fase C berasal dari isi perabot yang kini acak per tipe kamar (mis. kasur double 478 rb segitiga). Octree
+perabot: 38 kotak / 456 segitiga.

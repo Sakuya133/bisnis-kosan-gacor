@@ -25,3 +25,8 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
 - **Fase C**: AI menerapkan skala arsitektur, tekstur prosedural dengan kompensasi repeat, penempatan saklar dari bbox
   pintu, dan 10 uji `arch`. Pemeriksaan visual pertama menemukan z-fighting atap KM; diperbaiki di kode dan dicatat
   untuk tim Blender.
+- **Fase D**: AI merancang dan menulis planner SA (biaya, gerakan, delayed acceptance), katalog aset ternormalisasi,
+  ekstraksi fitur kamar, overlay L, alat benchmark Node, dan 8 uji `layout`. Parameter (T0) dipilih dari sapuan
+  benchmark. Tinjauan screenshot oleh AI menemukan tiga masalah yang tidak tertangkap uji otomatis: ranjang twin di dinding
+  berbeda (→ gerakan kelompok), panel kepala tembus ke kamar sebelah karena dinding kit tanpa tebal (→ `WALL_GAP`), dan
+  baskom berlubang (→ material DoubleSide). Kualitas estetika tata letak tetap perlu dinilai tim.

@@ -55,16 +55,27 @@ function isEffectivelyEnabled(o) {
 }
 
 // Box3 semua mesh visual (bukan col_*) di bawah `root`, dinyatakan dalam ruang lokal `space`.
+// bbox dari posisi verteks DASAR. geometry.boundingBox ikut menghitung morph target (baskom.glb: 1,21 × 1,84 m,
+// padahal embernya 1,01 × 0,92 m), jadi tidak dipakai. Di-cache di geometry.userData: geometri dipakai bersama
+// antar-clone, dan cache bbox tidak mengubah verteks.
+const _bv = new THREE.Vector3();
+export function geometryBaseBox(g) {
+    if (g.userData.baseBox) return g.userData.baseBox;
+    const box = new THREE.Box3();
+    const pos = g.attributes.position;
+    for (let i = 0; i < pos.count; i++) box.expandByPoint(_bv.fromBufferAttribute(pos, i));
+    g.userData.baseBox = box;
+    return box;
+}
+
 export function visualBoxIn(root, space, target = new THREE.Box3()) {
     space.updateWorldMatrix(true, true);
     _inv.copy(space.matrixWorld).invert();
     target.makeEmpty();
     root.traverse((o) => {
         if (!o.isMesh || (o.name && o.name.startsWith('col_')) || o.userData.isCollider) return;
-        const g = o.geometry;
-        if (!g.boundingBox) g.computeBoundingBox(); // cache bounding box di geometri bersama: aman (tidak mengubah verteks)
         _m.multiplyMatrices(_inv, o.matrixWorld);
-        _tmp.copy(g.boundingBox).applyMatrix4(_m);
+        _tmp.copy(geometryBaseBox(o.geometry)).applyMatrix4(_m);
         target.union(_tmp);
     });
     return target;

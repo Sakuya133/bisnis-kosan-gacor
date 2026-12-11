@@ -62,6 +62,74 @@ export const CONFIG = {
         ANIM_FADE: 0.35,
     },
 
+    // ---------------------------------------------------------------- perabot (normalisasi aset, Fase D)
+    // Semua model dinormalisasi ke konvensi kit: origin = tengah-belakang-bawah, depan = +Z lokal.
+    // scale: angka atau [sx, sy, sz]; mountY: tinggi sisi bawah untuk benda yang ditempel di dinding;
+    // yMode 'origin': tinggi origin model dipertahankan (kloset jongkok: bibir di lantai, mangkuk di bawahnya).
+    FURNITURE: {
+        bed_single: { scale: 0.85 },
+        bed_double: { scale: 0.85 },
+        nightstand: { scale: 0.8 },
+        wardrobe_2door: { scale: 0.85 },
+        wardrobe_sliding: { scale: 0.9 },
+        wardrobe_tall: { scale: 0.85 },
+        desk: { scale: [0.7, 1, 1] },        // meja 1,96 m dipendekkan jadi ±1,37 m tanpa mengubah tinggi
+        chair: { scale: 1 },
+        wall_shelf: { scale: 1, mountY: 1.45 },
+        shelf_floating: { scale: 0.8, mountY: 1.2 },
+        ac_split: { scale: 0.75, mountY: 3.2 },
+        headboard_panel: { scale: 1, mountY: 0.07 },
+        toilet_duduk: { scale: 1 },
+        toilet_jongkok: { scale: 1, yMode: 'origin' },
+        gentong: { scale: 0.6 },
+        bak_putih: { scale: 0.65 },
+        shower_column: { scale: 1, mountY: 0.9 },
+        shower_glass: { scale: 1, mountY: 0.75 },
+        bath_mat: { scale: 1 },
+    },
+
+    // ---------------------------------------------------------------- planner tata letak (Fase D)
+    LAYOUT: {
+        MODE: 'procedural',        // 'procedural' | 'preset' (slot dari layouts.json)
+        ITERATIONS: 4000,
+        T0: 10,                    // disapu 5–40 di tools/planner_bench: 10 memberi biaya akhir rata-rata terendah
+        COOLING: 0.999,            // T ← COOLING·T tiap iterasi
+        MAX_RETRIES: 5,            // suku hard ≠ 0 → ulang dengan seed+1, lalu fallback preset
+        TARGET_MS: 30,
+        SEED_BUMP: 7919,           // R: seed kamar + bump·SEED_BUMP
+        WEIGHTS: { hard: 1000, clearance: 50, wall: 20, relation: 10, access: 30, balance: 5 },
+        HARD_PENALTY: 0.01,        // tambahan per pelanggaran (m²) supaya tumpang tindih kecil tetap terasa
+        MOVES: { shift: 0.5, snap: 0.2, rotate: 0.15, swap: 0.15 },
+        SHIFT_SIGMA: 0.2,
+        CLEARANCE: { bed: 0.6, wardrobe: 0.7, desk: 0.7 },
+        CLEAR_BLOCK_MAX_Y: 1.0,    // benda yang sisi bawahnya di atas ini tidak menghalangi clearance
+        DOOR_CLEARANCE: 0.7,       // ruang bebas di depan pintu KM & pintu keluar
+        DOOR_SWING_PAD: 0.05,
+        WALL_GAP: 0.015,           // dinding kit = bidang tanpa tebal, dipakai dua kamar: perabot dijauhkan 1,5 cm (z-fighting/tembus)
+        WINDOW_DEPTH: 0.5,
+        WINDOW_BLOCK_H: 1.2,       // benda lebih tinggi dari ini tidak boleh menutupi zona jendela
+        OPENING_DEPTH: 0.3,        // pita di depan bukaan pintu/jendela untuk benda tempel dinding
+        GRID: 0.1,                 // grid BFS aksesibilitas
+        INFLATE: 0.3,              // rintangan dimekarkan (≈ radius pemain)
+        ACCESS_OFFSET: 0.4,        // titik akses di depan/samping perabot
+        ENTRY_DEPTH: 0.45,         // titik mulai BFS di dalam pintu kamar
+        CHAIR_DESK_MAX: 0.4,
+        CHAIR_TUCK: 0.12,          // kursi sedikit masuk ke bawah meja
+        SIDE_MODE_COST: 0.5,       // ranjang single menempel dinding dari samping: boleh, sedikit dihukum
+        ROOM_TYPES: { Twin: 0.25, Single: 0.3, Double: 0.25, SinglePlus: 0.2 },
+        GRAMMAR: {
+            Twin: { required: ['bed_single', 'bed_single', 'headboard_panel', 'nightstand', 'wardrobe', 'desk', 'ac_split'],
+                    optional: [['chair', 0.85], ['wall_shelf', 0.3], ['shelf_floating', 0.35]] },
+            Single: { required: ['bed_single', 'wardrobe', 'desk'],
+                      optional: [['nightstand', 0.7], ['chair', 0.85], ['wall_shelf', 0.5], ['shelf_floating', 0.4], ['ac_split', 0.5]] },
+            Double: { required: ['bed_double', 'nightstand', 'wardrobe', 'desk', 'ac_split'],
+                      optional: [['nightstand', 0.6], ['chair', 0.85], ['shelf_floating', 0.5], ['wall_shelf', 0.3]] },
+            SinglePlus: { required: ['bed_single', 'nightstand', 'wardrobe', 'desk', 'ac_split'],
+                          optional: [['nightstand', 0.4], ['chair', 0.9], ['wall_shelf', 0.5], ['shelf_floating', 0.5]] },
+        },
+        WARDROBES: { wardrobe_2door: 0.4, wardrobe_tall: 0.3, wardrobe_sliding: 0.3 },
+    },
+
     // ---------------------------------------------------------------- interaksi
     INTERACT: {
         REACH: 2.0,                // jangkauan E dari kamera (m)

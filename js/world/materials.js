@@ -33,6 +33,8 @@ const M = {
     fabric: () => mat('fabric', () => new THREE.MeshStandardMaterial({ color: 0xEDEDED, roughness: 1 })),
     curtain: () => mat('curtain', () => new THREE.MeshStandardMaterial({ color: 0xC9A88A, roughness: 1, side: THREE.DoubleSide })),
     ceramic: () => mat('ceramic', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 0.25 })),
+    // baskom.glb = cangkang tipis (material aslinya doubleSided): tanpa DoubleSide bagian dalamnya hilang
+    ceramicDouble: () => mat('ceramicDouble', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 0.25, side: THREE.DoubleSide })),
     metal: () => mat('metal', () => new THREE.MeshStandardMaterial({ color: 0xB8BCC0, roughness: 0.3, metalness: 0.8 })),
     metalDark: () => mat('metalDark', () => new THREE.MeshStandardMaterial({ color: 0x2E2F31, roughness: 0.5, metalness: 0.6 })),
     mirror: () => mat('mirror', () => new THREE.MeshStandardMaterial({ color: 0xAEC2CE, roughness: 0.05, metalness: 0.9 })),
@@ -112,7 +114,8 @@ export function applyMaterials(root) {
         if (o.userData.preserveMaterials) return;
 
         const roomNumber = o.userData?.roomNumber;
-        const m = pickMaterial(o.name, roomNumber);
+        const key = o.userData.materialKey;                       // dipaksa oleh katalog aset (mis. bak_putih)
+        const m = key && M[key] ? M[key]() : pickMaterial(o.name, roomNumber);
         if (m) {
             o.material = m;
             o.castShadow = true;

@@ -168,3 +168,22 @@ pointer-events: none;
 	color: #d8f7e8;
 	white-space: pre;
 }
+
+/* ---------- debug: denah planner (L) ---------- */
+#layout-overlay {
+	position: fixed;
+	top: 8px;
+	right: 8px;
+	z-index: 400;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 6px;
+	overflow: hidden;
+	pointer-events: none;
+	box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+}
+#layout-overlay[hidden] { display: none; }
+#layout-overlay canvas { display: block; width: 440px; height: 700px; }
+@media (max-height: 760px) {
+	#layout-overlay canvas { width: 330px; height: 525px; }
+}
+
