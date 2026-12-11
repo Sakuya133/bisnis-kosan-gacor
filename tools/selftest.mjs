@@ -1,11 +1,12 @@
 // Jalankan uji deterministik di Chrome headless.
-//   node tools/selftest.mjs [--url http://127.0.0.1:8123/] [--groups collision,stairs] [--shot file.png]
+// ?uji = langsung tur tanpa menu utama & penghalang pointer lock (Fase I).
+//   node tools/selftest.mjs [--url http://127.0.0.1:8123/?uji] [--groups collision,stairs] [--shot file.png]
 // Keluar dengan kode 1 bila ada uji gagal atau error di console.
 import { launchChrome } from './cdp.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
-const URL_ = opt('--url', 'http://127.0.0.1:8123/');
+const URL_ = opt('--url', 'http://127.0.0.1:8123/?uji');
 const groups = opt('--groups', null);
 
 const browser = await launchChrome({ port: 9381, gpu: true, width: 1280, height: 720 });

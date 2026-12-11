@@ -1,0 +1,61 @@
+// Kredit (Fase I) — ditampilkan di menu Kredit.
+// Isian "[isi …]" belum ada di dokumen repo: lengkapi oleh tim (jangan dikarang).
+export const CREDITS = {
+    judul: 'Bisnis Kosan Gacor — Virtual Tour Kos',
+
+    tim: [
+        { nama: 'Gusde', peran: '[isi peran]' },
+        { nama: 'Jorrel', peran: 'Material & tekstur di Three.js (export/HANDOFF.md)' },
+        { nama: 'Andra', peran: '[isi peran]' },
+        { nama: 'Ami', peran: '[isi peran]' },
+    ],
+
+    aset: [
+        { nama: 'Kit arsitektur kos — shell kamar, koridor, eksterior (export/*.glb)', sumber: 'Dibuat tim di Blender (ekspor glTF Blender I/O 5.3)', lisensi: 'Milik tim' },
+        { nama: 'Perabot kamar (assets/bedroom/*.glb): kasur single & double, lemari, meja, kursi, nakas, rak, AC, gorden, jendela, saklar', sumber: '[isi sumber]', lisensi: '[isi lisensi]' },
+        { nama: 'Perabot kamar mandi (assets/bathroom/*.glb): kloset duduk & jongkok, shower, gayung, baskom', sumber: '[isi sumber]', lisensi: '[isi lisensi]' },
+        { nama: 'Tekstur kain di dalam GLB kasur (nama berkas Fabric007 / Fabric055)', sumber: 'Pola nama seperti ambientCG — [konfirmasi sumber]', lisensi: '[CC0 bila benar dari ambientCG — konfirmasi]' },
+        { nama: 'Karakter Soldier.glb', sumber: 'Contoh three.js (tekstur bernama "vanguard") — [konfirmasi sumber]', lisensi: '[isi lisensi]' },
+        { nama: 'Tekstur prosedural: ubin, kayu, granit, plester, 3 wallpaper, 4 seprai', sumber: 'Dibuat dengan kode (js/world/textures.js), tanpa foto', lisensi: 'Bagian dari proyek' },
+    ],
+
+    pustaka: [
+        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, OrbitControls (di-vendor di vendor/three/)' },
+        { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
+        { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
+    ],
+
+    referensi: [
+        { topik: 'Tata letak perabot (layoutPlanner, simulated annealing)', sumber: 'Yu dkk. 2011, "Make it Home: Automatic Optimization of Furniture Arrangement", ACM TOG 30(4), doi:10.1145/2010324.1964981' },
+        { topik: 'Suku biaya tata letak', sumber: 'Merrell dkk. 2011, "Interactive Furniture Layout Using Interior Design Guidelines", ACM TOG 30(4)' },
+        { topik: 'Tata letak berbasis batasan & aset', sumber: 'Holodeck (Yang dkk., CVPR 2024), arXiv:2312.09067' },
+        { topik: 'Interior prosedural', sumber: 'Infinigen Indoors (Raistrick dkk., CVPR 2024), arXiv:2406.11824' },
+        { topik: 'Pembanding generator berbasis batasan', sumber: 'Karth & Smith 2017, "WaveFunctionCollapse is Constraint Solving in the Wild", FDG 2017' },
+        { topik: 'Kapsul + Octree, substep fisika, pointer lock', sumber: 'Contoh three.js games_fps dan misc_controls_pointerlock' },
+        { topik: 'Gerak karakter vs geometri (pembanding)', sumber: 'three-mesh-bvh, contoh characterMovement' },
+        { topik: 'Performa (draw call, gabung mesh, bayangan)', sumber: 'Discover three.js — Tips and Tricks' },
+        { topik: 'Kamera third person', sumber: 'Godot SpringArm3D (spring arm)' },
+        { topik: '[lengkapi topik]', sumber: 'Undersander 2013 — [lengkapi judul & sumber]' },
+        { topik: 'Kustomisasi warna/material per objek', sumber: 'Codrops 2019, "How to Build a Color Customizer App for a 3D Model with Three.js"' },
+        { topik: 'Skala arsitektur (pintu 110–140 cm)', sumber: 'World of Level Design — panduan skala' },
+    ],
+
+    ai: [
+        'Kode, alat uji headless, dan laporan Step 2 dikerjakan bersama asisten AI (agen coding di terminal) dari prompt fase A–J yang disiapkan tim.',
+        'Setiap fase diverifikasi otomatis (Chrome headless dengan GPU asli, console 0 error, uji collision/layout/kamera/kustomisasi/menu) dan lewat screenshot yang ditinjau.',
+        'Rasa kontrol, kenyamanan kamera, dan estetika tetap perlu dicek manusia. Rincian per fase: docs/AI_USAGE.md.',
+    ],
+};
+
+export const CONTROL_HINTS = [
+    ['WASD', 'jalan (Shift = lari)'],
+    ['Mouse', 'lihat · roda = jarak kamera'],
+    ['Klik', 'kunci kursor · tahan-lepas = lempar bola'],
+    ['E', 'pintu, saklar, info perabot, cat & seprai'],
+    ['V', 'first / third person'],
+    ['R', 'acak ulang isi kamar'],
+    ['L', 'denah 2D kamar (overlay)'],
+    ['F3 / F4', 'panel performa / collider'],
+    ['G', 'sembunyikan panel debug'],
+    ['Esc', 'menu jeda'],
+];

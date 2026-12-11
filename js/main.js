@@ -30,7 +30,12 @@ import { createCameraRig } from './core/cameraRig.js';
 import { createRoomCustomizer } from './world/roomCustom.js';
 import { createCustomPanel } from './ui/customPanel.js';
 import { currentModal } from './ui/uiState.js';
+import { initLoadingScreen } from './ui/loading.js';
+import { createMenus } from './ui/menus.js';
 
+// Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
+const loading = initLoadingScreen();
+const TEST_MODE = new URLSearchParams(location.search).has(CONFIG.MENU.TEST_PARAM);
 const clock = new THREE.Clock();
 const scene = setupScene();
 const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
@@ -42,6 +47,7 @@ let zones = null;
 let rig = null;
 let customizer = null;
 let customPanel = null;
+let menus = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -154,14 +160,7 @@ function setupGUI() {
     }
 }
 
-function hideLoadingScreen() {
-    const ls = document.getElementById('loading-screen');
-    if (!ls) return;
-    ls.classList.add('fade-out');
-    setTimeout(() => { ls.style.display = 'none'; }, 500);
-}
-
-const status = (s) => { try { window.__setStatus && window.__setStatus(s); } catch (e) {  } };
+const status = (s) => loading.stage(s);
 
 (async () => {
     try {
@@ -192,15 +191,29 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         });
         // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
         customizer = createRoomCustomizer(world);
-        customPanel = createCustomPanel(customizer, { getRoomNumbers: () => world.roomGroups.map((rg) => rg.def.number) });
+        customPanel = createCustomPanel(customizer, {
+            getRoomNumbers: () => world.roomGroups.map((rg) => rg.def.number),
+            onClose: (n, info) => { if (menus) menus.onCustomClosed(info); },      // dibuka dari menu jeda → kembali ke jeda
+        });
         interaction.setCustomHooks({ pickWall: customizer.pickWall, open: (n, tab) => customPanel.open(n, tab) });
         zones.refresh();
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
-        hideLoadingScreen();
+        // Fase I: menu utama/jeda/pengaturan/kredit + denah 3D; varian shader denah dikompilasi di balik layar muat
+        status('Menyiapkan menu & denah 3D…');
+        menus = createMenus({
+            renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi: lighting.hemi,
+            player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
+            testMode: TEST_MODE,
+        });
+        const warm = menus.denah.warmup();
+        if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
+        loading.done();
+        menus.start();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
+            menus, denah: menus.denah, loading, lighting, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -249,30 +262,36 @@ function animate() {
     const rawDelta = Math.min(CONFIG.PHYSICS.MAX_FRAME_DELTA, frameDelta);
     const deltaTime = rawDelta / STEPS_PER_FRAME;
     const octrees = collision ? collision.octrees() : [];
+    const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama, denah
 
     let t = performance.now();
-    for (let i = 0; i < STEPS_PER_FRAME; i++) {
-        updatePlayer(deltaTime, octrees);
-        teleportPlayerIfOob(camera, playerCollider);
+    if (simulate) {
+        for (let i = 0; i < STEPS_PER_FRAME; i++) {
+            updatePlayer(deltaTime, octrees);
+            teleportPlayerIfOob(camera, playerCollider);
+        }
     }
     let t2 = performance.now();
     probe.mark('pemain', t2 - t);
     t = t2;
-    for (let i = 0; i < STEPS_PER_FRAME; i++) {
-        updateSpheres(deltaTime, octrees, spheres, playerCollider, playerVelocity);
+    if (simulate) {
+        for (let i = 0; i < STEPS_PER_FRAME; i++) {
+            updateSpheres(deltaTime, octrees, spheres, playerCollider, playerVelocity);
+        }
     }
     t2 = performance.now();
     probe.mark('bola', t2 - t);
     t = t2;
 
-    if (rig) rig.update(rawDelta);              // kamera setelah fisika, sebelum raycast interaksi
+    if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
+    if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     t2 = performance.now();
     probe.mark('kamera', t2 - t);
     t = t2;
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
     if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
-    if (world && world.lightPool) world.lightPool.update(rawDelta, camera);
+    if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
     if (quality) quality.update(frameDelta);
     if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();

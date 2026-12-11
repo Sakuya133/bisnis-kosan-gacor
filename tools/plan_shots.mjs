@@ -8,7 +8,7 @@ const [outdir, specJson] = process.argv.slice(2);
 mkdirSync(outdir, { recursive: true });
 const b = await launchChrome({ port: 9441, gpu: true, width: 1280, height: 800 });
 const p = await b.newPage(); await p.init();
-await p.goto(process.env.URL || 'http://127.0.0.1:8123/');
+await p.goto(process.env.URL || 'http://127.0.0.1:8123/?uji');
 await p.waitFor('window.__kos && window.__kos.ready', 120000);
 if (process.env.MODE) await p.eval(`__kos.setLayoutMode(${JSON.stringify(process.env.MODE)})`);
 for (const s of JSON.parse(specJson)) {

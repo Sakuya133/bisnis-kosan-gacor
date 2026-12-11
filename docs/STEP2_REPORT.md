@@ -746,3 +746,153 @@ Tanpa kustomisasi, lapisan tersembunyi dan draw call sama persis dengan Fase G. 
 - Tombol angka: dinding punya 7 pilihan (spesifikasi menyebut 1–4), jadi dinding memakai 1–7 dan seprai 1–4.
 - Screenshot halaman penuh di Chrome headless punya artefak kompositor (kotak hitam di pojok kanan bawah, elemen di
   titik itu adalah kanvas utama). Gambar panel di atas dipotong ke area panel.
+
+## Fase I — Menu — PASS
+
+### Yang dibuat
+
+- **OrbitControls di-vendor**: `vendor/three/addons/controls/OrbitControls.js` dari tag `r163` repo three.js
+  (sha256 `f260591e…58db1297`). Berkas hanya mengimpor `'three'`, jadi importmap `three/addons/` yang sudah ada cukup.
+- **Layar muat** (`js/ui/loading.js`):
+  - Memakai `THREE.DefaultLoadingManager`: GLB lewat GLTFLoader, gambar tertanam (URL `blob:`), dan JSON kit
+    (`kitLoader.loadJSON` kini memanggil `itemStart`/`itemEnd` sendiri karena `fetch` tidak lewat manager).
+  - Menampilkan bilah progres, "N / M berkas", **nama berkas terakhir**, dan tahap ("Merakit kamar…", "Menyiapkan menu &
+    denah 3D…").
+  - Total bertambah saat GLB baru menemukan gambarnya (80 → 98), jadi bilah dibuat tidak pernah mundur.
+  - Hasil: 98 item, 24 berkas bernama.
+- **Menu** (`js/ui/menus.js`). Status menu dipisah menjadi dua:
+  - *mode* = apa yang menggerakkan kamera: `orbit` (latar menu utama), `play` (pemain + rig), `denah` (OrbitControls);
+  - *layar* = menu yang terbuka: `menu`, `pause`, `settings`, `credits`, atau tidak ada.
+
+  Isi tiap layar:
+  - **Menu utama**: Mulai Tur · Denah 3D · Pengaturan · Kredit, di atas kamera yang mengorbit gedung 0,06 rad/s.
+    `filmOffset` −5 mm menggeser gambar ke kanan supaya gedung tidak tertutup panel. Mulai Tur selalu mulai dari pintu
+    masuk.
+  - **Jeda** (Esc): Lanjut · Kustomisasi Kamar · Pengaturan · Denah 3D · Menu Utama.
+    - Simulasi pemain dan bola berhenti selama jeda.
+    - Kustomisasi Kamar membuka panel Fase H untuk kamar tempat pemain berdiri. Menutup panel kembali ke jeda: ada opsi
+      baru `open(n, tab, { fromMenu })`.
+  - **Pengaturan**: kualitas, FOV (60–90), sensitivitas (0,25–3×), head-bob, tampilkan FPS (stats.js).
+    - Semua lewat `js/core/settings.js` → `localStorage['kos.settings.v1']`, berlaku langsung.
+    - Ada "Kembalikan bawaan" dan catatan bila antialias preset baru perlu muat ulang halaman.
+  - **Kredit**: data `js/data/credits.js` — tim, aset + lisensi, pustaka, referensi algoritma, ringkasan pemakaian AI.
+  - **Petunjuk kontrol** di menu utama dan menu jeda.
+  - **Penghalang pointer lock** ("Klik untuk melanjutkan tur", pola `misc_controls_pointerlock`): tampil saat bermain
+    tanpa pointer lock dan tanpa menu.
+    - Diklik → minta lock.
+    - Bila lock gagal (Chrome menolak lock ±1 s setelah Esc, atau tidak didukung), penghalang tidak muncul lagi sampai lock
+      berikutnya, supaya pemain tidak terjebak.
+  - Selama menu terbuka, crosshair, petunjuk E, popup, dan panel lil-gui disembunyikan (kelas `body.ui-menu`).
+- **Denah 3D** (`js/ui/denah.js`):
+  - OrbitControls dengan damping, jarak 6–70 m, tidak bisa melihat dari bawah tanah, geser sejajar tanah.
+  - **Bidang potong** 2,6 m di atas lantai terpilih: plafon, atap, dan lantai 2 hilang; dinding terpotong.
+  - Pilih lantai lewat tombol Lantai 1 / Lantai 2 atau tombol 1/2.
+  - **Hover**: sinar mouse vs kotak kamar dari `zones.rooms` (KM ikut kamarnya) → sorotan hijau (lantai + garis kotak) dan
+    tooltip nomor, tipe, harga, kasur, catatan dari `js/data/rooms_info.js`. Label nomor tampil di atas tiap kamar.
+  - **Klik** (geser ≤ 6 px; lebih dari itu = putar kamera) → masuk tur 0,8 m di depan daun pintu kamar itu, menghadap
+    pintu. Pose dihitung dari bbox daun pintu saat tertutup, jadi tetap benar walau pintunya sedang terbuka.
+  - `zones.setEnabled(false)` selama denah (semua perabot tampil), cahaya hemisphere ×2,2, dan 4 lampu pool mengikuti
+    kamar yang disorot.
+- **Data**:
+  - `js/data/rooms_info.js`: tipe sesuai `export/rooms.json` (lantai 2 menyalin lantai 1).
+  - **Harga adalah contoh**: tidak ada data harga di repo.
+- **Alat**:
+  - `?uji` di URL = langsung tur tanpa menu dan penghalang. URL bawaan `selftest`, `perf`, `shots`, dan `plan_shots`
+    diubah ke `?uji`, sehingga pose ukur tetap sama dengan fase sebelumnya.
+  - `perf.mjs` kini menerima pose `{ "menu": "main" }` dan `{ "menu": "denah", "floor": 2 }`.
+  - `cdp.mjs` kini punya `logs()`.
+
+### Keputusan
+
+- **Clipping plane, bukan menyembunyikan objek.**
+  - Sejak Fase F, mesh statis digabung per material. Satu mesh gabungan berisi plafon, dinding, dan atap kedua lantai
+    sekaligus, sehingga plafon tidak bisa disembunyikan sendiri.
+  - Satu `renderer.clippingPlanes` global memotong semuanya di ketinggian yang sama, berapa pun mesh-nya.
+- **Varian shader dikompilasi saat layar muat.**
+  - Clipping global mengubah `NUM_CLIPPING_PLANES`. Tanpa persiapan, masuk denah pertama kali mengompilasi 18 program
+    (857 ms macet).
+  - `denah.warmup()` merender sekali dengan bidang potong di +∞ lalu `renderer.compile()` (material perabot di zona
+    tersembunyi ikut). Biayanya ±22 ms di layar muat karena kompilasi paralel.
+  - Hasil: masuk denah pertama kali **21 ms**, tanpa program baru; berikutnya ±3 ms.
+- **Peta bayangan tidak ikut terpotong**: three.js mematikan clipping global saat merender bayangan. Akibatnya kamar di
+  denah masih tertutup bayangan atap. Solusinya hemisphere ×2,2. Mematikan bayangan tidak dipilih karena akan
+  mengompilasi ulang semua material.
+- **Esc**:
+  - Browser melepas pointer lock → `pointerlockchange` → menu jeda.
+  - Keydown Esc dalam 0,3 s sesudahnya diabaikan, supaya menu tidak langsung tertutup lagi.
+  - Bila keydown Esc sampai selagi masih terkunci (input sintetis CDP), menu melepas lock sendiri lalu membuka jeda.
+- **Kredit tidak di menu jeda**: spesifikasi menyebut 5 tombol jeda tanpa Kredit, jadi Kredit hanya ada di menu utama.
+
+### Temuan
+
+- **Chrome headless kehilangan konteks WebGL ±4 ms setelah kanvas dibuat**, lalu memulihkannya ±1 s kemudian. Ini
+  terjadi juga pada halaman `data:` kosong dengan satu kanvas, jadi ini artefak alat uji (ANGLE/Vulkan headless), bukan
+  bug aplikasi.
+  - Setelah pulih, three.js membuang semua program. Inilah sebab warmup pertama tampak "tidak bekerja".
+  - Denah kini menyiapkan ulang varian shader setelah `webglcontextrestored`. Ini juga berguna untuk reset GPU sungguhan.
+  - Angka performa fase-fase sebelumnya tidak terpengaruh karena `perf.mjs` menunggu 2,5 s per pose.
+- **Data belum ada di repo**: peran Gusde, Andra, dan Ami; sumber dan lisensi aset `assets/`; judul referensi
+  "Undersander 2013". Semua ditandai `[isi …]` di kredit, tidak dikarang.
+  - Hanya peran Jorrel yang tertulis (`export/HANDOFF.md`: material di Three.js).
+  - Metadata GLB tidak punya kolom copyright. Nama tekstur memberi petunjuk: Fabric007/Fabric055 mirip penamaan
+    ambientCG, dan tekstur "vanguard" pada Soldier.glb mirip model contoh three.js. Keduanya ditandai "konfirmasi".
+
+### Uji (`node tools/selftest.mjs`) — 118/118 lolos, console 0 error
+
+Grup baru `menus` (13 uji):
+
+| Uji | Hasil |
+|---|---|
+| Layar muat: progres LoadingManager + nama berkas, lalu memudar | 98/98 item, 24 berkas bernama (Soldier.glb, rooms.json, shell_room.glb, …) |
+| Menu utama: 4 tombol, petunjuk kontrol, orbit pelan, simulasi berhenti, crosshair tersembunyi | +0,024 rad dalam 0,4 s |
+| Mulai Tur: pemain di spawn, FOV/near/filmOffset kembali ke nilai tur | jarak ke spawn 0,000 m |
+| Jeda: 5 tombol; pemain melayang 0,8 m tidak jatuh selama jeda, jatuh setelah Lanjut | y 0,80 → 0,80 → 0,00 |
+| Esc membuka jeda; Esc kedua dalam 0,3 s diabaikan; Esc berikutnya melanjutkan | lolos |
+| Pengaturan → settings.js + localStorage: FOV 82 (kamera ikut), sensitivitas 1,5 (Δyaw 100 px = 0,300 rad), head-bob, FPS tampil/sembunyi, kualitas Rendah; bawaan; Kembali | lolos |
+| Kredit: 22 kata kunci (4 nama tim, three.js/MIT/lil-gui/stats.js, DOI Yu 2011, arXiv Holodeck & Infinigen, WFC, games_fps, SpringArm3D, Codrops, …); Esc kembali | lolos |
+| Denah: bidang potong 2,6 m, zona mati, 8 kamar tampil, hemisphere ×2,2; **render dari atas kamar 02** | rasio R/B piksel tengah tanpa potong 7,53 (genteng merah) → dengan potong 0,92 (lantai kamar) |
+| Hover lantai 1 → "Kamar 03 · Double · Rp 1.650.000"; lantai 2 → potong y 6,70, label 05–08, hover 07 | lolos |
+| Seret 20 px tetap di denah; klik kamar 07 → kaki di depan pintu 07 (lantai 2), yaw π/2, 0,5 s kemudian tidak jatuh, sasaran E = pintu 07; clipping, zona, FOV, hemisphere dipulihkan | lolos |
+| Denah dari menu utama (lantai 1); Esc kembali ke menu utama | lolos |
+| Kustomisasi Kamar dari jeda → panel kamar 02 (posisi pemain); Esc → kembali ke jeda | lolos |
+| Menu Utama dari jeda; penghalang tampil saat bermain tanpa lock, hilang setelah diklik, tersembunyi saat jeda | lolos |
+
+**Input sungguhan** juga dicek dengan event mouse/keyboard CDP (`Input.dispatchMouseEvent` / `dispatchKeyEvent`) di mode
+menu, bukan event DOM sintetis:
+
+- klik "Mulai Tur" → pointer lock **berhasil**;
+- W 0,5 s → jalan 1,34 m;
+- Esc → jeda dan lock dilepas;
+- klik "Denah 3D", lalu seret 200 px → azimut +1,745 rad (OrbitControls);
+- roda → jarak 30 → 25,7 m;
+- arahkan ke kamar 04 → tooltip "Kamar 04 · Single Plus";
+- klik → tur di depan pintu 04 dengan lock aktif dan petunjuk "E — Buka pintu kamar".
+
+### Performa (Sedang, 1920×1080 @ 1,25, RTX 4060 Laptop)
+
+| Pose | draw call H → I | segitiga H → I | fps H → I | render ms (med) |
+|---|---|---|---|---|
+| koridor-spawn | 285 → 285 | 2.826.758 → 2.826.758 | 54,5 → 57,0 | 1,1 |
+| kamar-02 | 138 → 138 | 634.110 → 634.110 | 59,0 → 60,7 | 0,7 |
+| halaman-depan | 234 → 234 | 1.581.714 → 1.581.714 | 56,3 → 56,0 | 1,0 |
+| koridor-lt2 | 223 → 223 | 1.492.846 → 1.492.846 | 56,0 → 56,2 | 1,0 |
+| kamar-06 | 139 → 139 | 52.602 → 52.602 | 49,2 → 56,6 | 0,7 |
+| tangga-bordes | 294 → 294 | 2.864.984 → 2.864.984 | 55,7 → 55,1 | 1,1 |
+| **menu-utama** (orbit) | 300 | 2.866.406 | 57,6 | 1,1 |
+| **denah-lt1** | 406 | 4.990.146 | 53,2 | 1,4 |
+| **denah-lt2** | 405 | 4.990.102 | 54,8 | 1,3 |
+
+- Tur tidak berubah: draw call dan segitiga sama persis. Waktu muat 2.886 → 2.839 ms (warmup ±22 ms, dalam derau).
+- Denah menggambar semua perabot 8 kamar (zona mati): ±5 juta segitiga, 406 draw call, render 1,4 ms. CPU per frame turun
+  karena simulasi berhenti (pemain 0 ms).
+
+### Tangkapan layar
+
+| | |
+|---|---|
+| ![muat](img/fase_i_loading.jpg) Layar muat (jaringan dibatasi 25 MB/s supaya terlihat): 75/83 berkas, `wardrobe2.glb` | ![menu](img/fase_i_menu_utama.jpg) Menu utama di atas gedung yang mengorbit |
+| ![jeda](img/fase_i_jeda.jpg) Menu jeda + petunjuk kontrol | ![pengaturan](img/fase_i_pengaturan.jpg) Pengaturan |
+| ![kredit](img/fase_i_kredit.jpg) Kredit (bisa digulir) | ![penghalang](img/fase_i_penghalang.jpg) Penghalang pointer lock setelah klik kamar 07 di denah |
+| ![denah 1](img/fase_i_denah_lt1.jpg) Denah lantai 1: plafon terpotong, hover kamar 03 | ![denah 2](img/fase_i_denah_lt2.jpg) Denah lantai 2: hover kamar 07 |
+
+Kotak hitam di beberapa gambar adalah artefak kompositor screenshot headless (lihat Fase H), bukan bagian dari halaman.

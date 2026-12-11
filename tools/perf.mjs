@@ -1,6 +1,8 @@
 // Ukur performa app di Chrome headless (GPU asli via Vulkan/ANGLE).
+// ?uji = langsung tur tanpa menu utama & penghalang pointer lock (Fase I).
 // Pemakaian (server statis harus sudah jalan, mis. python3 -m http.server 8123):
-//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu] [--quality rendah|sedang|tinggi] [--init "js"]
+//   node tools/perf.mjs [--url http://127.0.0.1:8123/?uji] [--shots dir] [--label nama] [--nogpu] [--quality rendah|sedang|tinggi] [--init "js"]
+//   --poses '[{"name":"kamar-02","x":0,"y":0,"z":-4,"yaw":0},{"name":"menu","menu":"main"},{"name":"denah-lt2","menu":"denah","floor":2}]'
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
 // --init menjalankan JS sebelum halaman dimuat (mis. localStorage kustomisasi kamar 'kos.custom.v1').
 // Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
@@ -11,7 +13,7 @@ import { mkdirSync } from 'node:fs';
 
 const argv = process.argv.slice(2);
 const opt = (name, def) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : def; };
-const URL_ = opt('--url', 'http://127.0.0.1:8123/');
+const URL_ = opt('--url', 'http://127.0.0.1:8123/?uji');
 const SHOTS = opt('--shots', null);
 const LABEL = opt('--label', 'run');
 const GPU = !argv.includes('--nogpu');
@@ -58,8 +60,18 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const results = [];
 const ARCH_S = await page.eval(`(window.__kos && window.__kos.archScale) || 1`);
 for (const pose of POSES) {
-    const p = { ...pose, x: pose.x * ARCH_S, z: pose.z * ARCH_S };
-    await page.eval(`(async () => { const d = await window.__drv; d.setPose(${JSON.stringify(p)}); })()`);
+    if (pose.menu) {
+        // Fase I: { menu: 'main' } = latar menu utama (kamera orbit); { menu: 'denah', floor } = Denah 3D
+        await page.eval(`(() => { const k = window.__kos, m = k && k.menus; if (!m) return false;
+          if (${JSON.stringify(pose.menu)} === 'main') m.openMain();
+          else { if (m.mode !== 'denah') m.openDenah(); k.denah.setFloor(${+pose.floor || 1}); }
+          return true; })()`);
+    } else {
+        const p = { ...pose, x: pose.x * ARCH_S, z: pose.z * ARCH_S };
+        await page.eval(`(async () => { const m = window.__kos && window.__kos.menus;
+          if (m && m.mode !== 'play') { if (m.mode === 'denah') m.exitDenah(); m.startTour(); }
+          const d = await window.__drv; d.setPose(${JSON.stringify(p)}); })()`);
+    }
     await sleep(2500);
     const m = await page.eval(`(async () => {
       const d = await window.__drv; const r = d.renderer; const gl = r.getContext();

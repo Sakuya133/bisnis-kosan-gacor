@@ -1,0 +1,349 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { getSettings, updateSettings, SETTINGS_DEFAULTS } from '../core/settings.js';
+import { currentModal, openModal, closeModal, lockPointer, unlockPointer } from './uiState.js';
+import { CREDITS, CONTROL_HINTS } from '../data/credits.js';
+import { createDenah } from './denah.js';
+
+// Menu (Fase I): menu utama di atas scene yang berputar pelan, menu jeda (Esc), Pengaturan, Kredit, Denah 3D,
+// dan penghalang pointer lock "klik untuk melanjutkan" (pola three.js misc_controls_pointerlock).
+//
+// mode  = apa yang menggerakkan kamera: 'orbit' (latar menu utama) | 'play' (pemain + rig) | 'denah' (OrbitControls)
+// screen = layar menu yang terbuka: 'menu' | 'pause' | 'settings' | 'credits' | null
+// Selama layar jeda/pengaturan/kredit terbuka di mode play, simulasi (pemain, bola) berhenti.
+const PAUSE_SCREENS = new Set(['pause', 'settings', 'credits']);
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function hintsHtml() {
+    return `<div class="mn-hints"><div class="mn-hints-title">Kontrol</div>${CONTROL_HINTS
+        .map(([k, v]) => `<div class="mn-hint"><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('')}</div>`;
+}
+
+function creditsHtml() {
+    const list = (items, fn) => `<ul>${items.map((x) => `<li>${fn(x)}</li>`).join('')}</ul>`;
+    return `<div class="cr-title">${esc(CREDITS.judul)}</div>` +
+        `<h3>Tim</h3>` + list(CREDITS.tim, (t) => `<b>${esc(t.nama)}</b> — ${esc(t.peran)}`) +
+        `<h3>Aset 3D &amp; tekstur</h3>` + list(CREDITS.aset, (a) => `${esc(a.nama)}<small>Sumber: ${esc(a.sumber)} · Lisensi: ${esc(a.lisensi)}</small>`) +
+        `<h3>Pustaka</h3>` + list(CREDITS.pustaka, (p) => `<b>${esc(p.nama)}</b> (${esc(p.lisensi)}) — ${esc(p.ket)}`) +
+        `<h3>Referensi algoritma</h3>` + list(CREDITS.referensi, (r) => `${esc(r.topik)}<small>${esc(r.sumber)}</small>`) +
+        `<h3>Pemakaian AI</h3>` + list(CREDITS.ai, (x) => esc(x));
+}
+
+export function createMenus(ctx) {
+    const { renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi, player } = ctx;
+    const M = CONFIG.MENU, C = CONFIG.CAMERA, H = CONFIG.FLOORS.HEIGHT;
+
+    let mode = 'orbit';
+    let screen = null;
+    let parent = null;            // asal layar pengaturan/kredit/denah: 'menu' | 'pause'
+    let orbitAngle = M.ORBIT.START_ANGLE;
+    let pauseAt = -1e9;
+    let lockPendingUntil = 0;
+    let blockerDismissed = false;
+    let test = !!ctx.testMode;
+    let tours = 0;
+
+    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n) });
+    denah.onBack = () => exitDenah();
+    const center = denah.center;
+
+    // ---------------------------------------------------------------- DOM
+    const C_ = CONFIG.CAMERA;
+    const root = document.createElement('div');
+    root.id = 'menu-root';
+    root.innerHTML = `
+        <section class="mn-screen mn-main" data-screen="menu" hidden>
+            <div class="mn-side">
+                <div class="mn-brand">Bisnis Kosan Gacor</div>
+                <div class="mn-tag">Virtual tour kos 2 lantai · 8 kamar</div>
+                <nav class="mn-buttons">
+                    <button type="button" data-action="start" class="primary">Mulai Tur</button>
+                    <button type="button" data-action="denah">Denah 3D</button>
+                    <button type="button" data-action="settings">Pengaturan</button>
+                    <button type="button" data-action="credits">Kredit</button>
+                </nav>
+                ${hintsHtml()}
+            </div>
+        </section>
+        <section class="mn-screen mn-center" data-screen="pause" hidden>
+            <div class="mn-card">
+                <div class="mn-head">Jeda</div>
+                <nav class="mn-buttons">
+                    <button type="button" data-action="resume" class="primary">Lanjut</button>
+                    <button type="button" data-action="custom">Kustomisasi Kamar</button>
+                    <button type="button" data-action="settings">Pengaturan</button>
+                    <button type="button" data-action="denah">Denah 3D</button>
+                    <button type="button" data-action="main">Menu Utama</button>
+                </nav>
+                ${hintsHtml()}
+            </div>
+        </section>
+        <section class="mn-screen mn-center" data-screen="settings" hidden>
+            <div class="mn-card mn-settings">
+                <div class="mn-head">Pengaturan</div>
+                <label class="mn-row"><span>Kualitas grafis</span>
+                    <select data-set="quality">${quality.presets.map((p) => `<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')}</select></label>
+                <div class="mn-note" data-note="quality" hidden></div>
+                <label class="mn-row"><span>FOV</span>
+                    <input type="range" data-set="fov" min="${C_.FOV_MIN}" max="${C_.FOV_MAX}" step="1"><output data-out="fov"></output></label>
+                <label class="mn-row"><span>Sensitivitas mouse</span>
+                    <input type="range" data-set="sensitivity" min="${M.SENS_MIN}" max="${M.SENS_MAX}" step="${M.SENS_STEP}"><output data-out="sensitivity"></output></label>
+                <label class="mn-row mn-check"><span>Head-bob (first person)</span><input type="checkbox" data-set="headBob"></label>
+                <label class="mn-row mn-check"><span>Tampilkan FPS</span><input type="checkbox" data-set="showFps"></label>
+                <div class="mn-actions">
+                    <button type="button" data-action="defaults">Kembalikan bawaan</button>
+                    <button type="button" data-action="back" class="primary">Kembali</button>
+                </div>
+            </div>
+        </section>
+        <section class="mn-screen mn-center" data-screen="credits" hidden>
+            <div class="mn-card mn-credits">
+                <div class="mn-head">Kredit</div>
+                <div class="mn-scroll">${creditsHtml()}</div>
+                <div class="mn-actions"><button type="button" data-action="back" class="primary">Kembali</button></div>
+            </div>
+        </section>
+        <div id="blocker" hidden>
+            <div class="bk-card">
+                <div class="bk-title">Klik untuk melanjutkan tur</div>
+                <div class="bk-sub">WASD jalan · mouse lihat · E interaksi · V kamera · Esc menu jeda</div>
+            </div>
+        </div>`;
+    document.body.appendChild(root);
+    const screens = [...root.querySelectorAll('.mn-screen')];
+    const blocker = root.querySelector('#blocker');
+    const $set = (k) => root.querySelector(`[data-set="${k}"]`);
+    const $out = (k) => root.querySelector(`[data-out="${k}"]`);
+
+    // ---------------------------------------------------------------- utilitas
+    function syncBody() {
+        document.body.dataset.mode = mode;
+        document.body.classList.toggle('ui-menu', mode !== 'play' || !!screen);
+    }
+
+    // filmOffset menggeser gambar (bukan kamera): gedung di menu utama bergeser ke kanan, tidak tertutup panel menu
+    function lens(fov, near, film = 0) {
+        if (camera.fov !== fov || camera.near !== near || camera.filmOffset !== film) {
+            camera.fov = fov; camera.near = near; camera.filmOffset = film; camera.updateProjectionMatrix();
+        }
+    }
+    const playLens = () => lens(THREE.MathUtils.clamp(getSettings().fov || C.FOV, C.FOV_MIN, C.FOV_MAX), C.NEAR);
+
+    function show(name) {
+        screen = name;
+        for (const s of screens) s.hidden = s.dataset.screen !== name;
+        if (name) openModal(name);
+        else { const m = currentModal(); if (m && m !== 'custom' && m !== 'denah') closeModal(m); }
+        if (name === 'settings') syncSettings();
+        if (name === 'pause') pauseAt = performance.now();
+        if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
+        syncBody();
+    }
+
+    function requestLock() {
+        if (test) return;
+        lockPendingUntil = performance.now() + M.LOCK_TIMEOUT * 1000;
+        lockPointer();
+    }
+
+    function enterPlay() {
+        mode = 'play';
+        playLens();
+        rig.snap();
+        syncBody();
+    }
+
+    function playerFloor() {
+        const f = player.getState().feet.y;
+        return Math.max(1, Math.min(CONFIG.FLOORS.COUNT, Math.floor((f + 0.5) / H) + 1));
+    }
+
+    // ---------------------------------------------------------------- aksi
+    function startTour() {
+        show(null);
+        enterPlay();
+        player.respawn();
+        tours++;
+        requestLock();
+    }
+    function resume() {
+        if (mode !== 'play') return;
+        show(null);
+        requestLock();
+    }
+    function openPause() {
+        if (mode !== 'play') return;
+        blockerDismissed = false;
+        parent = null;
+        show('pause');
+    }
+    function openMain() {
+        if (denah.active) { denah.exit(); closeModal('denah'); }
+        mode = 'orbit';
+        parent = null;
+        show('menu');
+    }
+    function openSub(name) {
+        parent = screen === 'menu' || screen === 'pause' ? screen : (mode === 'play' ? 'pause' : 'menu');
+        show(name);
+    }
+    function back() {
+        show(parent || (mode === 'play' ? 'pause' : 'menu'));
+    }
+    function openDenah() {
+        parent = mode === 'play' ? 'pause' : 'menu';
+        const f = mode === 'play' ? playerFloor() : 1;
+        show(null);
+        mode = 'denah';
+        openModal('denah');
+        denah.enter(f);
+        syncBody();
+    }
+    function exitDenah() {
+        if (!denah.active) return;
+        denah.exit();
+        closeModal('denah');
+        if (parent === 'pause') { enterPlay(); show('pause'); } else { mode = 'orbit'; show('menu'); }
+    }
+    // klik kamar di denah: berdiri di depan pintunya, menghadap pintu
+    function pickRoom(n) {
+        const pose = denah.doorPose(n);
+        if (!pose) return false;
+        denah.exit();
+        closeModal('denah');
+        show(null);
+        enterPlay();
+        player.setPose(pose);
+        tours++;
+        requestLock();
+        return true;
+    }
+    function openCustom() {
+        const rg = customizer.roomAt(player.getHead(new THREE.Vector3()));
+        const n = (rg && rg.def.number) || customPanel.room || world.roomGroups[0].def.number;
+        show(null);
+        customPanel.open(n, 'wall', { fromMenu: true });
+    }
+    function onCustomClosed(info) {
+        if (info && info.fromMenu && mode === 'play') openPause();
+    }
+    function resetDefaults() {
+        const d = SETTINGS_DEFAULTS;
+        updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps });
+        if (quality.name !== d.quality) quality.apply(d.quality);
+        syncSettings();
+    }
+
+    const ACTIONS = {
+        start: startTour, resume, denah: openDenah, main: openMain, custom: openCustom, back,
+        settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
+    };
+    function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
+
+    root.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-action]');
+        if (b) act(b.dataset.action);
+    });
+
+    // ---------------------------------------------------------------- pengaturan
+    function syncSettings() {
+        const s = getSettings();
+        $set('quality').value = quality.name;
+        $set('fov').value = s.fov;
+        $set('sensitivity').value = s.sensitivity;
+        $set('headBob').checked = !!s.headBob;
+        $set('showFps').checked = !!s.showFps;
+        $out('fov').textContent = `${Math.round(s.fov)}°`;
+        $out('sensitivity').textContent = `${(+s.sensitivity).toFixed(2).replace('.', ',')}×`;
+        const ctxAA = !!(renderer.getContextAttributes() || {}).antialias;
+        const note = root.querySelector('[data-note="quality"]');
+        const want = !!quality.preset.antialias;
+        note.hidden = ctxAA === want;
+        note.textContent = want ? 'Antialias preset ini aktif setelah halaman dimuat ulang.' : 'Antialias tetap aktif sampai halaman dimuat ulang.';
+    }
+    root.addEventListener('input', (e) => {
+        const k = e.target.dataset && e.target.dataset.set;
+        if (k === 'fov' || k === 'sensitivity') { updateSettings({ [k]: +e.target.value }); syncSettings(); }
+    });
+    root.addEventListener('change', (e) => {
+        const k = e.target.dataset && e.target.dataset.set;
+        if (k === 'quality') quality.apply(e.target.value);
+        else if (k === 'headBob' || k === 'showFps') updateSettings({ [k]: e.target.checked });
+        else return;
+        syncSettings();
+    });
+    const applyFpsDisplay = () => { if (stats) stats.dom.style.display = getSettings().showFps ? '' : 'none'; };
+    window.addEventListener('settings-change', applyFpsDisplay);
+    applyFpsDisplay();
+
+    // ---------------------------------------------------------------- pointer lock & Esc
+    document.addEventListener('pointerlockchange', () => {
+        lockPendingUntil = 0;
+        if (document.pointerLockElement) { blockerDismissed = false; return; }
+        if (mode === 'play' && !currentModal()) openPause();     // Esc / alt-tab saat bermain
+    });
+    document.addEventListener('pointerlockerror', () => { lockPendingUntil = 0; });
+
+    window.addEventListener('keydown', (e) => {
+        if (e.code !== 'Escape' || e.repeat) return;
+        const m = currentModal();
+        if (m === 'custom') return;                                   // panel kustomisasi menangani Esc sendiri
+        if (performance.now() - pauseAt < M.ESC_DEBOUNCE * 1000) return;   // Esc yang barusan melepas pointer lock
+        if (screen === 'settings' || screen === 'credits') { back(); return; }
+        if (m === 'denah') { exitDenah(); return; }
+        if (screen === 'pause') { resume(); return; }
+        if (screen === 'menu') return;
+        if (mode !== 'play') return;
+        // Biasanya browser sendiri melepas pointer lock saat Esc (keydown tidak sampai / pointerlockchange duluan).
+        // Bila keydown Esc sampai selagi masih terkunci (mis. input sintetis), lepas sendiri lalu jeda.
+        if (document.pointerLockElement) unlockPointer();
+        openPause();
+    });
+
+    blocker.addEventListener('click', () => {
+        blockerDismissed = true;            // lock gagal (cooldown Chrome / tidak didukung) → tidak terjebak di penghalang
+        blocker.hidden = true;
+        requestLock();
+    });
+    function updateBlocker() {
+        const want = !test && mode === 'play' && !currentModal() && !document.pointerLockElement
+            && !blockerDismissed && performance.now() > lockPendingUntil;
+        if (blocker.hidden === want) blocker.hidden = !want;
+    }
+
+    // ---------------------------------------------------------------- per frame
+    function frame(dt) {
+        if (mode === 'orbit') {
+            const O = M.ORBIT;
+            orbitAngle += dt * O.SPEED;
+            lens(O.FOV, O.NEAR, window.innerWidth > 900 ? O.FILM_OFFSET : 0);
+            camera.position.set(center.x + Math.sin(orbitAngle) * O.RADIUS, O.HEIGHT, center.z + Math.cos(orbitAngle) * O.RADIUS);
+            camera.lookAt(center.x, O.TARGET_Y, center.z);
+        } else if (mode === 'denah') {
+            lens(CONFIG.DENAH.FOV, CONFIG.DENAH.NEAR);
+            denah.update(dt);
+        }
+        updateBlocker();
+    }
+
+    // Awal: menu utama, atau langsung tur tanpa penghalang bila ?uji (alat headless).
+    function start() {
+        if (test) { enterPlay(); show(null); } else { mode = 'orbit'; show('menu'); }
+    }
+
+    return {
+        start, frame, act, show, openPause, openMain, openDenah, exitDenah, pickRoom, startTour, resume, back,
+        onCustomClosed, syncSettings,
+        setTestMode(v) { test = !!v; updateBlocker(); },
+        get mode() { return mode; },
+        get screen() { return screen; },
+        get parent() { return parent; },
+        get tours() { return tours; },
+        get testMode() { return test; },
+        get simulate() { return mode === 'play' && !PAUSE_SCREENS.has(screen); },
+        get lightProbe() { return mode === 'denah' ? denah.lightFocus : camera; },
+        get orbitAngle() { return orbitAngle; },
+        denah, root, blocker,
+    };
+}

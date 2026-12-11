@@ -280,6 +280,31 @@ export const CONFIG = {
         },
     },
 
+    // ---------------------------------------------------------------- menu & denah 3D (Fase I)
+    MENU: {
+        TEST_PARAM: 'uji',        // ?uji → langsung tur tanpa menu/penghalang pointer lock (alat headless)
+        // menu utama: kamera mengorbit gedung pelan-pelan
+        // FILM_OFFSET (mm, film 35 mm): negatif = gambar bergeser ke kanan, menjauhi panel menu di kiri
+        ORBIT: { RADIUS: 30, HEIGHT: 14, SPEED: 0.06, TARGET_Y: 3.5, START_ANGLE: 0.9, FOV: 50, NEAR: 0.3, FILM_OFFSET: -5 },
+        SENS_MIN: 0.25, SENS_MAX: 3, SENS_STEP: 0.05,
+        ESC_DEBOUNCE: 0.3,        // s: Esc yang melepas pointer lock tidak langsung menutup menu jeda lagi
+        LOCK_TIMEOUT: 1.0,        // s: tunggu pointer lock sebelum penghalang "klik untuk lanjut" ditampilkan
+    },
+    DENAH: {
+        FOV: 50,
+        NEAR: 0.3,                // near lebih jauh dari tur (0,05) supaya kedalaman tidak berkedip dari 30 m
+        CUT_ABOVE: 2.6,           // bidang potong (klip) 2,6 m di atas lantai terpilih: plafon, atap, lantai atas hilang
+        TARGET_Y: 1.0,            // titik orbit 1 m di atas lantai terpilih
+        HEMI_BOOST: 2.2,          // peta bayangan tidak ikut terpotong → cahaya hemisphere ditambah supaya kamar terbaca
+        MIN_DIST: 6, MAX_DIST: 70,
+        MAX_POLAR: 1.3,           // rad dari atas; tidak bisa melihat dari bawah tanah
+        DAMPING: 0.08,
+        START: { DIST: 30, POLAR: 0.75, AZIMUTH: 0.85 },
+        CLICK_PX: 6,              // geser mouse ≤ 6 px = klik (bukan putar kamera)
+        HIGHLIGHT: '#00ff9d', HIGHLIGHT_OPACITY: 0.3,
+        ENTER_OFFSET: 0.8,        // masuk tur: berdiri 0,8 m di depan pintu kamar (sisi koridor)
+    },
+
     // ---------------------------------------------------------------- debug & ukur
     DEBUG: {
         PERF_INTERVAL: 2.0,        // detik per sampel perfProbe

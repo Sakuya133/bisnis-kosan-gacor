@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { isStaticColliderMesh } from '../world/colliders.js';
 import { getSettings, updateSettings } from '../core/settings.js';
 import { wallpaperTexture, sheetTexture } from '../world/textures.js';
+import { currentModal } from '../ui/uiState.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -1140,12 +1141,275 @@ async function testCustom(kos, sim) {
     return out;
 }
 
+// ------------------------------------------------------------------ Fase I: menu, denah 3D, pengaturan
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const btnLabels = (root, screen) => [...root.querySelectorAll(`[data-screen="${screen}"] .mn-buttons button`)].map((b) => b.textContent.trim());
+const clickAction = (root, screen, action) => root.querySelector(`[data-screen="${screen}"] button[data-action="${action}"]`).click();
+
+// titik layar (px) dari posisi dunia, terhadap kamera utama
+function toScreen(kos, p) {
+    const v = p.clone().project(kos.camera);
+    const rect = kos.renderer.domElement.getBoundingClientRect();
+    return { x: rect.left + (v.x + 1) / 2 * rect.width, y: rect.top + (1 - v.y) / 2 * rect.height };
+}
+function roomPoint(kos, n, dy = 0.8) {
+    const r = kos.zones.rooms.find((x) => x.rg.def.number === n);
+    const c = r.box.getCenter(new THREE.Vector3());
+    c.y = r.box.min.y + 0.3 + dy;
+    return c;
+}
+function pointer(kos, type, x, y, buttons = 1) {
+    kos.renderer.domElement.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, buttons, bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+}
+
+async function testMenus(kos) {
+    const out = [];
+    const m = kos.menus, dn = kos.denah, root = m.root, P = kos.player;
+    if (!m) return [{ name: 'menu ada', pass: false, detail: 'kos.menus kosong' }];
+    const S0 = { ...getSettings() };
+    let rawSettings = null;
+    try { rawSettings = localStorage.getItem('kos.settings.v1'); } catch (e) { /* abaikan */ }
+    const feet = () => P.getState().feet;
+    const C = CONFIG.CAMERA, D = CONFIG.DENAH, H = CONFIG.FLOORS.HEIGHT;
+    const hemiBase = kos.lighting.hemi.intensity;
+    closeAllDoors(kos);
+
+    // 1. layar muat: progres LoadingManager + nama berkas
+    const L = kos.loading, files = L.files;
+    const need = ['Soldier.glb', 'rooms.json', 'shell_room.glb', 'corridor.glb', 'single_bed.glb'];
+    const ls = document.getElementById('loading-screen');
+    out.push({ name: 'layar muat: progres LoadingManager (GLB, JSON, gambar tertanam) + nama berkas, lalu disembunyikan',
+        pass: L.maxTotal >= 20 && L.maxLoaded === L.maxTotal && need.every((f) => files.includes(f)) && ls.classList.contains('fade-out')
+            && getComputedStyle(ls).pointerEvents === 'none' && !!ls.querySelector('.loading-file').textContent,
+        detail: `${L.maxLoaded}/${L.maxTotal} item, ${files.length} berkas bernama (${files.slice(0, 4).join(', ')}, …), berkas terakhir "${ls.querySelector('.loading-file').textContent}", memudar ${ls.classList.contains('fade-out')}` });
+
+    // 2. menu utama di atas scene yang berputar
+    m.openMain();
+    await wait(100);                    // frame pertama memindah kamera ke orbit
+    const a0 = m.orbitAngle, p0 = kos.camera.position.clone();
+    await wait(400);
+    const moved = kos.camera.position.distanceTo(p0);
+    const mainBtns = btnLabels(root, 'menu');
+    const hints = [...root.querySelectorAll('[data-screen="menu"] .mn-hints kbd')].map((k) => k.textContent);
+    const cross = document.getElementById('crosshair');
+    out.push({ name: 'menu utama: 4 tombol, petunjuk kontrol, scene berputar pelan, simulasi & input pemain berhenti',
+        pass: m.screen === 'menu' && currentModal() === 'menu' && m.mode === 'orbit' && !m.simulate
+            && JSON.stringify(mainBtns) === JSON.stringify(['Mulai Tur', 'Denah 3D', 'Pengaturan', 'Kredit'])
+            && ['E', 'R', 'V', 'L', 'F3 / F4', 'Esc'].every((k) => hints.includes(k))
+            && m.orbitAngle > a0 && moved > 0.05 && moved < 2 && getComputedStyle(cross).display === 'none',
+        detail: `tombol [${mainBtns.join(' · ')}], petunjuk ${hints.length}, sudut +${(m.orbitAngle - a0).toFixed(3)} rad dalam 0,4 s, kamera geser ${moved.toFixed(2)} m, crosshair ${getComputedStyle(cross).display}` });
+
+    // 3. Mulai Tur → spawn, lensa tur
+    clickAction(root, 'menu', 'start');
+    const sp = feet(), spawnD = Math.hypot(sp.x - kos.world.spawn.x, sp.z - kos.world.spawn.z);
+    out.push({ name: 'Mulai Tur: menu tertutup, pemain di spawn, FOV/near/filmOffset kembali ke nilai tur',
+        pass: m.mode === 'play' && m.screen === null && currentModal() === null && spawnD < 0.05
+            && kos.camera.fov === getSettings().fov && kos.camera.near === C.NEAR && kos.camera.filmOffset === 0,
+        detail: `mode ${m.mode}, jarak ke spawn ${spawnD.toFixed(3)} m, fov ${kos.camera.fov}, near ${kos.camera.near}, filmOffset ${kos.camera.filmOffset}` });
+
+    // 4. jeda: simulasi berhenti, Lanjut menjalankan lagi
+    const air = { x: kos.world.spawn.x, y: kos.world.spawn.y + 0.8, z: kos.world.spawn.z, yaw: 0 };   // puncak kapsul 2,5 m < plafon
+    P.respawn();
+    kos.setPose(air);
+    m.openPause();
+    const pauseBtns = btnLabels(root, 'pause');
+    const y0 = feet().y;
+    await wait(300);
+    const yPaused = feet().y;
+    clickAction(root, 'pause', 'resume');
+    await wait(400);
+    const yRun = feet().y;
+    out.push({ name: 'menu jeda: 5 tombol; pemain melayang tidak jatuh selama jeda, jatuh lagi setelah Lanjut',
+        pass: JSON.stringify(pauseBtns) === JSON.stringify(['Lanjut', 'Kustomisasi Kamar', 'Pengaturan', 'Denah 3D', 'Menu Utama'])
+            && Math.abs(yPaused - y0) < 1e-6 && yRun < y0 - 0.3 && m.screen === null,
+        detail: `tombol [${pauseBtns.join(' · ')}], y ${y0.toFixed(2)} → jeda 0,3 s ${yPaused.toFixed(2)} → lanjut 0,4 s ${yRun.toFixed(2)}` });
+
+    // 5. Esc: bermain tanpa pointer lock → jeda; Esc lagi → lanjut (Esc pelepas lock diabaikan 0,3 s)
+    P.respawn();
+    pressKey('Escape');
+    const escOpen = m.screen === 'pause';
+    pressKey('Escape');
+    const debounced = m.screen === 'pause';
+    await wait(CONFIG.MENU.ESC_DEBOUNCE * 1000 + 50);
+    pressKey('Escape');
+    const escClose = m.screen === null && currentModal() === null;
+    out.push({ name: 'Esc membuka menu jeda; Esc kedua dalam 0,3 s diabaikan; Esc berikutnya melanjutkan',
+        pass: escOpen && debounced && escClose, detail: `buka ${escOpen}, tetap terbuka ${debounced}, lanjut ${escClose}` });
+
+    // 6. pengaturan → settings.js (localStorage) dan efeknya
+    m.openPause();
+    clickAction(root, 'pause', 'settings');
+    const inScreen = m.screen === 'settings' && m.parent === 'pause';
+    const el = (k) => root.querySelector(`[data-set="${k}"]`);
+    const fire = (e, type) => e.dispatchEvent(new Event(type, { bubbles: true }));
+    el('fov').value = 82; fire(el('fov'), 'input');
+    const fovOk = getSettings().fov === 82 && kos.camera.fov === 82 && root.querySelector('[data-out="fov"]').textContent === '82°';
+    el('sensitivity').value = 1.5; fire(el('sensitivity'), 'input');
+    const yawA = P.getState().yaw;
+    P.applyLookDelta(100, 0);
+    const dYaw = Math.abs(P.getState().yaw - yawA);
+    const sensOk = getSettings().sensitivity === 1.5 && Math.abs(dYaw - 100 * C.MOUSE_SENSITIVITY * 1.5) < 1e-6
+        && root.querySelector('[data-out="sensitivity"]').textContent === '1,50×';
+    el('headBob').checked = false; fire(el('headBob'), 'change');
+    const bobOk = getSettings().headBob === false;
+    el('showFps').checked = true; fire(el('showFps'), 'change');
+    const fpsShown = kos.renderer && document.querySelector('#stats-container > div').style.display === '';
+    el('showFps').checked = false; fire(el('showFps'), 'change');
+    const fpsHidden = document.querySelector('#stats-container > div').style.display === 'none';
+    const q0 = kos.quality.name;
+    el('quality').value = 'rendah'; fire(el('quality'), 'change');
+    const qOk = kos.quality.name === 'rendah' && getSettings().quality === 'rendah';
+    let stored = {};
+    try { stored = JSON.parse(localStorage.getItem('kos.settings.v1') || '{}'); } catch (e) { /* abaikan */ }
+    const storedOk = stored.fov === 82 && stored.sensitivity === 1.5 && stored.headBob === false && stored.quality === 'rendah';
+    clickAction(root, 'settings', 'defaults');
+    const d = getSettings();
+    const defOk = d.fov === C.FOV && d.sensitivity === 1 && d.headBob === true && d.showFps === false && kos.quality.name === CONFIG.QUALITY.DEFAULT;
+    if (kos.quality.name !== q0) kos.quality.apply(q0);
+    clickAction(root, 'settings', 'back');
+    out.push({ name: 'Pengaturan: kualitas, FOV, sensitivitas, head-bob, tampilan FPS → settings.js + localStorage; bawaan; Kembali ke jeda',
+        pass: inScreen && fovOk && sensOk && bobOk && fpsShown && fpsHidden && qOk && storedOk && defOk && m.screen === 'pause',
+        detail: `layar ${inScreen}, FOV ${fovOk}, sensitivitas ${sensOk} (Δyaw ${dYaw.toFixed(3)}), head-bob ${bobOk}, FPS ${fpsShown}/${fpsHidden}, kualitas ${qOk}, localStorage ${storedOk}, bawaan ${defOk}, kembali → ${m.screen}` });
+
+    // 7. kredit (hanya di menu utama)
+    m.openMain();
+    clickAction(root, 'menu', 'credits');
+    const credParent = m.parent;
+    const txt = root.querySelector('[data-screen="credits"]').textContent;
+    const mustHave = ['Gusde', 'Jorrel', 'Andra', 'Ami', '[isi peran]', 'three.js', 'MIT', 'lil-gui', 'stats.js', '10.1145/2010324.1964981', 'Merrell',
+        '2312.09067', '2406.11824', 'WaveFunctionCollapse', 'games_fps', 'misc_controls_pointerlock', 'characterMovement', 'SpringArm3D',
+        'Discover three.js', 'Codrops', 'World of Level Design', 'asisten AI'];
+    const missing = mustHave.filter((k) => !txt.includes(k));
+    await wait(CONFIG.MENU.ESC_DEBOUNCE * 1000 + 50);
+    pressKey('Escape');
+    out.push({ name: 'Kredit (menu utama): tim, aset + lisensi, pustaka, referensi algoritma, ringkasan AI; Esc kembali ke menu utama',
+        pass: missing.length === 0 && credParent === 'menu' && m.screen === 'menu',
+        detail: missing.length ? `tidak ada: ${missing.join(', ')}` : `${mustHave.length} kata kunci ada, Esc → ${m.screen}` });
+    clickAction(root, 'menu', 'start');
+
+    // 8. denah 3D dari jeda: bidang potong, zona mati, semua kamar tampil
+    P.respawn();
+    m.openPause();
+    clickAction(root, 'pause', 'denah');
+    await wait(100);
+    const enterOk = m.mode === 'denah' && currentModal() === 'denah' && kos.renderer.clippingPlanes.length === 1
+        && Math.abs(dn.plane.constant - D.CUT_ABOVE) < 1e-6 && !kos.zones.enabled && kos.zones.visibleRooms.length === 8
+        && !dn.hud.hidden && dn.controls.enabled && kos.camera.fov === D.FOV && kos.camera.near === D.NEAR
+        && Math.abs(kos.lighting.hemi.intensity - hemiBase * D.HEMI_BOOST) < 1e-6;
+    // plafon/atap hilang: render dari atas kamar 02 (lurus ke bawah) — tanpa potong = atap, dengan potong = lantai kamar
+    const top = roomPoint(kos, '02', 10), floorPt = roomPoint(kos, '02', 0);
+    const withCut = renderProbe(kos, top, floorPt);
+    kos.renderer.clippingPlanes = [];
+    const noCut = renderProbe(kos, top, floorPt);
+    kos.renderer.clippingPlanes = [dn.plane];
+    out.push({ name: 'Denah 3D: bidang potong 2,6 m (plafon/atap/lantai 2 hilang), zona culling mati, 8 kamar tampil, OrbitControls aktif',
+        pass: enterOk && withCut.rb < 1.3 && noCut.rb > withCut.rb * 1.3,
+        detail: `masuk ${enterOk}, potong y=${dn.plane.constant.toFixed(2)}, kamar tampil ${kos.zones.visibleRooms.length}, hemi ×${(kos.lighting.hemi.intensity / hemiBase).toFixed(1)}; `
+            + `dari atas kamar 02 R/B tanpa potong ${noCut.rb.toFixed(2)} (atap) → dengan potong ${withCut.rb.toFixed(2)} (lantai)` });
+
+    // 9. hover: nomor, tipe, harga dari rooms_info.js
+    dn.setFloor(1);
+    await wait(60);
+    const s3 = toScreen(kos, roomPoint(kos, '03'));
+    const hv3 = dn.hover(s3.x, s3.y);
+    const tip3 = dn.tip.textContent;
+    await wait(60);                     // label "hot" diperbarui per frame
+    const hot3 = [...dn.hud.querySelectorAll('.dn-label.hot')].map((e) => e.textContent);
+    dn.setFloor(2);
+    await wait(60);
+    const s7 = toScreen(kos, roomPoint(kos, '07'));
+    const hv7 = dn.hover(s7.x, s7.y);
+    const tip7 = dn.tip.textContent;
+    const labels2 = [...dn.hud.querySelectorAll('.dn-label')].filter((e) => !e.hidden).map((e) => e.textContent).sort();
+    out.push({ name: 'Denah hover: sorotan + info kamar (nomor, tipe, harga); pilih lantai mengganti bidang potong dan label',
+        pass: hv3 === '03' && /Kamar 03/.test(tip3) && /Double/.test(tip3) && /Rp 1\.650\.000/.test(tip3) && dn.highlight.visible && hot3.join() === '03'
+            && hv7 === '07' && /Kamar 07/.test(tip7) && Math.abs(dn.plane.constant - (H + D.CUT_ABOVE)) < 1e-6 && labels2.join() === '05,06,07,08',
+        detail: `lantai 1: hover ${hv3} "${tip3.slice(0, 40)}…"; lantai 2: potong y=${dn.plane.constant.toFixed(2)}, hover ${hv7}, label [${labels2.join(', ')}]` });
+
+    // 10. seret ≠ klik; klik kamar 07 → tur di depan pintunya (pointer event sintetis, OrbitControls dimatikan sementara
+    //     supaya tidak memanggil setPointerCapture untuk pointer palsu)
+    dn.controls.enabled = false;
+    pointer(kos, 'pointerdown', s7.x, s7.y);
+    pointer(kos, 'pointerup', s7.x + 20, s7.y, 0);
+    const dragStays = m.mode === 'denah';
+    pointer(kos, 'pointerdown', s7.x, s7.y);
+    pointer(kos, 'pointerup', s7.x + 2, s7.y + 1, 0);
+    const door7 = kos.world.doors.find((x) => x.kind === 'room' && x.roomNumber === '07');
+    const pose = dn.doorPose('07');
+    const f7 = feet();
+    const exitOk = m.mode === 'play' && currentModal() === null && kos.renderer.clippingPlanes.length === 0 && kos.zones.enabled
+        && dn.hud.hidden && !dn.controls.enabled && kos.camera.fov === getSettings().fov && kos.camera.near === C.NEAR
+        && Math.abs(kos.lighting.hemi.intensity - hemiBase) < 1e-9;
+    const dp = new THREE.Vector3(); door7.node.getWorldPosition(dp);
+    await wait(500);                    // fisika jalan: tidak jatuh, tidak tersangkut
+    const f7b = feet();
+    kos.rig.update(0);
+    const it = kos.interaction.raycast();
+    out.push({ name: 'Denah klik: seret tidak dihitung klik; klik kamar 07 → berdiri di depan pintu 07 menghadap pintu, denah dimatikan bersih',
+        pass: dragStays && exitOk && Math.hypot(f7.x - pose.x, f7.z - pose.z) < 0.01 && Math.abs(P.getState().yaw - Math.PI / 2) < 1e-6
+            && Math.abs(f7b.y - H) < 0.05 && Math.hypot(f7b.x - f7.x, f7b.z - f7.z) < 0.05 && f7.x > dp.x + 0.5
+            && !!it && it.userData.isDoor && it.userData.roomNumber === '07',
+        detail: `seret → ${dragStays ? 'tetap di denah' : m.mode}; kaki (${f7.x.toFixed(2)}, ${f7.y.toFixed(2)}, ${f7.z.toFixed(2)}), pintu x ${dp.x.toFixed(2)}, `
+            + `yaw ${P.getState().yaw.toFixed(3)}; 0,5 s kemudian y ${f7b.y.toFixed(2)}; sasaran E: ${it ? (it.userData.isDoor ? 'pintu ' + it.userData.roomNumber : it.name) : '-'}; bersih ${exitOk}` });
+
+    // 11. denah dari menu utama; Esc kembali ke menu utama
+    m.openMain();
+    clickAction(root, 'menu', 'denah');
+    const fromMain = m.mode === 'denah' && m.parent === 'menu' && dn.floor === 1;
+    pressKey('Escape');
+    out.push({ name: 'Denah dari menu utama (lantai 1); Esc kembali ke menu utama',
+        pass: fromMain && m.mode === 'orbit' && m.screen === 'menu' && kos.renderer.clippingPlanes.length === 0,
+        detail: `masuk ${fromMain}, Esc → mode ${m.mode}, layar ${m.screen}` });
+
+    // 12. Kustomisasi Kamar dari jeda → panel kamar tempat pemain berada; tutup → kembali ke jeda
+    clickAction(root, 'menu', 'start');
+    const c02 = roomPoint(kos, '02', 0);
+    kos.setPose({ x: c02.x + 0.6, y: c02.y, z: c02.z, yaw: 0 });
+    m.openPause();
+    clickAction(root, 'pause', 'custom');
+    const panelOpen = kos.customPanel.isOpen && kos.customPanel.room === '02' && currentModal() === 'custom' && m.screen === null;
+    pressKey('Escape');
+    out.push({ name: 'Kustomisasi Kamar dari jeda: panel kamar 02 (posisi pemain); Esc menutup panel lalu kembali ke jeda',
+        pass: panelOpen && !kos.customPanel.isOpen && m.screen === 'pause' && currentModal() === 'pause',
+        detail: `panel ${panelOpen}, setelah Esc: panel ${kos.customPanel.isOpen ? 'terbuka' : 'tertutup'}, layar ${m.screen}` });
+
+    // 13. Menu Utama dari jeda; penghalang pointer lock
+    clickAction(root, 'pause', 'main');
+    const toMain = m.mode === 'orbit' && m.screen === 'menu';
+    clickAction(root, 'menu', 'start');
+    m.setTestMode(false);
+    m.frame(0);
+    const blockShown = !m.blocker.hidden;
+    m.blocker.click();                    // requestPointerLock ditolak (bukan gesture asli) → tidak terjebak di penghalang
+    await wait(100);
+    m.frame(0);
+    const blockGone = m.blocker.hidden;
+    m.openPause();
+    m.frame(0);
+    const hiddenInPause = m.blocker.hidden;
+    m.resume();
+    m.setTestMode(true);
+    m.frame(0);
+    out.push({ name: 'Menu Utama dari jeda; penghalang "klik untuk melanjutkan" muncul saat bermain tanpa pointer lock, hilang setelah diklik',
+        pass: toMain && blockShown && blockGone && hiddenInPause && m.blocker.hidden && m.mode === 'play',
+        detail: `menu utama ${toMain}, penghalang tampil ${blockShown}, setelah klik ${blockGone ? 'hilang' : 'tetap'}, saat jeda tersembunyi ${hiddenInPause}` });
+
+    // pulihkan pengaturan
+    updateSettings({ fov: S0.fov, sensitivity: S0.sensitivity, headBob: S0.headBob, showFps: S0.showFps });
+    if (kos.quality.name !== S0.quality) kos.quality.apply(S0.quality);
+    try { if (rawSettings === null) localStorage.removeItem('kos.settings.v1'); else localStorage.setItem('kos.settings.v1', rawSettings); } catch (e) { /* abaikan */ }
+    closeAllDoors(kos);
+    P.respawn();
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),
     camera: (kos, sim) => testCamera(kos, sim),
     custom: (kos, sim) => testCustom(kos, sim),
+    menus: (kos) => testMenus(kos),
     layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),

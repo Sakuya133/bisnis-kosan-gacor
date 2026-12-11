@@ -62,4 +62,15 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
 
   Tiga masalah visual ditemukan lewat screenshot yang diperiksa manual: pola kotak dari normal map gingham, tartan samar
   dari garis anyaman, dan nama material `double_bed.glb` yang tertukar (bantal vs selimut).
+- **Fase I**: AI men-vendor OrbitControls r163 dari repo three.js dan memeriksa isinya sebelum disalin: hanya impor
+  `'three'`, tanpa jaringan atau `eval`. Lalu AI menulis:
+  - layar muat berbasis LoadingManager;
+  - status menu (orbit / tur / denah) dan layar menu jeda, pengaturan, dan kredit;
+  - Denah 3D dengan bidang potong global;
+  - 13 uji `menus`, ditambah pengecekan input mouse/keyboard sungguhan lewat CDP.
 
+  Biaya kompilasi shader denah (857 ms) diukur, lalu dipindah ke layar muat. Saat warmup tampak gagal, AI menelusuri
+  jumlah program three.js per frame sampai menemukan bahwa Chrome headless kehilangan dan memulihkan konteks WebGL
+  ±1 s setelah start. Ini dibuktikan dengan halaman kosong. Peran tim, sumber/lisensi aset, harga kamar, dan referensi
+  "Undersander 2013" tidak ada di repo, jadi **tidak dikarang**: kredit memakai penanda `[isi …]` dan harga ditandai
+  contoh. Tim perlu melengkapinya.

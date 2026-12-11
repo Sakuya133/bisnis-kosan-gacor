@@ -141,6 +141,7 @@ function makePage(browser, sessionId, viewport) {
             return path;
         },
         errors() { return logs.filter((l) => l.type === 'error' || l.type === 'exception' || l.type === 'log-error'); },
+        logs() { return logs.slice(); },
         sleep,
     };
     return page;

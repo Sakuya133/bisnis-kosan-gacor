@@ -41,7 +41,7 @@ export function createCustomPanel(customizer, { getRoomNumbers, onOpen, onClose 
     const tabsEl = $('.cp-tabs');
     const optsEl = $('.cp-options');
 
-    let room = null, tab = 'wall', relock = false;
+    let room = null, tab = 'wall', relock = false, fromMenu = false;
     const thumbs = new Map();
 
     function options() { return tab === 'wall' ? customizer.wallOptions : customizer.sheetOptions; }
@@ -90,11 +90,13 @@ export function createCustomPanel(customizer, { getRoomNumbers, onOpen, onClose 
         else if (index >= 1 && index <= list.length) choose(list[index - 1].id);
     }
 
-    function open(roomNumber, t = 'wall') {
+    // fromMenu (Fase I, dari menu jeda): menutup panel kembali ke menu jeda, bukan mengunci kursor lagi
+    function open(roomNumber, t = 'wall', { fromMenu: fm = false } = {}) {
         if (!customizer.room(roomNumber)) return false;
         room = roomNumber;
         tab = TABS[t] ? t : 'wall';
-        relock = !!document.pointerLockElement;
+        fromMenu = !!fm;
+        relock = !fromMenu && !!document.pointerLockElement;
         el.hidden = false;
         openModal('custom');
         unlockPointer();
@@ -107,8 +109,8 @@ export function createCustomPanel(customizer, { getRoomNumbers, onOpen, onClose 
         if (el.hidden) return;
         el.hidden = true;
         closeModal('custom');
-        if (lock && relock) lockPointer();     // kembali ke permainan (butuh gesture: tombol E / klik ✕)
-        if (onClose) onClose(room);
+        if (lock && relock && !fromMenu) lockPointer();     // kembali ke permainan (butuh gesture: tombol E / klik ✕)
+        if (onClose) onClose(room, { fromMenu });
     }
 
     el.addEventListener('click', (e) => {
