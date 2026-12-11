@@ -19,3 +19,6 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
 - **Fase A**: AI membuat `config.js`, `perfProbe` (F3), tampilan collider (F4), driver CDP, dan alat ukur. Baseline diukur
   ulang oleh AI. Temuan: overhead presentasi headless membuat fps headless 1080p lebih rendah dari jendela sungguhan
   (dibuktikan dengan halaman WebGL kosong).
+- **Fase B**: AI menulis aturan collider, resolusi tumbukan per kontak, ground-snap, pool bola, raycast proxy, dan uji
+  otomatis. Uji pertama menemukan pintu kamar bisa ditembus. AI menelusuri penyebabnya sampai ke margin kotak akar
+  `Octree` three.js, lalu memperbaikinya di kode proyek (file vendor tidak diubah).

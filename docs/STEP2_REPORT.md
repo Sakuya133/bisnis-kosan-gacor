@@ -55,3 +55,61 @@ Pembanding: 1280×720 @ DPR 1 → 88–92 fps (draw call/segitiga sama). SwiftSh
 cek `chrome://gpu`: Chrome di Linux kadang jatuh ke render software.
 
 Console: 0 error (setelah favicon kosong ditambahkan; sebelumnya ada 1 error 404 `favicon.ico`).
+
+## Fase B — Perbaiki collision — PASS
+
+### Yang diubah
+
+- **`js/world/colliders.js`** (baru): aturan sumber collider di satu tempat.
+  - Collider kit arsitektur `col_room_*`, `col_bath_*`, `col_r01_*`, `col_ext_*` (batas peta kini ikut; Step 1 mengecualikannya).
+  - Mesh visual tanpa collider dipakai langsung: lantai/plafon kamar, KM, koridor; dinding & ujung koridor; **`ext_ground`,
+    `ext_gravel`** (halaman tidak lagi bolong); planter, pagar, gerbang, batang pohon; kotak meteran & unit AC luar.
+  - **Collider perabot dibangun ulang dari Box3 mesh visual** dalam ruang lokal aset (`col_gen_<aset>`, child aset, ikut
+    posisi/rotasi). `col_*` bawaan perabot tidak dipakai. Yang ukurannya > 1,5× bbox visual dicatat (`world.brokenColliders`,
+    lihat `docs/BLENDER_ISSUES.md` #4: 8 dari 16 collider katalog rusak).
+  - **`door_exit`**: kotak collider dari bbox daun pintu, child daun (ikut berputar), masuk `doorOctree` saat tertutup.
+- **`js/world/collision.js`**: tiga octree. `staticOctree` arsitektur dibangun sekali, `furnitureOctree` dibangun ulang saat
+  **R** (±5 ms, sebelumnya seluruh octree statis ±1,5 s), dan `doorOctree`.
+- **`js/core/player.js`**: resolusi tumbukan **per segitiga** dengan `getCapsuleTriangles` + `triangleCapsuleIntersect`
+  (API publik Octree). Kontak lantai (normal.y ≥ 0,15) dan dinding dibedakan per kontak, bukan dari normal gabungan, sehingga
+  berdiri sambil menekan sudut tidak bergetar. Maksimal **3 iterasi per substep**, **5 substep** dengan delta frame dibatasi
+  0,05 s, **ground-snap** ≤ 0,25 m (turun ramp tanpa melayang), respawn ke `spawn_player` bila kaki < **−5 m**. Arah gerak
+  dari yaw (bukan posisi kamera) dan input diagonal dinormalisasi. Kapsul kini r 0,3 m × tinggi 1,7 m.
+- **`js/physics/physics.js`**: pool 20 bola. Hanya bola yang dilempar yang disimulasikan (Step 1: 100 bola tiap substep,
+  ±0,7 ms/frame). Lempar bola saat klik dilepas (pola games_fps) kini benar-benar ada, sesuai README.
+- **`js/interact/interaction.js`**: raycast ke proxy ringan (kotak collider perabot, daun pintu, saklar) dengan dinding
+  sebagai penghalang. Sinar mulai dari titik garis pandang yang terdekat ke kepala pemain, jadi **E berfungsi juga di third
+  person** (Step 1: jangkauan 2 m dari kamera yang berada 6 m di belakang).
+- **F4** kini bergiliran: collider dekat (≤ 8 m) → semua + OctreeHelper → mati.
+
+### Bug yang ditemukan saat uji: pintu kamar bisa ditembus
+
+Uji otomatis pertama: 4 pintu kamar (sisi koridor) bisa ditembus walau tertutup. Penyebabnya ada di three.js:
+`Octree.calcBox()` hanya memberi margin 0,01 di sisi **min** kotak akar. Muka timur semua pintu kamar tepat berada di
+bidang **max-x** kotak akar `doorOctree`, dan `Box3.intersectsTriangle` menolaknya karena galat pembulatan, jadi segitiga
+itu hilang dari semua sub-oktan. Perbaikan di `collision.js` (tanpa mengubah file vendor): sisi max juga diberi margin
+(`COLLISION.OCTREE_MAX_PAD = 0,0173`, angka ganjil supaya bidang belah tidak jatuh di koordinat bulat).
+
+### Uji (`node tools/selftest.mjs`) — 30/30 lolos, console 0 error
+
+| Kriteria | Uji | Hasil |
+|---|---|---|
+| Tidak tembus dinding saat lari menabrak sudut 20 s | 4 kamar + 4 KM + koridor, Shift+W ke sudut/dinding acak, 20 s simulasi tiap ruang | penetrasi maks 0,1 cm (batas 15 cm) |
+| Tidak jatuh menembus lantai koridor | lari ujung ke ujung koridor | y minimum 0,000 m |
+| Pintu tertutup menahan | 4 pintu kamar, 4 pintu KM, pintu keluar: dorong 3 s | semua tertahan |
+| Pintu terbuka bisa dilewati | pintu yang sama dibuka | semua lewat |
+| Halaman | berdiri di kerikil 2 s | y = 0, `onFloor` |
+| Respawn | kaki di y = −10 | kembali ke `spawn_player` |
+
+Rencana cadangan `three-mesh-bvh` **tidak dikerjakan** karena Octree sudah lolos semua kriteria.
+
+### Performa sesudah Fase B (1920×1080 @ 1,25)
+
+| Pose | fps | render ms | draw call | segitiga | PointLight | CPU ms/frame |
+|---|---|---|---|---|---|---|
+| koridor-spawn | 46,3 | 2,8 / 3,1 | 543 | 3.264.024 | 12 | pemain 0,46 · bola 0,01 · interaksi 0,11 · render 4,21 |
+| kamar-02 | 48,5 | 2,4 / 2,8 | 480 | 2.961.476 | 12 | pemain 0,20 · bola 0,00 · interaksi 0,08 · render 4,10 |
+| halaman-depan | 50,4 | 2,6 / 2,8 | 543 | 3.264.024 | 12 | pemain 0,35 · bola 0,00 · interaksi 0,09 · render 4,23 |
+
+Bola −0,7 ms dan interaksi −0,15 ms per frame. Waktu render belum berubah (itu bagian Fase F). Octree: statis
+89 mesh / 4.948 segitiga / 0,54 s (sekali), perabot 37 kotak / 444 segitiga / 5 ms, pintu 108 segitiga.

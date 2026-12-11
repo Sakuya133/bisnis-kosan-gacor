@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { loadGLB, loadJSON } from './kitLoader.js';
+import { buildFurnitureCollider } from './colliders.js';
 
 const EXPORT = './export';
 
@@ -93,6 +94,7 @@ export async function assembleKos(scene) {
         root, rooms, layouts, slots, roomGroups,
         doors: [], lights: [], switches: [], spawn: null, spawnLookDir: null,
         VARIATION,
+        brokenColliders: new Map(),   // col_* bawaan perabot yang rusak (nama → ukuran), untuk laporan
     };
 
     await fillAllRooms(world, 0);
@@ -209,6 +211,7 @@ export async function fillAllRooms(world, seedBump = 0) {
 
             raw.traverse((o) => {
                 o.userData.roomNumber = r.number;
+                o.userData.inFurniture = true;
 
                 if (o.isMesh && texturedAssets.includes(assetName)) {
                     o.userData.preserveMaterials = true;
@@ -224,6 +227,8 @@ export async function fillAllRooms(world, seedBump = 0) {
             asset.userData.roomNumber = r.number;
             asset.userData.dims = dims;
             rg.slotContainer.add(asset);
+            const col = buildFurnitureCollider(asset, assetName, world.brokenColliders);
+            if (col) { col.userData.roomNumber = r.number; col.userData.interactRoot = asset; }
         }
     }
 }
@@ -292,58 +297,6 @@ function collectRefs(world) {
 }
 
 const DOOR_FALLBACK_DEG = { door_room: 90, door_bath: 90, door_exit: -90 };
-
-const STRUCTURAL_RE = /^(room|bath|corr)_(floor|ceiling)$/;
-export function isStaticCollider(name) {
-    if (!name) return false;
-    if (name.startsWith('col_door')) return false;
-
-    if (name.startsWith('ext_') || name.startsWith('col_ext')) return false;
-    if (name.startsWith('col_')) return true;
-    if (STRUCTURAL_RE.test(name)) return true;
-    if (name.startsWith('corr_wall') || name.startsWith('corr_end')) return true;
-    return false;
-}
-
-const _gbox = new THREE.Box3();
-const _gsize = new THREE.Vector3();
-const OVERSIZE_M = 8;
-const warnedOversize = new Set();
-const isFurnitureCollider = (name) =>
-    name.startsWith('col_') && !/^col_(room|bath|r01|door|ext|corr)/.test(name);
-
-export function collectStaticColliderMeshes(world) {
-    const out = [];
-    world.root.updateMatrixWorld(true);
-    world.root.traverse((o) => {
-        if (!o.isMesh || !isStaticCollider(o.name)) return;
-        if (isFurnitureCollider(o.name)) {
-            let g = o.geometry, tmp = false;
-            if (g.index !== null) { g = g.toNonIndexed(); tmp = true; }
-            _gbox.setFromBufferAttribute(g.getAttribute('position')).applyMatrix4(o.matrixWorld);
-            if (tmp) g.dispose();
-            _gbox.getSize(_gsize);
-            if (Math.max(_gsize.x, _gsize.y, _gsize.z) > OVERSIZE_M) {
-                if (!warnedOversize.has(o.name)) {
-                    warnedOversize.add(o.name);
-                    console.warn(`[collision] collider perabot raksasa dilewati (data export rusak): ${o.name} ` +
-                        `${_gsize.x.toFixed(1)}×${_gsize.y.toFixed(1)}×${_gsize.z.toFixed(1)} m`);
-                }
-                return;
-            }
-        }
-        out.push(o);
-    });
-    return out;
-}
-
-export function collectInteractables(world) {
-    const roots = [];
-    world.root.traverse((o) => {
-        if (o.userData && (o.userData.isDoor || o.userData.isFurniture || o.userData.isSwitch)) roots.push(o);
-    });
-    return roots;
-}
 
 function disposeChildren(group) {
     for (let i = group.children.length - 1; i >= 0; i--) {

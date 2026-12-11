@@ -6,6 +6,7 @@ import { setupScene, camera, renderer, stats } from './core/sceneSetup.js';
 import {
     playerCollider, playerVelocity, playerDirection, keyStates,
     initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
+    getPlayerState, getHeadPosition, setLook, respawn,
 } from './core/player.js';
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
@@ -31,7 +32,7 @@ const kos = {
     renderer, scene, camera, probe,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
-    player: { collider: playerCollider, velocity: playerVelocity, keyStates },
+    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn },
 };
 window.__kos = kos;
 
@@ -66,7 +67,7 @@ async function reshuffle() {
 
         world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
         scene.updateMatrixWorld(true);
-        collision.rebuildStatic();
+        collision.rebuildFurniture();
         console.log(`[main] Kamar diacak ulang (seedBump=${seedBump}).`);
     } catch (e) {
         console.error('[main] Gagal mengacak ulang:', e);
@@ -119,8 +120,8 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         status('Menyiapkan pencahayaan & collision…');
         setupLighting(scene, world);
         collision = createCollisionSystem(world);
-        colliderView = createColliderView(scene, collision);
-        interaction = initInteraction(scene, camera, world, collision);
+        colliderView = createColliderView(scene, collision, camera);
+        interaction = initInteraction(scene, camera, world, collision, getHeadPosition);
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         hideLoadingScreen();
@@ -181,6 +182,7 @@ function animate() {
     t = t2;
 
     if (interaction) interaction.update(rawDelta);
+    if (colliderView) colliderView.update(rawDelta);
     t2 = performance.now();
     probe.mark('interaksi', t2 - t);
     t = t2;

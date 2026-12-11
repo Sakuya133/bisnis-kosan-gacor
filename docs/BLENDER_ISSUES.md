@@ -11,4 +11,30 @@ di sumber Blender (lalu export ulang) akan membuat workaround tidak diperlukan l
 | 4 | Collider katalog rusak (dimensi 20–35 m, melar dari origin ke posisi terparkir) | Octree hang / perabot tak bisa dilewati | Step 1: collider > 8 m dilewati. **Fase B**: collider perabot dibuat ulang dari Box3 visual; `col_*` > 1,5× bbox visual diabaikan dan dicatat | Regenerasi `col_<aset>` seukuran bbox aset |
 | 5 | `export/catalog/{bed_single,chair,desk}.glb` ditimpa model bertekstur (commit `02af94b`, 1–8 MB, chair 264 rb segitiga) | Kit katalog tidak lagi sesuai HANDOFF (tanpa `col_*`, tanpa extras dimensi) | Model bertekstur dibaca dari `assets/`; katalog hanya cadangan | Kembalikan versi kit asli di `export/catalog/`, simpan model bertekstur di `assets/` saja |
 
-Daftar nama collider yang diabaikan saat runtime (bagian dari #4) dilengkapi otomatis di laporan Fase B.
+## Detail #4: collider katalog (`export/catalog/*.glb`)
+
+Diukur dari bounding box di file GLB (skrip pemeriksa: lihat laporan Fase B). Batas "rusak" = salah satu dimensi
+lebih dari 1,5× bbox visual aset.
+
+| Collider | Ukuran col (m) | Ukuran visual (m) | Rasio | Status |
+|---|---|---|---|---|
+| `col_ac_split` | 0.80 × 0.28 × 0.22 | 0.80 × 0.28 × 0.22 | 1.0× | ok |
+| `col_bak_putih` | 0.60 × 0.60 × 0.50 | 0.60 × 0.60 × 0.50 | 1.0× | ok |
+| `col_bath_mat` | 0.60 × 0.01 × 0.40 | 0.60 × 0.01 × 0.40 | 1.0× | ok (tapi posisinya tidak ikut visual yang terparkir) |
+| `col_bed_double` | 21.66 × 1.06 × 2.19 | 1.60 × 1.00 × 2.05 | 13.5× | **rusak** |
+| `col_gentong` | 0.56 × 0.70 × 0.56 | 0.56 × 0.70 × 0.56 | 1.0× | ok |
+| `col_headboard_panel` | 26.06 × 1.67 × 0.09 | 2.80 × 1.60 × 0.07 | 9.3× | **rusak** (juga terdeteksi saat runtime) |
+| `col_nightstand` | 0.40 × 0.45 × 0.40 | 0.40 × 0.45 × 0.40 | 1.0× | ok |
+| `col_shelf_floating` | 29.66 × 0.62 × 0.38 | 0.90 × 0.80 × 0.25 | 33.0× | **rusak** |
+| `col_shower_column` | 0.40 × 2.40 × 0.37 | 0.40 × 2.40 × 0.37 | 1.0× | ok |
+| `col_shower_glass` | 34.98 × 3.00 × 0.03 | 0.90 × 2.00 × 0.02 | 38.9× | **rusak** |
+| `col_toilet_duduk` | 0.40 × 0.70 × 0.55 | 0.40 × 0.70 × 0.55 | 1.0× | ok |
+| `col_toilet_jongkok` | 32.58 × 0.16 × 0.72 | 0.45 × 0.12 × 0.55 | 72.4× | **rusak** |
+| `col_wall_shelf` | 31.53 × 0.25 × 0.36 | 1.20 × 0.17 × 0.25 | 26.3× | **rusak** |
+| `col_wardrobe_2door` | 1.00 × 1.80 × 0.57 | 1.00 × 1.80 × 0.57 | 1.0× | ok |
+| `col_wardrobe_sliding` | 27.74 × 2.94 × 0.63 | 1.20 × 2.00 × 0.62 | 23.1× | **rusak** |
+| `col_wardrobe_tall` | 25.77 × 2.50 × 0.60 | 0.60 × 2.40 × 0.58 | 43.0× | **rusak** |
+| _(bed_single, chair, desk)_ | — | — | — | tidak ada `col_*` (file sudah ditimpa model bertekstur, lihat #5) |
+
+Saat runtime hanya aset yang benar-benar dimuat yang diperiksa (`world.brokenColliders`). Karena kebanyakan aset kini
+memakai model bertekstur dari `assets/` (tanpa `col_*`), yang terdeteksi saat runtime hanya `col_headboard_panel`.

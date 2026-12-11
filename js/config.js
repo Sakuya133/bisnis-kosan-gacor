@@ -7,16 +7,34 @@ export const CONFIG = {
         GRAVITY: 30,
         STEPS_PER_FRAME: 5,        // substep per frame (pola games_fps)
         MAX_FRAME_DELTA: 0.05,     // delta frame dibatasi (s) sebelum dibagi ke substep
+        COLLISION_ITERATIONS: 3,   // resolusi tumbukan maksimal per substep (kurangi getar di sudut)
+        FLOOR_NORMAL_MIN_Y: 0.15,  // kontak dengan normal.y ≥ ini dianggap lantai (ramp tangga ±34° → 0,83)
+        GROUND_SNAP: 0.25,         // turun-tempel ke lantai maks. sejauh ini (turun ramp tanpa melayang)
     },
     PLAYER: {
-        RADIUS: 0.35,
-        HEIGHT: 1.35,              // tinggi total kapsul (kaki → puncak)
-        WALK_ACCEL_FLOOR: 18,      // percepatan input di lantai
+        RADIUS: 0.3,
+        HEIGHT: 1.7,               // tinggi total kapsul (kaki → puncak)
+        WALK_ACCEL_FLOOR: 18,      // percepatan input di lantai (kecepatan akhir = accel / DAMPING)
         RUN_ACCEL_FLOOR: 32,
         WALK_ACCEL_AIR: 6,
         RUN_ACCEL_AIR: 12,
         DAMPING: 4,                // redaman kecepatan (exp(-k·dt))
-        OOB_Y: -25,                // di bawah ini → respawn
+        OOB_Y: -5,                 // di bawah ini → respawn ke spawn_player
+    },
+    COLLISION: {
+        MAX_TRIANGLE_EDGE: 4.0,    // segitiga collider dipecah sampai sisi ≤ ini (m)
+        MAX_SUBDIV: 7,
+        BUILTIN_COLLIDER_MAX_RATIO: 1.5,   // col_* bawaan perabot > 1,5× bbox visual → dianggap rusak
+        FURNITURE_COLLIDER_MIN_HEIGHT: 0.05, // perabot lebih rendah (keset) tanpa collider
+        DOOR_COLLIDER_MIN_THICKNESS: 0.1,
+        OCTREE_MAX_PAD: 0.0173,    // margin sisi MAX kotak akar octree (lihat collision.js)
+    },
+    BALLS: {
+        COUNT: 20,                 // pool bola (hanya bola yang sudah dilempar yang disimulasikan)
+        RADIUS: 0.2,
+        THROW_MIN: 15,
+        THROW_MAX: 30,
+        LIFETIME: 12,              // detik sebelum bola kembali ke pool
     },
     CAMERA: {
         FOV: 70,
@@ -62,5 +80,6 @@ export const CONFIG = {
         OCTREE_HELPER_COLOR: 0xffd400,
         COLLIDER_WIRE_COLOR: 0x00e5ff,
         DOOR_WIRE_COLOR: 0xff4fd8,
+        COLLIDER_NEAR: 8,          // radius mode F4 "dekat" (m)
     },
 };

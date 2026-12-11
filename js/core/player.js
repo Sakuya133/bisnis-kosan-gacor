@@ -3,6 +3,7 @@ import { Capsule } from 'three/addons/math/Capsule.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { visibilitySettings } from '../utils/loader.js';
 import { CONFIG } from '../config.js';
+import { throwBall } from '../physics/physics.js';
 
 const P = CONFIG.PLAYER;
 const C = CONFIG.CAMERA;
@@ -100,10 +101,16 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
     const container = document.getElementById('container');
     if (container) {
         container.addEventListener('mousedown', () => {
-            document.body.requestPointerLock();
+            requestLock();
             mouseTime = performance.now();
         });
     }
+    // Lempar bola saat tombol dilepas (pola games_fps); makin lama ditahan, makin kencang.
+    document.addEventListener('mouseup', () => {
+        if (document.pointerLockElement !== document.body || !_camera) return;
+        const dir = _camera.getWorldDirection(new THREE.Vector3());
+        throwBall(_camera.position, dir, (performance.now() - mouseTime) / 1000, playerVelocity);
+    });
 
     document.body.addEventListener('mousemove', (event) => {
         if (document.pointerLockElement === document.body) {
@@ -131,6 +138,14 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
     });
 
     setViewMode(viewMode, { immediate: true });
+}
+
+// requestPointerLock bisa menolak (mis. di headless / tanpa gesture): jangan biarkan jadi unhandled rejection.
+function requestLock() {
+    try {
+        const p = document.body.requestPointerLock();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch (e) { /* abaikan */ }
 }
 
 function toggleViewMode() {
@@ -290,19 +305,67 @@ function setPlayerPose(p) {
     alignCharacterWithCollider(true);
 }
 
+// ---------------------------------------------------------------- tumbukan (Fase B)
+// Kontak diproses per segitiga (bukan normal gabungan octree.capsuleIntersect) supaya kontak lantai dan
+// kontak dinding bisa dibedakan: berdiri di lantai sambil menekan dinding/sudut tidak lagi bergetar.
+const PH = CONFIG.PHYSICS;
+const _tris = [];
+const _push = new THREE.Vector3();
+const _hn = new THREE.Vector3();
+
+// Satu lintasan resolusi terhadap satu octree. Mengembalikan jumlah kontak.
+function resolveAgainst(octree, applyVelocity) {
+    if (!octree || !octree.subTrees || octree.subTrees.length === 0) return 0;
+    _tris.length = 0;
+    octree.getCapsuleTriangles(_playerCollider, _tris);
+    let contacts = 0;
+    for (let i = 0; i < _tris.length; i++) {
+        const r = octree.triangleCapsuleIntersect(_playerCollider, _tris[i]);
+        if (!r) continue;
+        contacts++;
+        const n = r.normal;
+        if (n.y >= PH.FLOOR_NORMAL_MIN_Y) {
+            playerOnFloor = true;
+            if (applyVelocity && playerVelocity.y < 0) playerVelocity.y = 0;
+        } else if (applyVelocity) {
+            const d = playerVelocity.dot(n);
+            if (d < 0) playerVelocity.addScaledVector(n, -d);
+        }
+        if (r.depth > 1e-10) _playerCollider.translate(_push.copy(n).multiplyScalar(r.depth));
+    }
+    return contacts;
+}
+
 function playerCollisions(octrees) {
     playerOnFloor = false;
     const list = Array.isArray(octrees) ? octrees : [octrees];
-    for (const octree of list) {
-        if (!octree) continue;
-        const result = octree.capsuleIntersect(_playerCollider);
-        if (result) {
-            if (result.normal.y > 0) playerOnFloor = true;
-            else playerVelocity.addScaledVector(result.normal, -result.normal.dot(playerVelocity));
-            if (result.depth >= 1e-10) {
-                _playerCollider.translate(result.normal.multiplyScalar(result.depth));
-            }
-        }
+    for (let iter = 0; iter < PH.COLLISION_ITERATIONS; iter++) {
+        let contacts = 0;
+        for (const octree of list) contacts += resolveAgainst(octree, true);
+        if (contacts === 0) break;
+    }
+}
+
+// Turun ramp/anak tangga tanpa melayang: bila frame lalu di lantai dan sekarang tidak (dan tidak sedang naik),
+// coba turunkan kapsul ≤ GROUND_SNAP. Kalau menyentuh lantai, posisi hasil dorongan keluar dipertahankan.
+function groundSnap(octrees, wasOnFloor) {
+    if (playerOnFloor || !wasOnFloor || playerVelocity.y > 0.5) return;
+    const list = Array.isArray(octrees) ? octrees : [octrees];
+    const sx = _playerCollider.start.x, sy = _playerCollider.start.y, sz = _playerCollider.start.z;
+    const ey = _playerCollider.end.y;
+    _playerCollider.translate(_hn.set(0, -PH.GROUND_SNAP, 0));
+    playerOnFloor = false;
+    for (let iter = 0; iter < PH.COLLISION_ITERATIONS; iter++) {
+        let contacts = 0;
+        for (const octree of list) contacts += resolveAgainst(octree, false);
+        if (contacts === 0) break;
+    }
+    if (!playerOnFloor) {
+        // tidak ada lantai dekat di bawah: kembalikan, biarkan gravitasi bekerja
+        _playerCollider.start.set(sx, sy, sz);
+        _playerCollider.end.set(sx, ey, sz);
+    } else if (playerVelocity.y < 0) {
+        playerVelocity.y = 0;
     }
 }
 
@@ -312,6 +375,7 @@ function updatePlayer(deltaTime, worldOctree) {
     updateCameraTarget();
 
     let damping = Math.exp(-P.DAMPING * deltaTime) - 1;
+    const wasOnFloor = playerOnFloor;
 
     if (!playerOnFloor) {
         playerVelocity.y -= GRAVITY * deltaTime;
@@ -326,6 +390,7 @@ function updatePlayer(deltaTime, worldOctree) {
     _playerCollider.translate(deltaPosition);
 
     playerCollisions(worldOctree);
+    groundSnap(worldOctree, wasOnFloor);
 
     alignCharacterWithCollider();
     updateCameraFollow(deltaTime);
@@ -398,51 +463,62 @@ function updateAnimations(deltaTime) {
     setAction(isRunning ? 'Run' : 'Walk');
 }
 
+// Arah gerak dari yaw kamera (bukan dari posisi kamera): konsisten di first/third person dan bisa diuji headless.
 function getForwardVector() {
-    _camera.getWorldDirection(_playerDirection);
-    _playerDirection.y = 0;
-    _playerDirection.normalize();
-    return _playerDirection;
+    return _playerDirection.set(-Math.sin(_cameraYaw), 0, -Math.cos(_cameraYaw));
 }
 
 function getSideVector() {
-    _camera.getWorldDirection(_playerDirection);
-    _playerDirection.y = 0;
-    _playerDirection.normalize();
-    _playerDirection.cross(_camera.up);
-    return _playerDirection;
+    return _playerDirection.set(Math.cos(_cameraYaw), 0, -Math.sin(_cameraYaw));
 }
 
+const _move = new THREE.Vector3();
 function controls(deltaTime) {
     const runKey = keyStates['ShiftLeft'] || keyStates['ShiftRight'];
     const walkSpeed = playerOnFloor ? P.WALK_ACCEL_FLOOR : P.WALK_ACCEL_AIR;
     const runSpeed = playerOnFloor ? P.RUN_ACCEL_FLOOR : P.RUN_ACCEL_AIR;
     const movementActive = isMovementInputActive();
     isRunning = !!(runKey && movementActive);
+    if (!movementActive) return;
 
-    const speedDelta = deltaTime * (isRunning ? runSpeed : walkSpeed);
-
-    if (keyStates['KeyW'] || keyStates['ArrowUp']) {
-        playerVelocity.add(getForwardVector().multiplyScalar(speedDelta));
-    }
-    if (keyStates['KeyS'] || keyStates['ArrowDown']) {
-        playerVelocity.add(getForwardVector().multiplyScalar(-speedDelta));
-    }
-    if (keyStates['KeyA'] || keyStates['ArrowLeft']) {
-        playerVelocity.add(getSideVector().multiplyScalar(-speedDelta));
-    }
-    if (keyStates['KeyD'] || keyStates['ArrowRight']) {
-        playerVelocity.add(getSideVector().multiplyScalar(speedDelta));
-    }
+    _move.set(0, 0, 0);
+    if (keyStates['KeyW'] || keyStates['ArrowUp']) _move.add(getForwardVector());
+    if (keyStates['KeyS'] || keyStates['ArrowDown']) _move.sub(getForwardVector());
+    if (keyStates['KeyA'] || keyStates['ArrowLeft']) _move.sub(getSideVector());
+    if (keyStates['KeyD'] || keyStates['ArrowRight']) _move.add(getSideVector());
+    if (_move.lengthSq() < 1e-6) return;
+    _move.normalize(); // diagonal tidak lebih cepat
+    playerVelocity.addScaledVector(_move, deltaTime * (isRunning ? runSpeed : walkSpeed));
 }
 
+// Respawn ke spawn_player bila kaki di bawah PLAYER.OOB_Y (jatuh keluar peta).
 function teleportPlayerIfOob() {
-    if (!_playerCollider || !_camera) return;
-
-    if (_playerCollider.end.y <= P.OOB_Y) {
-        console.log('Player fell out of bounds, respawning...');
+    if (!_playerCollider || !_camera) return false;
+    if (_playerCollider.start.y - _playerCollider.radius < P.OOB_Y) {
+        console.warn('[player] jatuh keluar batas, respawn ke spawn_player');
         respawn();
+        return true;
     }
+    return false;
+}
+
+function getPlayerState() {
+    return {
+        onFloor: playerOnFloor,
+        feet: new THREE.Vector3(_playerCollider.start.x, _playerCollider.start.y - _playerCollider.radius, _playerCollider.start.z),
+        yaw: _cameraYaw, pitch: _cameraPitch, viewMode,
+    };
+}
+
+// Posisi kepala/mata pemain (dipakai interaksi & kamera).
+function getHeadPosition(target = new THREE.Vector3()) {
+    return target.copy(_playerCollider.end).setY(_playerCollider.end.y + _playerCollider.radius * 0.5);
+}
+
+function setLook(yaw, pitch) {
+    if (yaw !== undefined) _cameraYaw = yaw;
+    if (pitch !== undefined) _cameraPitch = pitch;
+    clampCameraPitch();
 }
 
 export {
@@ -454,5 +530,9 @@ export {
     updatePlayer,
     teleportPlayerIfOob,
     setPlayerSpawn,
-    setPlayerPose
+    setPlayerPose,
+    getPlayerState,
+    getHeadPosition,
+    setLook,
+    respawn,
 };
