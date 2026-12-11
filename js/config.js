@@ -244,6 +244,42 @@ export const CONFIG = {
         ANISOTROPY: 8,
     },
 
+    // ---------------------------------------------------------------- kustomisasi kamar (Fase H)
+    CUSTOM: {
+        STORAGE_KEY: 'kos.custom.v1',
+        // Lapisan cat per kamar = salinan bidang dinding milik kamar itu, menghadap ke dalam (FrontSide), di bidang yang
+        // sama dengan dinding asli; menang uji kedalaman lewat polygonOffset (bukan geser geometri) sehingga
+        // saklar/bingkai yang menempel di dinding tetap di depan.
+        POLYGON_OFFSET: { FACTOR: -1, UNITS: -2 },
+        WALL_PICK_PAD: 0.25,      // titik tabrak collider dinding ≤ 0,25 m di luar kotak kamar masih dihitung dinding kamar itu
+        TEXTURE_SIZE: 512,        // kanvas wallpaper & seprai (px per ulangan tekstur)
+        // Dinding: 4 cat (warna × tekstur plester) + 3 wallpaper prosedural. size = lebar satu ulangan motif (m).
+        WALL_OPTIONS: [
+            { id: 'krem', label: 'Cat Krem', type: 'cat', color: '#EADCC0' },
+            { id: 'peach', label: 'Cat Peach', type: 'cat', color: '#F3C3A1' },
+            { id: 'putih', label: 'Cat Putih', type: 'cat', color: '#F6F5F1' },
+            { id: 'abu', label: 'Cat Abu', type: 'cat', color: '#B4B7BA' },
+            { id: 'wp_garis', label: 'Wallpaper Garis', type: 'wallpaper', pattern: 'stripes', size: 0.6, colors: ['#E9E3D3', '#B7C2A9', '#8E9C80'] },
+            { id: 'wp_bunga', label: 'Wallpaper Bunga', type: 'wallpaper', pattern: 'floral', size: 0.5, colors: ['#C8D3DC', '#F4EFE4', '#8FA3B5', '#D9A79B'] },
+            { id: 'wp_geo', label: 'Wallpaper Geometris', type: 'wallpaper', pattern: 'trellis', size: 0.4, colors: ['#E7D8C2', '#B4835C', '#F3EBDD'] },
+        ],
+        // Seprai: tekstur menggantikan map material kain kasur (normal/roughness map kain asli tetap dipakai).
+        // repeat = ulangan per 1 unit UV (gingham asli: 4 kotak besar per unit UV).
+        SHEET_OPTIONS: [
+            { id: 'kotak_coklat', label: 'Kotak-kotak Coklat', pattern: 'plaid', repeat: 4, colors: ['#8C5E3C', '#5C3A22', '#C49A6C', '#EBDDBF'] },
+            { id: 'abu_polos', label: 'Abu Polos', pattern: 'plain', colors: ['#9B9EA2', '#8F9296', '#A7AAAE'] },
+            { id: 'daun_kuning', label: 'Motif Daun Kuning', pattern: 'leaves', repeat: 3, colors: ['#E3B53C', '#6F7C2E', '#F7E8B8', '#C8962A'] },
+            { id: 'putih_polos', label: 'Putih Polos', pattern: 'plain', colors: ['#F3F2EE', '#E9E8E3', '#FAFAF7'] },
+        ],
+        SHEET_ROUGHNESS: 0.9,     // kain matte (clone seprai tanpa normal/roughness map gingham)
+        // Material kain kasur yang boleh diganti (nama material di GLB) → kanal UV + repeat tambahan dari GLB
+        SHEET_MATERIALS: {
+            'Black Gingham Fabric': { channel: 0, repeat: 1 },               // single_bed.glb (dipakai semua kamar)
+            'Pink Quilted Diamond Weave Rug': { channel: 1, repeat: 1 },      // double_bed.glb: selimut (UV kanal 1);
+            // "Pink Linen Fabric - cavani" di double_bed.glb ternyata sarung bantal, bukan seprai
+        },
+    },
+
     // ---------------------------------------------------------------- debug & ukur
     DEBUG: {
         PERF_INTERVAL: 2.0,        // detik per sampel perfProbe

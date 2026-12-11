@@ -1,7 +1,8 @@
 // Ukur performa app di Chrome headless (GPU asli via Vulkan/ANGLE).
 // Pemakaian (server statis harus sudah jalan, mis. python3 -m http.server 8123):
-//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu] [--quality rendah|sedang|tinggi]
+//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu] [--quality rendah|sedang|tinggi] [--init "js"]
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
+// --init menjalankan JS sebelum halaman dimuat (mis. localStorage kustomisasi kamar 'kos.custom.v1').
 // Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
 // Untuk tiap pose: fps rAF rata-rata (dibatasi vsync headless ±60), waktu render+gl.finish (ms, tanpa batas),
 // draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
@@ -15,6 +16,7 @@ const SHOTS = opt('--shots', null);
 const LABEL = opt('--label', 'run');
 const GPU = !argv.includes('--nogpu');
 const QUALITY = opt('--quality', null);
+const INIT = opt('--init', null);          // JS yang dijalankan sebelum halaman dimuat (mis. isi localStorage)
 // Pose dalam koordinat KIT (sebelum ARCH.SCALE). x/z dikali skala arsitektur halaman (window.__kos.archScale),
 // jadi "kamar-02" tetap di tengah kamar 02 sebelum dan sesudah Fase C.
 const POSES = JSON.parse(opt('--poses', 'null')) || [
@@ -43,6 +45,7 @@ await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, dev
 if (QUALITY) {
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { const k = 'kos.settings.v1'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.quality = ${JSON.stringify(QUALITY)}; localStorage.setItem(k, JSON.stringify(s)); } catch (e) {}` });
 }
+if (INIT) await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { ${INIT} } catch (e) {}` });
 await page.goto(URL_);
 const t0 = Date.now();
 await page.waitFor(`(() => { if (window.__kos && window.__kos.ready) return true; const ls = document.getElementById('loading-screen'); return !window.__kos && ls && ls.style.display === 'none'; })()`, 180000, 250);

@@ -53,3 +53,13 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   membuang segitiga di sekitar kamera. Ternyata kamera berada di antara dua muka dinding tangga, dan sumbernya adalah
   `Ray.intersectBox` yang mengembalikan titik keluar bila origin ada di dalam kotak. Screenshot diperiksa manual untuk
   memastikan sudut pandang di KM dan koridor masuk akal.
+- **Fase H**: AI memeriksa struktur dinding dan menemukan satu material bersama, dinding tetangga yang dipakai bersama,
+  dan `wallRoom_XX` yang tidak pernah terpakai. Dari situ AI merancang lapisan cat per kamar. AI juga membaca isi GLB
+  kasur (nama material, gambar tekstur gingham) untuk menentukan material yang di-clone, lalu menulis:
+  - tekstur prosedural (3 wallpaper, 4 seprai);
+  - panel kustomisasi + status modal;
+  - 10 uji `custom`, termasuk uji piksel dari dua sisi dinding bersama.
+
+  Tiga masalah visual ditemukan lewat screenshot yang diperiksa manual: pola kotak dari normal map gingham, tartan samar
+  dari garis anyaman, dan nama material `double_bed.glb` yang tertukar (bantal vs selimut).
+

@@ -629,3 +629,120 @@ baru di lengan 2,5 m dari bahu.
   kecil. Menahan lengan di setiap perabot membuat kamera melompat-lompat di kamar sempit.
 - Pitch dibatasi −1,2…0,75 rad (third person) dan ±1,45 rad (first person). Arah pandang dipertahankan saat berganti
   mode, jadi tidak ada lompatan pandangan ketika menekan V.
+
+## Fase H — Kustomisasi kamar — PASS
+
+### Masalah utama: dinding dipakai bersama
+
+Dinding kit adalah bidang tanpa tebal (`BLENDER_ISSUES.md` #8):
+
+| Sisi kamar | Bidangnya juga dipakai sebagai |
+|---|---|
+| Utara kamar k | selatan kamar k+1 (kamar 02–04 tidak punya dinding selatan sendiri) |
+| Timur | dinding koridor |
+| Barat | dinding KM |
+
+Akibatnya:
+
+- Semua dinding kamar memakai **satu** material bersama `wallDefault` (DoubleSide). Sejak Fase F material itu sudah
+  digabung per material di `mergeStatic`.
+- Material `wallRoom_XX` di `materials.js` ternyata tidak pernah dipakai. `roomNumber` hanya ada di node induk, bukan di
+  mesh dinding.
+- Mengubah warna `wallDefault` akan mengecat semua kamar dan koridor sekaligus. Ini juga melanggar aturan "jangan ubah
+  material bersama".
+
+### Solusi: lapisan cat per kamar (`js/world/roomCustom.js`)
+
+- **Geometri lapisan**:
+  - Salinan segitiga dinding **milik kamar itu**: `room_wall_*` dan `r01_wall_S`, termasuk lubang pintu, pintu KM,
+    jendela koridor, boven, dan pintu keluar kamar 01.
+  - Ditambah persegi penuh untuk sisi yang dindingnya milik tetangga: selatan kamar 02–04 / 06–08, dan pengisi lantai 2
+    untuk kamar 05.
+  - Hasilnya 38 segitiga untuk kamar 01 dan 28 untuk kamar lain.
+- **Orientasi**: winding diputar sampai semua normal menghadap **ke dalam** kamar. Material `FrontSide`, jadi lapisan
+  hanya terlihat dari dalam. Dari koridor, kamar sebelah, atau KM yang terlihat tetap dinding asli.
+- **Kedalaman**: lapisan berada di bidang yang **sama** dengan dinding asli dan menang uji kedalaman lewat
+  `polygonOffset` (−1, −2). Geometrinya tidak digeser, jadi saklar dan bingkai yang menempel di dinding tetap di depan.
+- **UV dalam meter**: u sepanjang dinding (kiri → kanan dilihat dari dalam), v = tinggi. Ukuran motif wallpaper
+  konsisten di semua dinding.
+- **Material** = `wallDefault.clone()` per kamar (`room.custom.wallMat`):
+  - Cat (Krem, Peach, Putih, Abu) = warna × tekstur plester.
+  - Wallpaper (Garis, Bunga, Geometris) = tekstur prosedural.
+  - "Bawaan" menyembunyikan lapisan, jadi tanpa biaya.
+- **Seprai**: material kain kasur dari kitLoader adalah material **bersama**. Per kamar dibuat `clone()`
+  (`room.custom.sheetMats[]`) lalu `map` diganti. Pilihan: Kotak-kotak Coklat, Abu Polos, Motif Daun Kuning, Putih Polos.
+  - Kamar twin memakai satu clone untuk kedua kasur.
+  - `bed_double` (muncul di sebagian seed planner) memakai clone sendiri untuk selimutnya, "Pink Quilted Diamond Weave
+    Rug" di UV kanal 1.
+  - Setelah perabot diacak ulang (R), clone dipasang lagi ke kasur baru.
+- **Tekstur** semuanya `CanvasTexture` prosedural di `textures.js`:
+  - tileable (bentuk di tepi digambar ulang ±S);
+  - `RepeatWrapping`, `SRGBColorSpace`, di-cache per id; kanal UV / repeat lain memakai `texture.clone()`.
+  - **Tidak ada tekstur foto**, jadi tidak ada aset baru yang perlu dikreditkan.
+- **Simpan**: `localStorage['kos.custom.v1']` = `{ v: 1, rooms: { "02": { wall, sheet } } }`. Baca dan tulis memakai
+  `try/catch`. Data rusak diabaikan dengan peringatan dan kamar kembali ke bawaan.
+- **Panel** (`js/ui/customPanel.js`, modal `js/ui/uiState.js`):
+  - **E** pada dinding dari dalam kamar membuka tab Dinding; **E** pada kasur membuka tab Seprai.
+  - Pilih dengan klik atau tombol **1–7 / 1–4**; **0** = bawaan; **Tab** = ganti bagian; **E / Esc** = tutup.
+  - Selama panel terbuka: pointer lock dilepas, gerak pemain dan tombol V/R/L/G diabaikan (ditangkap di fase capture),
+    dan pilihan kamar bisa diganti dari dropdown. Dropdown ini juga titik masuk dari menu jeda (Fase I).
+- **Interaksi**:
+  - Collider dinding tetap jadi penghalang raycast. Bila yang terkena collider dinding **dan** kepala pemain ada di dalam
+    kotak kamar, targetnya menjadi "dinding kamar N".
+  - Bidang yang sama dari kamar 01 dan 02 menghasilkan kamar yang benar. Dari koridor tidak ada target.
+  - Collider dinding selatan kamar 05 (`col_proc_floor2_wall_s`) ikut dijadikan penghalang.
+- Lapisan cat diletakkan di `rg.customContainer` dan ikut culling zona Fase F.
+
+### Uji (`node tools/selftest.mjs`) — 105/105 lolos, console 0 error
+
+Grup baru `custom` (10 uji):
+
+| Uji | Hasil |
+|---|---|
+| Lapisan cat 8 kamar: semua normal ke dalam, winding sesuai, semua titik di bidang batas kamar, luas = dinding − bukaan | 01: 65,1 m² (86,2 %), 02: 70,1 m² (92,7 %) |
+| **Dinding bersama** 01\|02: cat peach kamar 02 dirender dari tiga sisi (rasio R/B piksel tengah) | dari 02: 1,28 → 2,75; dari 01: 2,18 → 2,18 (tidak berubah); dari koridor: 0,86 / 0,86 |
+| Seprai: kamar 07 (twin) punya 2 mesh seprai dengan 1 clone; kamar 01 tetap material kit | lolos |
+| Material bersama `wallDefault` dan kain kasur kit (warna, map, normal map) tidak berubah | lolos |
+| Tekstur prosedural (3 wallpaper + 4 seprai, 512 px): `RepeatWrapping`, sRGB, kanvas berisi; wallpaper yang sama di kamar 03 dan 05 adalah satu objek (cache) | lolos |
+| Perabot dibangun ulang (seed 777 → `bed_double`): selimut kasur baru memakai clone kamar 07 di UV kanal 1 | lolos |
+| localStorage: simpan → reset → muat; data rusak `{rusak` tidak melempar error dan kembali ke bawaan | lolos |
+| E dari dalam kamar 02 dan 01 pada bidang dinding yang sama → kamar 02 / 01; dari koridor → tidak ada; kasur → "E — Ganti seprai · Kasur Single" | lolos |
+| Panel: E kasur → tab Seprai; 2 → Abu Polos; Tab + 3 → Cat Putih; 0 → bawaan; E/Esc tutup; W selama panel terbuka tidak sampai ke pemain | lolos |
+| Lapisan cat ikut culling zona; biaya per kamar yang dicat | dari kamar 04 tersembunyi, dari kamar 02 tampil; 141 → 142 draw call |
+
+Tanpa kustomisasi, lapisan tersembunyi dan draw call sama persis dengan Fase G. Seluruh 8 kamar dikustomisasi lewat
+`perf.mjs --init` (localStorage diisi sebelum halaman dimuat), yang sekaligus menguji pemuatan saat start:
+
+| Pose | draw call bawaan | draw call 8 kamar dikustomisasi | segitiga tambahan |
+|---|---|---|---|
+| koridor-spawn | 285 | 289 | +122 |
+| kamar-02 | 138 | 139 | +28 |
+| halaman-depan | 234 | 236 | +66 |
+| koridor-lt2 | 223 | 227 | +112 |
+| kamar-06 | 139 | 140 | +28 |
+| tangga-bordes | 294 | 298 | +122 |
+
+- Clone seprai tidak menambah draw call: jumlah mesh sama, hanya materialnya berbeda.
+- fps tetap dibatasi kompositor (54–62).
+
+### Tangkapan layar
+
+| | |
+|---|---|
+| ![dari 02](img/fase_h_bersama_dari02.jpg) Kamar 02 bercat peach. Dinding selatan adalah bidang yang sama dengan dinding utara kamar 01 | ![dari 01](img/fase_h_bersama_dari01.jpg) Bidang yang sama dilihat dari kamar 01 tetap warna bawaan |
+| ![02](img/fase_h_kamar02.jpg) Cat Peach + seprai Motif Daun Kuning | ![03](img/fase_h_kamar03.jpg) Wallpaper Bunga + Kotak-kotak Coklat |
+| ![05](img/fase_h_kamar05.jpg) Wallpaper Garis + Abu Polos (twin) | ![07](img/fase_h_kamar07_double.jpg) `bed_double` (seed 777): selimut Motif Daun Kuning di UV kanal 1 |
+| ![08](img/fase_h_kamar08.jpg) Cat Abu + Kotak-kotak Coklat | |
+| ![panel dinding](img/fase_h_panel_dinding.jpg) Panel, tab Dinding | ![panel seprai](img/fase_h_panel_seprai.jpg) Panel, tab Seprai |
+
+### Temuan & keputusan
+
+- **Normal/roughness map kain gingham asli membawa pola kotak.** Seprai "Abu Polos" tetap tampak berkotak samar. Karena
+  itu clone seprai memakai kain matte tanpa kedua map tersebut (roughness 0,9). Map aslinya tidak di-dispose karena
+  masih dipakai material kit.
+- **Garis anyaman acak membentuk tartan samar dari jauh.** Pola "polos" hanya memakai butiran halus.
+- **Nama material `double_bed.glb` menyesatkan.** "Pink Linen Fabric" ternyata sarung bantal, sedangkan selimutnya
+  "Pink Quilted Diamond Weave Rug". Ketahuan dari screenshot: bantalnya yang berubah kuning.
+- Tombol angka: dinding punya 7 pilihan (spesifikasi menyebut 1–4), jadi dinding memakai 1–7 dan seprai 1–4.
+- Screenshot halaman penuh di Chrome headless punya artefak kompositor (kotak hitam di pojok kanan bawah, elemen di
+  titik itu adalah kanvas utama). Gambar panel di atas dipotong ke area panel.

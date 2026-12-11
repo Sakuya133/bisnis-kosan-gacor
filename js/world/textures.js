@@ -25,12 +25,12 @@ function mulberry(seed) {
     };
 }
 
-function canvasTexture(id, draw, { color = true } = {}) {
+function canvasTexture(id, draw, { color = true, size = T.CANVAS } = {}) {
     if (_cache.has(id)) return _cache.get(id);
     const c = document.createElement('canvas');
-    c.width = c.height = T.CANVAS;
+    c.width = c.height = size;
     const g = c.getContext('2d');
-    draw(g, T.CANVAS);
+    draw(g, size);
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     if (color) tex.colorSpace = THREE.SRGBColorSpace;
@@ -152,3 +152,166 @@ export function archVariant(tex, surface, s = CONFIG.ARCH.SCALE) {
     _cache.set(key, v);
     return v;
 }
+
+// ---------------------------------------------------------------- Fase H: wallpaper & seprai (prosedural, tileable)
+// Satu kanvas = satu ulangan motif. Semua bentuk yang melewati tepi digambar ulang di posisi tergeser ±S (wrapDraw),
+// jadi tekstur menyambung mulus dengan RepeatWrapping. Warna & ukuran motif dari CONFIG.CUSTOM.
+
+// fn(g) menggambar bentuk di sekitar (0,0); dipanggil untuk setiap salinan tergeser yang menyentuh kanvas
+function wrapDraw(g, x, y, r, fn) {
+    const S = g.canvas.width;
+    for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) {
+        const cx = x + dx, cy = y + dy;
+        if (cx + r < 0 || cx - r > S || cy + r < 0 || cy - r > S) continue;
+        g.save(); g.translate(cx, cy); fn(g); g.restore();
+    }
+}
+
+function paperGrain(g, rnd, alpha = 0.18) {
+    const S = g.canvas.width;
+    speckle(g, Math.round(S * S / 220), rnd, ['#ffffff', '#000000'], 0.4, 1.0, alpha * 0.35);
+}
+
+function weave(g, rnd, alpha = 0.10) {
+    // anyaman halus: garis horizontal & vertikal tipis 1 px tiap 3 px, terang-gelap acak
+    const S = g.canvas.width;
+    for (let i = 0; i < S; i += 3) {
+        g.globalAlpha = alpha * (0.5 + rnd());
+        g.fillStyle = rnd() < 0.5 ? '#ffffff' : '#000000';
+        g.fillRect(i, 0, 1, S);
+        g.globalAlpha = alpha * (0.5 + rnd());
+        g.fillStyle = rnd() < 0.5 ? '#ffffff' : '#000000';
+        g.fillRect(0, i, S, 1);
+    }
+    g.globalAlpha = 1;
+}
+
+const WALLPAPER = {
+    // garis vertikal: dasar krem, pita sage diapit garis tipis gelap
+    stripes(g, S, [base, band, line], rnd) {
+        g.fillStyle = base; g.fillRect(0, 0, S, S);
+        g.fillStyle = band; g.fillRect(S * 0.5, 0, S * 0.32, S);
+        g.fillStyle = line;
+        g.fillRect(S * 0.47, 0, Math.max(2, S * 0.012), S);
+        g.fillRect(S * 0.84, 0, Math.max(2, S * 0.012), S);
+        g.globalAlpha = 0.5; g.fillRect(S * 0.12, 0, Math.max(1, S * 0.006), S); g.globalAlpha = 1;
+        paperGrain(g, rnd);
+    },
+    // bunga lima kelopak, susunan half-drop (dua bunga per ulangan) + titik kecil
+    floral(g, S, [bg, petal, leaf, accent], rnd) {
+        g.fillStyle = bg; g.fillRect(0, 0, S, S);
+        const R = S * 0.085;
+        const flower = (gg) => {
+            gg.fillStyle = leaf;
+            for (const a of [0.6, 3.7]) {
+                gg.save(); gg.rotate(a); gg.beginPath(); gg.ellipse(R * 1.55, 0, R * 0.75, R * 0.3, 0, 0, Math.PI * 2); gg.fill(); gg.restore();
+            }
+            gg.fillStyle = petal;
+            for (let k = 0; k < 5; k++) {
+                gg.save(); gg.rotate(k * Math.PI * 2 / 5); gg.beginPath(); gg.ellipse(R * 0.62, 0, R * 0.62, R * 0.36, 0, 0, Math.PI * 2); gg.fill(); gg.restore();
+            }
+            gg.fillStyle = accent; gg.beginPath(); gg.arc(0, 0, R * 0.26, 0, Math.PI * 2); gg.fill();
+        };
+        wrapDraw(g, S * 0.25, S * 0.25, R * 2.4, flower);
+        wrapDraw(g, S * 0.75, S * 0.75, R * 2.4, flower);
+        g.fillStyle = leaf;
+        for (const [x, y] of [[0.75, 0.25], [0.25, 0.75], [0.5, 0.0], [0.0, 0.5], [0.5, 0.5]]) {
+            wrapDraw(g, x * S, y * S, S * 0.02, (gg) => { gg.beginPath(); gg.arc(0, 0, S * 0.012, 0, Math.PI * 2); gg.fill(); });
+        }
+        paperGrain(g, rnd);
+    },
+    // kisi wajik (trellis) dengan wajik kecil di tengah
+    trellis(g, S, [bg, line, inner], rnd) {
+        g.fillStyle = bg; g.fillRect(0, 0, S, S);
+        g.strokeStyle = line; g.lineWidth = Math.max(2, S * 0.028); g.lineJoin = 'miter';
+        g.beginPath(); g.moveTo(0, S / 2); g.lineTo(S / 2, 0); g.lineTo(S, S / 2); g.lineTo(S / 2, S); g.closePath(); g.stroke();
+        // sudut kanvas: potongan garis yang menyambung ke ulangan tetangga
+        for (const [x, y] of [[0, 0], [S, 0], [0, S], [S, S]]) {
+            g.beginPath(); g.moveTo(x - S / 2, y); g.lineTo(x, y - S / 2); g.lineTo(x + S / 2, y); g.lineTo(x, y + S / 2); g.closePath(); g.stroke();
+        }
+        g.fillStyle = inner;
+        const d = S * 0.09;
+        g.beginPath(); g.moveTo(S / 2, S / 2 - d); g.lineTo(S / 2 + d, S / 2); g.lineTo(S / 2, S / 2 + d); g.lineTo(S / 2 - d, S / 2); g.closePath(); g.fill();
+        g.fillStyle = line;
+        for (const [x, y] of [[0, 0], [S, 0], [0, S], [S, S]]) {
+            g.beginPath(); g.arc(x, y, S * 0.035, 0, Math.PI * 2); g.fill();
+        }
+        paperGrain(g, rnd);
+    },
+};
+
+const SHEET = {
+    // tartan sederhana: pita gelap lebar + pita terang sempit + garis krem tipis, horizontal & vertikal transparan
+    plaid(g, S, { repeat = 4, colors: [base, dark, light, line] }, rnd) {
+        g.fillStyle = base; g.fillRect(0, 0, S, S);
+        const r = S / repeat;
+        const band = (color, alpha, off, w) => {
+            g.fillStyle = color; g.globalAlpha = alpha;
+            for (let i = 0; i < repeat; i++) {
+                g.fillRect(i * r + off * r, 0, w * r, S);
+                g.fillRect(0, i * r + off * r, S, w * r);
+            }
+            g.globalAlpha = 1;
+        };
+        band(dark, 0.55, 0.0, 0.38);
+        band(light, 0.55, 0.56, 0.14);
+        band(line, 0.75, 0.8, 0.035);
+        weave(g, rnd, 0.05);
+    },
+    // polos: hanya butiran halus (garis anyaman acak membentuk pola kotak samar dari jauh — tidak "polos")
+    plain(g, S, { colors: [base, ...noise] }, rnd) {
+        g.fillStyle = base; g.fillRect(0, 0, S, S);
+        speckle(g, Math.round(S * S / 40), rnd, noise, 0.4, 0.9, 0.4);
+    },
+    // daun runcing bertulang tengah, dua warna, posisi & sudut acak (deterministik) per ulangan
+    leaves(g, S, { repeat = 3, colors: [bg, leafA, leafB, vein] }, rnd) {
+        g.fillStyle = bg; g.fillRect(0, 0, S, S);
+        const r = S / repeat;
+        const L = r * 0.34;
+        const leaf = (color, ang) => (gg) => {
+            gg.rotate(ang);
+            gg.fillStyle = color;
+            gg.beginPath();
+            gg.moveTo(-L, 0);
+            gg.quadraticCurveTo(0, -L * 0.55, L, 0);
+            gg.quadraticCurveTo(0, L * 0.55, -L, 0);
+            gg.fill();
+            gg.strokeStyle = vein; gg.lineWidth = Math.max(1, L * 0.06);
+            gg.beginPath(); gg.moveTo(-L * 0.95, 0); gg.lineTo(L * 0.8, 0); gg.stroke();
+            gg.lineWidth = Math.max(1, L * 0.035);
+            for (const t of [-0.45, -0.1, 0.25]) {
+                gg.beginPath(); gg.moveTo(t * L, 0); gg.lineTo(t * L + L * 0.22, -L * 0.2); gg.moveTo(t * L, 0); gg.lineTo(t * L + L * 0.22, L * 0.2); gg.stroke();
+            }
+        };
+        for (let i = 0; i < repeat; i++) for (let j = 0; j < repeat; j++) {
+            const x0 = i * r, y0 = j * r;
+            wrapDraw(g, x0 + r * (0.3 + rnd() * 0.1), y0 + r * (0.3 + rnd() * 0.1), L * 1.1, leaf(leafA, rnd() * Math.PI));
+            wrapDraw(g, x0 + r * (0.75 + rnd() * 0.1), y0 + r * (0.72 + rnd() * 0.1), L * 1.1, leaf(leafB, rnd() * Math.PI));
+        }
+        weave(g, rnd, 0.03);
+    },
+};
+
+// Wallpaper untuk lapisan cat (UV dalam meter): repeat = 1 / ukuran motif.
+export function wallpaperTexture(opt) {
+    const tex = canvasTexture(`wallpaper_${opt.id}`, (g, S) => WALLPAPER[opt.pattern](g, S, opt.colors, mulberry(101)),
+        { size: CONFIG.CUSTOM.TEXTURE_SIZE });
+    tex.repeat.set(1 / opt.size, 1 / opt.size);
+    return tex;
+}
+
+// Seprai: satu tekstur dasar per pilihan; varian per kanal UV/repeat (texture.clone berbagi gambar sumber).
+export function sheetTexture(opt, { channel = 0, repeat = 1 } = {}) {
+    const base = canvasTexture(`sheet_${opt.id}`, (g, S) => SHEET[opt.pattern](g, S, opt, mulberry(202)),
+        { size: CONFIG.CUSTOM.TEXTURE_SIZE });
+    if (channel === 0 && repeat === 1) return base;
+    const key = `sheet_${opt.id}|${channel}|${repeat}`;
+    if (_cache.has(key)) return _cache.get(key);
+    const t = base.clone();
+    t.channel = channel;
+    t.repeat.set(repeat, repeat);
+    t.needsUpdate = true;
+    _cache.set(key, t);
+    return t;
+}
+

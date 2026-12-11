@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { isStaticColliderMesh } from '../world/colliders.js';
 import { getSettings, updateSettings } from '../core/settings.js';
+import { wallpaperTexture, sheetTexture } from '../world/textures.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -926,11 +927,225 @@ function testCamera(kos, sim) {
     return out;
 }
 
+// ------------------------------------------------------------------ Fase H: kustomisasi kamar
+// Warna rata-rata (linear) di tengah render dari kamera sementara → dipakai membandingkan sisi dinding bersama.
+function renderProbe(kos, from, to, size = 32) {
+    const cam = new THREE.PerspectiveCamera(40, 1, 0.05, 50);
+    cam.position.copy(from);
+    cam.lookAt(to);
+    cam.updateMatrixWorld(true);
+    const rt = new THREE.WebGLRenderTarget(size, size);
+    const r = kos.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(rt);
+    r.render(kos.scene, cam);
+    const buf = new Uint8Array(size * size * 4);
+    r.readRenderTargetPixels(rt, 0, 0, size, size, buf);
+    r.setRenderTarget(prev);
+    rt.dispose();
+    let R = 0, G = 0, B = 0, n = 0;
+    for (let y = size / 4; y < size * 3 / 4; y++) for (let x = size / 4; x < size * 3 / 4; x++) {
+        const i = (y * size + x) * 4; R += buf[i]; G += buf[i + 1]; B += buf[i + 2]; n++;
+    }
+    return { r: R / n, g: G / n, b: B / n, rb: (R / n) / Math.max(1, B / n) };
+}
+
+function pressKey(code) {
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { code, key: code.replace(/^(Digit|Key)/, ''), bubbles: true, cancelable: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true, cancelable: true }));
+}
+
+async function testCustom(kos, sim) {
+    const out = [];
+    const cu = kos.customizer, panel = kos.customPanel, w = kos.world;
+    const CU = CONFIG.CUSTOM;
+    if (!cu) return [{ name: 'customizer ada', pass: false, detail: 'kos.customizer kosong' }];
+    let saved = null;
+    try { saved = localStorage.getItem(CU.STORAGE_KEY); } catch (e) { /* abaikan */ }
+    cu.resetAll({ persist: false });
+    closeAllDoors(kos);
+
+    // material bersama sebelum kustomisasi
+    const wallBase = findAll(w.root, (o) => o.isMesh && o.name === 'room_wall_N')[0];
+    const baseWallMat = wallBase.userData.origMaterial || wallBase.material;
+    const before = { color: baseWallMat.color.getHex(), map: baseWallMat.map && baseWallMat.map.uuid, side: baseWallMat.side };
+    const sheetMeshesOf = (n) => findAll(cu.room(n).slotContainer, (o) => o.isMesh && CU.SHEET_MATERIALS[(o.userData.sheetOrig || o.material).name]);
+    const kitSheet = sheetMeshesOf('01')[0].material;
+    const kitBefore = { uuid: kitSheet.uuid, map: kitSheet.map && kitSheet.map.uuid, normal: kitSheet.normalMap && kitSheet.normalMap.uuid, color: kitSheet.color.getHex() };
+
+    // 1. lapisan cat: normal ke dalam, di bidang batas kamar, luas ≈ keliling × tinggi − bukaan
+    let geoBad = [], areaInfo = [];
+    for (const [n, rg] of cu.rooms) {
+        const c = rg.custom, b = c.inner, m = c.paintMesh;
+        m.updateMatrixWorld(true);
+        const P = m.geometry.attributes.position, N = m.geometry.attributes.normal;
+        const ctr = b.getCenter(new THREE.Vector3());
+        const nm = new THREE.Matrix3().getNormalMatrix(m.matrixWorld);
+        let area = 0, bad = 0;
+        const v = [0, 1, 2].map(() => new THREE.Vector3());
+        for (let i = 0; i < P.count; i += 3) {
+            for (let k = 0; k < 3; k++) v[k].fromBufferAttribute(P, i + k).applyMatrix4(m.matrixWorld);
+            const nn = new THREE.Vector3().fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
+            const geomN = new THREE.Vector3().crossVectors(v[1].clone().sub(v[0]), v[2].clone().sub(v[0]));
+            area += geomN.length() / 2;
+            if (geomN.dot(nn) <= 0) bad++;                                   // winding sesuai normal (FrontSide)
+            if (nn.dot(ctr.clone().sub(v[0])) <= 0) bad++;                   // menghadap ke dalam
+            for (const p of v) {
+                const onSide = Math.min(Math.abs(p.x - b.min.x), Math.abs(p.x - b.max.x), Math.abs(p.z - b.min.z), Math.abs(p.z - b.max.z));
+                if (onSide > 0.02 || p.y < b.min.y - 0.01 || p.y > b.max.y + 0.01) bad++;
+            }
+        }
+        const sz = b.getSize(new THREE.Vector3());
+        const full = 2 * (sz.x + sz.z) * sz.y;
+        const ratio = area / full;
+        if (bad || ratio < 0.85 || ratio > 1.0001) geoBad.push(`${n}: ${bad} salah, luas ${ratio.toFixed(3)}`);
+        areaInfo.push(`${n} ${area.toFixed(1)} m² (${(ratio * 100).toFixed(1)} %)`);
+    }
+    out.push({ name: 'lapisan cat 8 kamar: normal ke dalam, di bidang dinding, luas = dinding − bukaan', pass: geoBad.length === 0,
+        detail: geoBad.length ? geoBad.join('; ') : `${areaInfo.slice(0, 2).join(', ')} … (bukaan: pintu, pintu KM, jendela, boven, pintu keluar 01)` });
+
+    // 2. dinding bersama: cat kamar 02 hanya terlihat dari kamar 02
+    kos.zones.setEnabled(false);
+    const zWall = cu.room('02').custom.inner.max.z;              // dinding selatan 02 = dinding utara 01
+    const y = 1.5;
+    const from02 = new THREE.Vector3(-0.5, y, zWall - 2.2), at02 = new THREE.Vector3(-0.5, y, zWall);
+    const from01 = new THREE.Vector3(-0.5, y, zWall + 2.2), at01 = new THREE.Vector3(-0.5, y, zWall);
+    const before02 = renderProbe(kos, from02, at02), before01 = renderProbe(kos, from01, at01);
+    cu.setWall('02', 'peach', { persist: false });
+    const after02 = renderProbe(kos, from02, at02), after01 = renderProbe(kos, from01, at01);
+    const fromCorr = new THREE.Vector3(2.9, y, -6.6), atCorr = new THREE.Vector3(2.0, y, -6.6);
+    const corrPeach = renderProbe(kos, fromCorr, atCorr);
+    cu.setWall('02', null, { persist: false });
+    const corrDefault = renderProbe(kos, fromCorr, atCorr);
+    const d01 = Math.abs(after01.rb - before01.rb), dCorr = Math.abs(corrPeach.rb - corrDefault.rb);
+    out.push({ name: 'dinding bersama 01|02: cat peach kamar 02 tidak tembus ke kamar 01 maupun koridor', pass: after02.rb > before02.rb + 0.4 && d01 < 0.02 && dCorr < 0.02,
+        detail: `R/B dari 02: ${before02.rb.toFixed(2)} → ${after02.rb.toFixed(2)} · dari 01: ${before01.rb.toFixed(2)} → ${after01.rb.toFixed(2)} · koridor: ${corrDefault.rb.toFixed(2)} / ${corrPeach.rb.toFixed(2)}` });
+
+    // 3. seprai per kamar (twin 07: 2 kasur satu clone), material kit & dinding bersama tidak berubah
+    cu.setWall('03', 'wp_bunga', { persist: false });
+    cu.setSheet('07', 'abu_polos', { persist: false });
+    cu.setSheet('02', 'daun_kuning', { persist: false });
+    const m07 = sheetMeshesOf('07'), m01 = sheetMeshesOf('01');
+    const clones07 = new Set(m07.map((m) => m.material));
+    const c07 = [...clones07][0];
+    const okSheet = m07.length >= 2 && clones07.size === 1 && c07 !== kitSheet && c07.map && c07.map.image && cu.room('07').custom.sheetMats.length === 1
+        && c07.normalMap === null && m01.every((m) => m.material === kitSheet);
+    out.push({ name: 'seprai: clone per kamar (07 twin: 2 kasur, 1 clone), kamar lain tetap material kit', pass: okSheet,
+        detail: `07: ${m07.length} mesh seprai, ${clones07.size} material "${c07 && c07.name}", 01 tetap kit: ${m01.every((m) => m.material === kitSheet)}` });
+    const after = { color: baseWallMat.color.getHex(), map: baseWallMat.map && baseWallMat.map.uuid, side: baseWallMat.side };
+    const kitAfter = { uuid: kitSheet.uuid, map: kitSheet.map && kitSheet.map.uuid, normal: kitSheet.normalMap && kitSheet.normalMap.uuid, color: kitSheet.color.getHex() };
+    out.push({ name: 'material bersama (wallDefault, kain kasur kit) tidak berubah', pass: JSON.stringify(before) === JSON.stringify(after) && JSON.stringify(kitBefore) === JSON.stringify(kitAfter),
+        detail: `wallDefault #${after.color.toString(16)} side ${after.side}; kain kit map ${String(kitAfter.map).slice(0, 8)} normal ${String(kitAfter.normal).slice(0, 8)}` });
+
+    // 4. tekstur: CanvasTexture prosedural, RepeatWrapping, sRGB, cache, kanvas berisi
+    const texs = [...CU.WALL_OPTIONS.filter((o) => o.type === 'wallpaper').map((o) => wallpaperTexture(o)), ...CU.SHEET_OPTIONS.map((o) => sheetTexture(o))];
+    let texBad = [];
+    for (const t of texs) {
+        const img = t.image, g = img.getContext('2d');
+        const d = g.getImageData(0, 0, img.width, img.height).data;
+        let lo = 255, hi = 0;
+        for (let i = 0; i < d.length; i += 4 * 97) { const l = d[i] + d[i + 1] + d[i + 2]; lo = Math.min(lo, l); hi = Math.max(hi, l); }
+        if (!t.isCanvasTexture || t.wrapS !== THREE.RepeatWrapping || t.wrapT !== THREE.RepeatWrapping || t.colorSpace !== THREE.SRGBColorSpace || hi - lo < 10) texBad.push(t.name);
+    }
+    cu.setWall('05', 'wp_bunga', { persist: false });
+    const cached = cu.room('05').custom.wallMat.map === cu.room('03').custom.wallMat.map && c07.map === sheetTexture(CU.SHEET_OPTIONS[1]);
+    out.push({ name: 'tekstur prosedural (3 wallpaper + 4 seprai): RepeatWrapping, sRGB, di-cache, kanvas berisi', pass: texBad.length === 0 && cached,
+        detail: texBad.length ? `bermasalah: ${texBad.join(', ')}` : `${texs.length} tekstur ${texs[0].image.width} px; wallpaper sama di kamar 03 & 05 = satu objek: ${cached}` });
+
+    // 5. acak ulang perabot (R) → clone seprai dipasang ulang ke kasur baru
+    // seed 777 menaruh bed_double (kain "Pink Linen Fabric", UV kanal 1): ikut mendapat clone per kamar sendiri
+    const plan777 = await kos.replanRoom('07', 777);
+    const m07b = sheetMeshesOf('07');
+    const mats07 = cu.room('07').custom.sheetMats;
+    const reOk = m07b.length >= 1 && m07b.every((m) => m.material !== m.userData.sheetOrig && mats07.includes(m.material)
+        && m.material.userData.srcUuid === m.userData.sheetOrig.uuid && m.material.map && m.material.map.name === 'sheet_abu_polos');
+    out.push({ name: 'perabot dibangun ulang (R): kasur baru di kamar 07 tetap memakai seprai pilihan', pass: reOk,
+        detail: `kasur: ${plan777.items.filter((i) => /^bed_/.test(i.asset)).map((i) => i.asset).join(', ')} → ${m07b.map((m) => `"${m.material.name}" (kanal UV ${m.material.map && m.material.map.channel})`).join(', ')}` });
+    await kos.replanRoom('07', w.roomGroups.find((r) => r.def.number === '07').def.seed);
+
+    // 6. simpan/muat localStorage + data rusak
+    cu.setWall('06', 'krem');
+    cu.setSheet('06', 'kotak_coklat');
+    const stored = JSON.parse(localStorage.getItem(CU.STORAGE_KEY) || '{}');
+    cu.resetAll({ persist: false });
+    cu.load();
+    const restored = cu.get('06');
+    let threw = false;
+    try { localStorage.setItem(CU.STORAGE_KEY, '{rusak'); cu.load(); } catch (e) { threw = true; }
+    const afterCorrupt = cu.get('06');
+    out.push({ name: 'localStorage: simpan, muat ulang, data rusak diabaikan (try/catch)', pass: stored.rooms && stored.rooms['06'] && restored.wall === 'krem' && restored.sheet === 'kotak_coklat' && !threw && afterCorrupt.wall === null,
+        detail: `tersimpan ${JSON.stringify(stored.rooms && stored.rooms['06'])} → dimuat ${JSON.stringify(restored)} · data rusak: lempar ${threw}, kembali bawaan ${afterCorrupt.wall === null}` });
+
+    // 7. interaksi: E ke dinding (dari dalam) / kasur → panel; tombol 1–4, Tab, E; WASD tidak bocor
+    cu.resetAll({ persist: false });
+    const rg02 = cu.room('02');
+    const zc = (rg02.custom.inner.min.z + rg02.custom.inner.max.z) / 2;
+    // titik bidik 2,6 m: di atas perabot yang menempel dinding (panel kepala ranjang kamar 01, lemari, rak)
+    const kind = (h) => !h ? 'tidak ada' : h.userData.isRoomWall ? `dinding kamar ${h.userData.roomNumber}` : (h.userData.assetName || h.name || 'objek');
+    const hitWall02 = interactFrom(kos, sim, new THREE.Vector3(-0.6, 0, zWall - 1.2), new THREE.Vector3(-0.6, 2.6, zWall));
+    const hitWall01 = interactFrom(kos, sim, new THREE.Vector3(-0.6, 0, zWall + 1.2), new THREE.Vector3(-0.6, 2.6, zWall));
+    const hitCorr = interactFrom(kos, sim, new THREE.Vector3(2.75, 0, -6.6), new THREE.Vector3(1.9, 2.0, -6.6));
+    const bedProxy = findAll(rg02.slotContainer, (o) => o.isMesh && /^col_gen_bed/.test(o.name))[0];
+    const bc = worldBox(bedProxy).getCenter(new THREE.Vector3());
+    const fromBed = new THREE.Vector3(bc.x + 1.2 * Math.sign(-bc.x || 1), 0, bc.z);
+    const hitBed = interactFrom(kos, sim, fromBed, new THREE.Vector3(bc.x, 0.5, bc.z));
+    const wallOk = hitWall02 && hitWall02.userData.isRoomWall && hitWall02.userData.roomNumber === '02'
+        && hitWall01 && hitWall01.userData.isRoomWall && hitWall01.userData.roomNumber === '01' && !(hitCorr && hitCorr.userData.isRoomWall);
+    const bedOk = hitBed && hitBed.userData.isFurniture && /^bed_/.test(hitBed.userData.assetName);
+    out.push({ name: 'E: dinding kamar dari dalam (02 dan 01 pada bidang yang sama), tidak dari koridor; kasur', pass: !!(wallOk && bedOk),
+        detail: `dari dalam 02 → ${kind(hitWall02)}, dari dalam 01 → ${kind(hitWall01)}, dari koridor → ${kind(hitCorr)} · kasur → ${hitBed && hitBed.userData.assetName} · petunjuk "${hitBed ? kos.interaction.hintText(hitBed) : ''}"` });
+
+    kos.interaction.activate(hitBed);
+    const openedSheet = panel.isOpen && panel.tab === 'sheet' && panel.room === '02';
+    pressKey('Digit2');
+    const s1 = cu.get('02').sheet;
+    pressKey('KeyW');
+    const leaked = !!kos.player.keyStates.KeyW;
+    pressKey('Tab');
+    pressKey('Digit3');
+    const s2 = cu.get('02').wall;
+    pressKey('Digit0');
+    const s3 = cu.get('02').wall;
+    pressKey('KeyE');
+    const closed = !panel.isOpen;
+    kos.interaction.activate(hitWall02);
+    const openedWall = panel.isOpen && panel.tab === 'wall';
+    pressKey('Escape');
+    out.push({ name: 'panel: E kasur → tab Seprai; 2 → Abu Polos; Tab+3 → Cat Putih; 0 → bawaan; E/Esc tutup; W tidak menggerakkan pemain', pass: openedSheet && s1 === CU.SHEET_OPTIONS[1].id && s2 === CU.WALL_OPTIONS[2].id && s3 === null && closed && openedWall && !panel.isOpen && !leaked,
+        detail: `buka ${openedSheet}, seprai ${s1}, dinding ${s2} → ${s3}, tutup ${closed}, E dinding → tab ${openedWall ? 'Dinding' : '?'}, W bocor ${leaked}` });
+
+    // 8. culling zona ikut lapisan cat; biaya draw call
+    kos.zones.setEnabled(true);
+    cu.setWall('02', 'peach', { persist: false });
+    kos.zones.update(new THREE.Vector3(0, 1.5, -16.2), new THREE.Vector3(0, 1.5, -16.2));     // di dalam kamar 04
+    const hiddenFar = rg02.customContainer.visible === false;
+    kos.zones.update(new THREE.Vector3(0, 1.5, zc), new THREE.Vector3(0, 1.5, zc));
+    const shownIn = rg02.customContainer.visible === true;
+    const r = kos.renderer;
+    const camSave = { p: kos.camera.position.clone(), q: kos.camera.quaternion.clone() };
+    kos.camera.position.set(1.2, 1.6, zc + 1.8); kos.camera.lookAt(-1.5, 1.4, zc - 1.5); kos.camera.updateMatrixWorld(true);
+    r.render(kos.scene, kos.camera);
+    const callsOn = r.info.render.calls;
+    cu.setWall('02', null, { persist: false });
+    r.render(kos.scene, kos.camera);
+    const callsOff = r.info.render.calls;
+    kos.camera.position.copy(camSave.p); kos.camera.quaternion.copy(camSave.q); kos.camera.updateMatrixWorld(true);
+    out.push({ name: 'lapisan cat ikut culling zona; biaya +1 draw call per kamar yang dicat', pass: hiddenFar && shownIn && callsOn - callsOff === 1,
+        detail: `dari kamar 04 tersembunyi ${hiddenFar}, dari kamar 02 tampil ${shownIn}; draw call ${callsOff} → ${callsOn}` });
+
+    // pulihkan
+    try { if (saved === null) localStorage.removeItem(CU.STORAGE_KEY); else localStorage.setItem(CU.STORAGE_KEY, saved); } catch (e) { /* abaikan */ }
+    cu.load();
+    kos.player.respawn();
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),
     camera: (kos, sim) => testCamera(kos, sim),
+    custom: (kos, sim) => testCustom(kos, sim),
     layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),

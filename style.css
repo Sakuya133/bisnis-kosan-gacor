@@ -187,3 +187,57 @@ pointer-events: none;
 	#layout-overlay canvas { width: 330px; height: 525px; }
 }
 
+
+/* ---------- Fase H: panel kustomisasi kamar ---------- */
+#custom-panel {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: rgba(0, 0, 0, 0.35);
+	z-index: 400;
+}
+#custom-panel[hidden] { display: none; }
+#custom-panel .cp-card {
+	width: min(560px, 92vw);
+	padding: 16px 18px 12px;
+	background: rgba(16, 18, 22, 0.94);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	border-top: 3px solid var(--primary-color);
+	border-radius: 10px;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+	font-size: 13px;
+}
+#custom-panel .cp-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+#custom-panel .cp-title { font-size: 17px; font-weight: 700; color: var(--primary-color); flex: 1; }
+#custom-panel .cp-room { opacity: 0.85; }
+#custom-panel select, #custom-panel button { font: inherit; color: #fff; }
+#custom-panel select { background: #22262c; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 5px; padding: 2px 4px; }
+#custom-panel .cp-close { background: none; border: none; font-size: 18px; cursor: pointer; opacity: 0.7; }
+#custom-panel .cp-close:hover { opacity: 1; }
+#custom-panel .cp-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+#custom-panel .cp-tabs button {
+	flex: 1; padding: 6px 0; cursor: pointer;
+	background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px;
+}
+#custom-panel .cp-tabs button.active { border-color: var(--primary-color); color: var(--primary-color); }
+#custom-panel .cp-options { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+#custom-panel .cp-opt {
+	position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px;
+	padding: 8px 4px 6px; cursor: pointer;
+	background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px;
+}
+#custom-panel .cp-opt:hover { background: rgba(255, 255, 255, 0.1); }
+#custom-panel .cp-opt.active { border-color: var(--primary-color); box-shadow: 0 0 0 1px var(--primary-color) inset; }
+#custom-panel .cp-key {
+	position: absolute; top: 4px; left: 6px; font-size: 11px; font-weight: 700; opacity: 0.75;
+}
+#custom-panel .cp-sw {
+	width: 56px; height: 56px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25);
+}
+#custom-panel .cp-default {
+	background: repeating-linear-gradient(45deg, #f2ece2 0 8px, #e2dccf 8px 16px);
+}
+#custom-panel .cp-label { font-size: 12px; text-align: center; line-height: 1.2; }
+#custom-panel .cp-foot { margin-top: 10px; font-size: 11.5px; opacity: 0.7; text-align: center; }

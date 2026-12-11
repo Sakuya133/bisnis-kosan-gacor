@@ -27,6 +27,9 @@ import { mergeWorld } from './render/mergeStatic.js';
 import { createZones } from './render/zones.js';
 import { createQuality } from './render/quality.js';
 import { createCameraRig } from './core/cameraRig.js';
+import { createRoomCustomizer } from './world/roomCustom.js';
+import { createCustomPanel } from './ui/customPanel.js';
+import { currentModal } from './ui/uiState.js';
 
 const clock = new THREE.Clock();
 const scene = setupScene();
@@ -37,6 +40,8 @@ let layoutOverlay = null;
 let quality = null;
 let zones = null;
 let rig = null;
+let customizer = null;
+let customPanel = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -74,6 +79,7 @@ let reshuffling = false;
 
 function afterFurnitureChange() {
     world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
+    if (customizer) customizer.reapply();             // kasur baru → clone seprai per kamar dipasang ulang
     scene.updateMatrixWorld(true);
     collision.rebuildFurniture();
     if (quality) quality.afterFurnitureChange();       // bayangan perabot ikut preset + render ulang peta bayangan
@@ -184,12 +190,17 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
         });
+        // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
+        customizer = createRoomCustomizer(world);
+        customPanel = createCustomPanel(customizer, { getRoomNumbers: () => world.roomGroups.map((rg) => rg.def.number) });
+        interaction.setCustomHooks({ pickWall: customizer.pickWall, open: (n, tab) => customPanel.open(n, tab) });
+        zones.refresh();
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         hideLoadingScreen();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
-            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig,
+            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -209,6 +220,7 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
 
 window.addEventListener('resize', onWindowResize);
 window.addEventListener('keydown', (event) => {
+    if (currentModal() && !/^F\d+$/.test(event.code)) return;     // panel/menu terbuka
     if (event.key === 'g' || event.key === 'G') {
         visibilitySettings.showGUI = !visibilitySettings.showGUI;
         visibilitySettings.showUI = visibilitySettings.showGUI;

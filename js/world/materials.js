@@ -57,6 +57,11 @@ const M = {
     door: () => mat('door', () => new THREE.MeshStandardMaterial({ color: 0xF5F5F2, roughness: 0.6, side: THREE.DoubleSide })),
 };
 
+// Material dasar bersama (mis. 'wallDefault') — JANGAN diubah; clone() dulu untuk pemakaian per kamar (Fase H).
+export function getMaterial(key) {
+    return M[key] ? M[key]() : null;
+}
+
 const _loggedUnknown = new Set();
 
 function pickMaterial(name, roomNumber) {

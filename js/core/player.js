@@ -5,6 +5,7 @@ import { visibilitySettings } from '../utils/loader.js';
 import { CONFIG } from '../config.js';
 import { throwBall } from '../physics/physics.js';
 import { getSettings } from './settings.js';
+import { currentModal, lockPointer } from '../ui/uiState.js';
 
 const P = CONFIG.PLAYER;
 const C = CONFIG.CAMERA;
@@ -177,6 +178,11 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
         }
     }, { passive: false });
 
+    // modal dibuka: lepas semua tombol yang sedang ditekan supaya pemain berhenti
+    window.addEventListener('ui-modal', (event) => {
+        if (event.detail && event.detail.modal) for (const k of Object.keys(keyStates)) keyStates[k] = false;
+    });
+
     window.addEventListener('player-view-change', (event) => {
         setViewMode(event.detail, { persist: true });
     });
@@ -184,12 +190,9 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
     setViewMode(viewMode, { immediate: true });
 }
 
-// requestPointerLock bisa menolak (mis. di headless / tanpa gesture): jangan biarkan jadi unhandled rejection.
 function requestLock() {
-    try {
-        const p = document.body.requestPointerLock();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch (e) { /* abaikan */ }
+    if (currentModal()) return;        // panel/menu terbuka: klik untuk tombol UI, bukan mengunci kursor
+    lockPointer();
 }
 
 function toggleViewMode() {
@@ -218,6 +221,7 @@ function persistViewMode() {
 }
 
 function onKeyDown(event) {
+    if (currentModal()) return;        // panel/menu terbuka: tidak bergerak
     keyStates[event.code] = true;
 
     if (event.code === 'KeyV' && !event.repeat) {
