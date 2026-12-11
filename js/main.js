@@ -21,6 +21,11 @@ import { initInteraction } from './interact/interaction.js';
 import { createPerfProbe } from './debug/perfProbe.js';
 import { createColliderView } from './debug/colliderView.js';
 import { createLayoutOverlay } from './debug/layoutOverlay.js';
+import { getSettings } from './core/settings.js';
+import { initShadows, requestShadowUpdate, shadowRequestCount } from './render/shadows.js';
+import { mergeWorld } from './render/mergeStatic.js';
+import { createZones } from './render/zones.js';
+import { createQuality } from './render/quality.js';
 
 const clock = new THREE.Clock();
 const scene = setupScene();
@@ -28,6 +33,9 @@ const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
 let colliderView = null;
 let layoutOverlay = null;
+let quality = null;
+let zones = null;
+const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
 const kos = {
@@ -66,6 +74,8 @@ function afterFurnitureChange() {
     world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
     scene.updateMatrixWorld(true);
     collision.rebuildFurniture();
+    if (quality) quality.afterFurnitureChange();       // bayangan perabot ikut preset + render ulang peta bayangan
+    if (zones) zones.refresh();
     if (layoutOverlay) layoutOverlay.refresh(true);
 }
 
@@ -121,6 +131,11 @@ function setupGUI() {
         f.add(ctrl, 'viewDistance', 100, 2000).name('Jarak Pandang')
             .onChange((v) => { camera.far = v; camera.updateProjectionMatrix(); visibilitySettings.cameraFar = v; saveSettings(); });
         f.add(ctrl, 'reshuffle').name('Acak ulang kamar (R)');
+        if (quality) {
+            ctrl.quality = quality.name;
+            const opts = Object.fromEntries(quality.presets.map((p) => [p.label, p.key]));
+            f.add(ctrl, 'quality', opts).name('Kualitas').onChange((v) => quality.apply(v));
+        }
         f.open();
 
         const applyVis = (show) => { gui.domElement.style.display = show ? '' : 'none'; };
@@ -149,17 +164,30 @@ const status = (s) => { try { window.__setStatus && window.__setStatus(s); } cat
         applyMaterials(world.root);
         addProps(world);
         status('Menyiapkan pencahayaan & collision…');
-        setupLighting(scene, world);
+        const lighting = setupLighting(scene, world);
         collision = createCollisionSystem(world);
         colliderView = createColliderView(scene, collision, camera);
         layoutOverlay = createLayoutOverlay(world, (out) => { out.x = playerCollider.end.x; out.z = playerCollider.end.z; return out; });
         interaction = initInteraction(scene, camera, world, collision, getHeadPosition);
+        // Fase F: gabung mesh statis per material SETELAH collider dibangun, lalu kualitas/bayangan/zona
+        status('Mengoptimalkan scene…');
+        const merge = mergeWorld(world);
+        world.mergeReport = merge;
+        console.log(`[main] Mesh statis digabung: ${merge.before} → ${merge.after} mesh.`);
+        initShadows(renderer);
+        quality = createQuality({ renderer, camera, sun: lighting.sun, world });
+        quality.apply(getSettings().quality, { persist: false });
+        zones = createZones(world, {
+            getPreset: () => quality.preset,
+            onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
+        });
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         hideLoadingScreen();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
-            world, collision, interaction, colliderView, layoutOverlay,
+            world, collision, interaction, colliderView, layoutOverlay, quality, zones,
+            shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
             plannerFixture: () => ({
@@ -224,7 +252,9 @@ function animate() {
 
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
+    if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
     if (world && world.lightPool) world.lightPool.update(rawDelta, camera);
+    if (quality) quality.update(frameDelta);
     if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();
     probe.mark('interaksi', t2 - t);

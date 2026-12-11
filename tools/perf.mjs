@@ -1,6 +1,8 @@
 // Ukur performa app di Chrome headless (GPU asli via Vulkan/ANGLE).
 // Pemakaian (server statis harus sudah jalan, mis. python3 -m http.server 8123):
-//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu]
+//   node tools/perf.mjs [--url http://127.0.0.1:8123/] [--shots dir] [--label nama] [--nogpu] [--quality rendah|sedang|tinggi]
+// --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
+// Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
 // Untuk tiap pose: fps rAF rata-rata (dibatasi vsync headless ±60), waktu render+gl.finish (ms, tanpa batas),
 // draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
 import { launchChrome, sleep } from './cdp.mjs';
@@ -12,6 +14,7 @@ const URL_ = opt('--url', 'http://127.0.0.1:8123/');
 const SHOTS = opt('--shots', null);
 const LABEL = opt('--label', 'run');
 const GPU = !argv.includes('--nogpu');
+const QUALITY = opt('--quality', null);
 // Pose dalam koordinat KIT (sebelum ARCH.SCALE). x/z dikali skala arsitektur halaman (window.__kos.archScale),
 // jadi "kamar-02" tetap di tengah kamar 02 sebelum dan sesudah Fase C.
 const POSES = JSON.parse(opt('--poses', 'null')) || [
@@ -37,12 +40,16 @@ const browser = await launchChrome({ port: 9351, gpu: GPU, width: W, height: H }
 const page = await browser.newPage();
 await page.init();
 await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile: false });
+if (QUALITY) {
+    await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { const k = 'kos.settings.v1'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.quality = ${JSON.stringify(QUALITY)}; localStorage.setItem(k, JSON.stringify(s)); } catch (e) {}` });
+}
 await page.goto(URL_);
 const t0 = Date.now();
 await page.waitFor(`(() => { if (window.__kos && window.__kos.ready) return true; const ls = document.getElementById('loading-screen'); return !window.__kos && ls && ls.style.display === 'none'; })()`, 180000, 250);
 const loadMs = Date.now() - t0;
+await page.eval(`(() => { const q = window.__kos && window.__kos.quality; if (q) q.setDynamic(false); return true; })()`);
 await page.eval(`window.__drv = ${DRIVER}; true`);
-const gpuName = await page.eval(`(() => { const gl = (window.__drv && window.__drv.renderer || {}).getContext?.(); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; })()`);
+const gpuName = await page.eval(`(async () => { const d = await window.__drv; const gl = d && d.renderer && d.renderer.getContext(); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : (gl ? gl.getParameter(gl.RENDERER) : '?'); })()`);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 const results = [];
@@ -65,20 +72,25 @@ for (const pose of POSES) {
       let meshes = 0; d.scene.traverse((o) => { if (o.isMesh) meshes++; });
       const snap = d.probe && d.probe.snapshot();
       const cpu = snap ? Object.fromEntries(Object.entries(snap.cpu).map(([k, v]) => [k, +v.toFixed(2)])) : null;
+      const k = window.__kos || {};
       return { fps: +fps.toFixed(1), cpu, renderMsMedian: +times[15].toFixed(2), renderMsP90: +times[27].toFixed(2),
                calls: info.calls, triangles: info.triangles, pointLights: lights, meshes,
-               pixelRatio: r.getPixelRatio(), cam: d.camera.position.toArray().map((v) => +v.toFixed(2)) };
+               pixelRatio: r.getPixelRatio(), cam: d.camera.position.toArray().map((v) => +v.toFixed(2)),
+               quality: k.quality ? k.quality.name : null, zone: k.zones ? k.zones.zone : null,
+               furnitureRooms: k.zones ? k.zones.visibleRooms.length : null,
+               shadowAuto: r.shadowMap.autoUpdate, shadowEnabled: r.shadowMap.enabled };
     })()`);
     results.push({ pose: pose.name, ...m });
     if (SHOTS) await page.screenshot(`${SHOTS}/${LABEL}-${pose.name}.png`);
 }
 const errors = page.errors();
 console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
-console.log('\n| Pose | fps (rAF) | render ms (med/p90) | draw calls | segitiga | PointLight aktif | CPU ms/frame |');
-console.log('|---|---|---|---|---|---|---|');
+console.log(`\npreset: ${results[0] && results[0].quality} · pixel ratio ${results[0] && results[0].pixelRatio}`);
+console.log('| Pose | fps (rAF) | render ms (med/p90) | draw calls | segitiga | PointLight aktif | zona (kamar berperabot) | CPU ms/frame |');
+console.log('|---|---|---|---|---|---|---|---|');
 for (const r of results) {
     const cpu = r.cpu ? Object.entries(r.cpu).map(([k, v]) => `${k} ${v}`).join(', ') : '-';
-    console.log(`| ${r.pose} | ${r.fps} | ${r.renderMsMedian} / ${r.renderMsP90} | ${r.calls} | ${r.triangles.toLocaleString('id-ID')} | ${r.pointLights} | ${cpu} |`);
+    console.log(`| ${r.pose} | ${r.fps} | ${r.renderMsMedian} / ${r.renderMsP90} | ${r.calls} | ${r.triangles.toLocaleString('id-ID')} | ${r.pointLights} | ${r.zone || '-'} (${r.furnitureRooms ?? '-'}) | ${cpu} |`);
 }
 const OUT = opt('--out', null);
 if (OUT) { const { writeFileSync } = await import('node:fs'); writeFileSync(OUT, JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errorCount: errors.length }, null, 2)); }

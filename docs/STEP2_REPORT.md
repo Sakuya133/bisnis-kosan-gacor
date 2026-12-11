@@ -406,3 +406,124 @@ Semua uji Fase B–D tetap lolos setelah perubahan resolusi kontak.
   visual anak tangga tetap utuh.
 - Koridor lantai 2 dibuat terbuka (balkon) seperti kos 2 lantai pada umumnya. Dinding luar diganti pagar, dan
   collider-nya 0,5 m lebih tinggi dari visual supaya tidak bisa dilompati.
+
+## Fase F — Performa — PASS
+
+### Yang dibuat
+
+- **Bayangan matahari sesuai permintaan** (`js/render/shadows.js`):
+  - `renderer.shadowMap.autoUpdate = false`. Peta bayangan dirender ulang hanya saat pintu bergerak, kamar diacak ulang
+    (R/replan), preset berganti, atau (preset Tinggi) zona berganti.
+  - Tipe bayangan diganti **VSM → PCFSoft**. VSM ikut menggambar semua mesh *penerima* bayangan (termasuk perabot
+    ±5 jt segitiga) ke peta bayangan; PCF hanya menggambar caster.
+  - Peta 1024 (Sedang). Perabot tidak meng-cast bayangan matahari kecuali di preset Tinggi: kamar beratap, jadi
+    matahari hanya masuk lewat jendela selatan kamar 01.
+- **Pemain tanpa bayangan dinamis**: Soldier `castShadow = false`, diganti blob shadow.
+  - Cakram lembut berupa `DataTexture` di bawah kaki.
+  - Saat melayang, posisinya dicari dengan raycast ke octree dan memudar sesuai ketinggian.
+- **Pool lampu** `MAX_POINT_LIGHTS` (sudah di Fase E). Ukurannya kini mengikuti preset: Rendah 2, Sedang 4, Tinggi 6.
+- **Penggabungan mesh statis per material** (`js/render/mergeStatic.js`), dijalankan setelah collider dibangun:
+  - Cakupan: per kamar, per koridor, eksterior, tangga, dan dudukan lampu. Isi daun pintu digabung di dalam node pintunya
+    sendiri, jadi tetap ikut berputar.
+  - Tidak digabung: perabot (diacak ulang dengan R dan bisa diinteraksi), saklar, bohlam (emisif diubah saklar).
+  - Hasil: 557 → 89 mesh.
+  - Mesh asli tetap ada tetapi tidak digambar:
+    - daun: `visible = false`;
+    - mesh yang punya anak (mis. pelat nomor): material tak terlihat.
+
+    Pencarian nama, bbox, raycast penghalang interaksi, dan pembangunan ulang collider tetap memakai mesh asli. Geometri
+    yang digabung adalah *clone*; geometri cache kitLoader tidak disentuh (aturan #3).
+  - Kaca transparan ikut digabung: satu material dengan warna dan opacity yang sama, jadi urutan campur tidak terlihat.
+- **Culling per zona** (`js/render/zones.js`). Perabot adalah ±99 % segitiga scene, jadi yang di-cull adalah perabot.
+  Shell kamar ringan dan sekaligus fasad gedung, jadi tidak di-cull. Zona dihitung dari kamera **dan** kepala pemain:
+
+  | Posisi | Perabot yang dirender |
+  |---|---|
+  | Di kamar k | kamar k saja |
+  | Koridor/tangga lantai f | kamar lantai f (Rendah: hanya dalam 8 m) |
+  | Di luar gedung | kamar lantai yang sama dalam radius preset |
+
+- **Lambert untuk permukaan polos**: dinding, plafon, tanah, kerikil, atap, kain, tirai, tanaman. Kecerahan rata-rata
+  satu pandangan kamar Lambert vs Standard: 139,8 vs 140,7 (selisih < 1 %).
+- **Pixel ratio & resolusi dinamis** (`js/render/quality.js`):
+  - Pixel ratio = `min(dpr, cap preset)` × skala. Skala turun 0,1 bila fps < 40 selama 3 s (min 0,75; Rendah 0,6) dan
+    naik lagi bila fps > 58 selama 3 s.
+  - `perf.mjs` mematikan resolusi dinamis selama pengukuran supaya angka sebanding.
+- **Preset kualitas** (Rendah/Sedang/Tinggi, disimpan di `localStorage` lewat `js/core/settings.js`; pilihan di panel
+  lil-gui "Kualitas", menu Pengaturan menyusul di Fase I). Antialias hanya bisa diatur saat renderer dibuat, jadi
+  berlaku setelah muat ulang.
+
+  | Preset | Pixel ratio | Bayangan | PointLight | Perabot cast | Radius perabot (luar / koridor) | Antialias |
+  |---|---|---|---|---|---|---|
+  | Rendah | min(dpr, 0,8) | mati | 2 | — | 8 m / 8 m | tidak |
+  | Sedang (bawaan) | min(dpr, 1,25) | PCFSoft 1024 | 4 | tidak | 12 m / semua | ya |
+  | Tinggi | min(dpr, 1,5) | PCFSoft 2048 | 6 | ya | 16 m / semua | ya |
+
+### Sebelum / sesudah (1920×1080 @ 1,25; Chrome headless, ANGLE/Vulkan, NVIDIA GeForce RTX 4060 Laptop)
+
+| Pose | Fase E: fps | render ms | draw call | segitiga | → Fase F Sedang: fps | render ms | draw call | segitiga |
+|---|---|---|---|---|---|---|---|---|
+| koridor-spawn | 46,4 | 5,2 / 5,5 | 1066 | 5.001.088 | **56,9** | **1,2 / 1,5** | **301** | **2.877.430** |
+| kamar-02 | 50,1 | 4,3 / 4,9 | 828 | 3.544.310 | **57,3** | **0,9 / 1,2** | **199** | **800.228** |
+| halaman-depan | 47,3 | 5,6 / 6,3 | 1068 | 5.001.520 | **59,6** | **1,0 / 1,4** | **250** | **1.596.174** |
+
+- `renderer.info` di three.js r163 di-reset **setelah** pass bayangan, jadi kolom draw call/segitiga hanya menghitung
+  pass utama.
+  - Di Fase E, pass bayangan VSM masih berjalan tiap frame dan menggambar ulang semua caster dan penerima. Biaya itu
+    terlihat di kolom render ms (render + `gl.finish`, tanpa batas vsync), yang turun ±4,5×.
+  - fps rAF headless dibatasi kompositor (±60 dengan antialias).
+
+Lantai 2 dan tangga (Sedang):
+
+| Pose | fps | render ms | draw call | segitiga | zona (kamar berperabot) |
+|---|---|---|---|---|---|
+| koridor-lt2 | 56,2 | 1,2 / 1,6 | 264 | 2.087.924 | koridor lt 2 (4) |
+| kamar-06 | 55,8 | 0,9 / 1,3 | 185 | 367.716 | kamar 06 (+05, kamera menembus dinding) |
+| tangga-bordes | 58,3 | 1,2 / 1,7 | 324 | 3.376.790 | tangga lt 1 + luar lt 2 (5) |
+
+Preset lain:
+
+| Pose | Rendah: fps | render ms | segitiga | Tinggi: fps | render ms | segitiga |
+|---|---|---|---|---|---|---|
+| koridor-spawn | 125,9 | 1,0 / 1,2 | 1.595.822 | 55,9 | 1,2 / 1,6 | 2.877.430 |
+| kamar-02 | 140,0 | 0,8 / 0,8 | 800.228 | 60,4 | 0,9 / 1,1 | 800.228 |
+| halaman-depan | 124,1 | 0,9 / 1,3 | 966.314 | 57,3 | 1,2 / 1,6 | 2.518.514 |
+
+**Target:**
+
+| Target | Hasil | Status |
+|---|---|---|
+| ≥ 50 fps di LOQ (RTX 4060 Laptop) | Sedang 55,8–59,6 fps (dibatasi kompositor headless), render 0,9–1,2 ms | **tercapai** |
+| ≥ 30 fps di preset Rendah | 124–140 fps di GPU yang sama | **tercapai** |
+
+- Perangkat GPU lemah tidak tersedia untuk diuji.
+- Sebagai batas bawah ekstrem, Rendah dengan render **CPU murni** (SwiftShader, tanpa GPU, 1280×720) mencapai
+  8,7–19,8 fps. Angka ini bukan representasi iGPU, tetapi menunjukkan bahwa segitiga perabot bertekstur (sampai
+  0,9 jt per kamar) adalah biaya utama berikutnya. Opsi lanjutan: LOD/decimasi aset di `assets/`.
+- Kamera third-person masih bisa menembus dinding ke kamar sebelah (zona kamera + kepala jadi 2 kamar). Ini diperbaiki
+  di Fase G.
+
+### Uji (`node tools/selftest.mjs`) — 89/89 lolos, console 0 error
+
+Grup baru `perf` (8 uji):
+
+| Uji | Hasil |
+|---|---|
+| Penggabungan: segitiga gabungan = jumlah sumber, mesh gabungan tidak masuk collider | 557 → 89, selisih 0, collider 0 |
+| Isi pintu digabung hanya di dalam node pintunya; saklar dan perabot tidak digabung | 131 bagian pintu, salah tempat 0 |
+| Bayangan: `autoUpdate` mati; diam 1 s → 0 permintaan; pintu bergerak 6 frame → 6 | lolos |
+| Soldier tanpa caster; blob tepat di bawah kaki | (2,70; 0,01; −3,00) |
+| Zona: kamar 02 → 02; koridor lt 1 → 01–04; lt 2 → 05–08; hall tangga lt 2 → 05–08; halaman depan → memuat 01, tanpa lt 2; zona nonaktif → semua tampil | lolos |
+| Preset: Rendah (2 lampu, tanpa bayangan, pr 0,8), Tinggi (6 lampu, peta 2048, perabot cast) | lolos |
+| Resolusi dinamis: 3,6 s di 30 fps → 0,9; tetap rendah → 0,75; 70 fps → 1,0 | lolos |
+| Lambert untuk dinding, plafon, tanah | lolos |
+
+Uji collision, tangga, dan pintu Fase B–E tetap lolos setelah penggabungan.
+
+### Temuan
+
+- **Blob shadow pertama kosong.** Tekstur `CanvasTexture` yang dibuat saat modul dimuat sudah kosong ketika diunggah
+  (isi kanvas 2D hilang sebelum render pertama; kanvas baru dengan kode yang sama berisi). Solusinya gradien dihitung
+  langsung sebagai `DataTexture`.
+- Kit memecah banyak objek menjadi mesh kecil: 12 panel kaca per jendela, 5 kisi per pintu KM. Inilah sumber utama draw
+  call (dicatat di `BLENDER_ISSUES.md` #9).

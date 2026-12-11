@@ -170,7 +170,7 @@ export const CONFIG = {
     LIGHTING: {
         HEMI: { sky: 0xcfe2f0, ground: 0x5a5248, intensity: 0.55 },
         // pos/target/extent dalam koordinat kit (sebelum ARCH.SCALE); lighting.js mengalikan X/Z dengan skala.
-        SUN: { color: 0xfff2de, intensity: 2.3, pos: [-4, 20, 10], target: [0, 0, -6], mapSize: 2048, bias: -0.0004, normalBias: 0.02,
+        SUN: { color: 0xfff2de, intensity: 2.3, pos: [-4, 20, 10], target: [0, 0, -6], mapSize: 1024, bias: -0.0005, normalBias: 0.03,
                extent: 16, near: 1, far: 80 },
         POINT: {
             room: { color: 0xfff1d6, intensity: 12, distance: 7 },
@@ -184,6 +184,33 @@ export const CONFIG = {
         POOL_INTERVAL: 0.25,       // s
         OTHER_FLOOR_PENALTY: 50,   // m tambahan untuk lampu di lantai lain (cahaya titik tidak terhalang pelat)
     },
+
+    // ---------------------------------------------------------------- performa (Fase F)
+    RENDER: {
+        DPR_CAP: 1.25,             // pixel ratio = min(devicePixelRatio, cap preset) × skala resolusi dinamis
+        // Resolusi dinamis: fps < LOW_FPS selama LOW_TIME s → skala −STEP (≥ min preset); fps > HIGH_FPS selama HIGH_TIME s → +STEP.
+        DYNAMIC_RES: { LOW_FPS: 40, LOW_TIME: 3, HIGH_FPS: 58, HIGH_TIME: 3, STEP: 0.1, MAX: 1.0, SAMPLE: 0.5 },
+    },
+    QUALITY: {
+        DEFAULT: 'sedang',
+        // sedang = angka spesifikasi (bayangan 1024, 4 PointLight, min(dpr, 1,25)); antialias berlaku setelah muat ulang
+        PRESETS: {
+            rendah: { label: 'Rendah', dprCap: 0.8, dynMin: 0.6, antialias: false, shadows: false, shadowMapSize: 512,
+                      furnitureShadows: false, pointLights: 2, outsideRadius: 8, corridorRadius: 8, cameraFar: 90 },
+            sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
+                      furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200 },
+            tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
+                      furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400 },
+        },
+    },
+    ZONES: {
+        // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
+        // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).
+        // Di koridor/tangga hanya kamar dalam preset.corridorRadius (Rendah 8 m; Sedang/Tinggi tanpa batas).
+        ROOM_PAD: 0.05,            // kotak zona kamar diperbesar sedikit (m)
+        CORR_HEIGHT: 3.0,          // tinggi zona koridor di atas lantainya (m)
+    },
+    BLOB_SHADOW: { SIZE: 1.0, OPACITY: 0.45, MAX_HEIGHT: 3.0, LIFT: 0.012 },
 
     // ---------------------------------------------------------------- properti kecil (props.js)
     PROPS: {

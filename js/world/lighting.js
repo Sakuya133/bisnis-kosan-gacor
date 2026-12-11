@@ -19,6 +19,7 @@ export function setupLighting(scene, world) {
     cam.left = -e; cam.right = e; cam.top = e; cam.bottom = -e;
     sun.shadow.bias = L.SUN.bias;
     sun.shadow.normalBias = L.SUN.normalBias;
+    sun.shadow.autoUpdate = true;          // peta bayangan dirender ulang hanya bila renderer.shadowMap.needsUpdate (shadows.js)
 
     sun.target.position.set(L.SUN.target[0] * S, L.SUN.target[1], L.SUN.target[2] * S);
     scene.add(sun);
@@ -38,17 +39,21 @@ function createLightPool(scene, world) {
     const L = CONFIG.LIGHTING;
     const H = CONFIG.FLOORS.HEIGHT;
     const lights = [];
-    for (let i = 0; i < L.MAX_POINT_LIGHTS; i++) {
-        const p = new THREE.PointLight(0xffffff, 0, 1, 2);
-        p.name = `pool_light_${i}`;
-        p.castShadow = false;
-        scene.add(p);
-        lights.push(p);
+    function setSize(n) {
+        while (lights.length > n) { const p = lights.pop(); scene.remove(p); p.dispose(); }
+        while (lights.length < n) {
+            const p = new THREE.PointLight(0xffffff, 0, 1, 2);
+            p.name = `pool_light_${lights.length}`;
+            p.castShadow = false;
+            scene.add(p);
+            lights.push(p);
+        }
+        pool.dirty = true;
     }
     const floorOf = (y) => Math.max(0, Math.floor((y + 0.5) / H));
     const cand = [];
     const pool = {
-        lights, dirty: true, timer: 0, assigned: [],
+        lights, dirty: true, timer: 0, assigned: [], setSize,
         assign(camPos) {
             const camFloor = floorOf(camPos.y - 1.0);
             cand.length = 0;
@@ -78,6 +83,7 @@ function createLightPool(scene, world) {
             if (pool.dirty || pool.timer >= L.POOL_INTERVAL) { pool.timer = 0; pool.assign(camera.position); }
         },
     };
+    setSize(L.MAX_POINT_LIGHTS);
     _activePool = pool;
     return pool;
 }

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { isStaticColliderMesh } from '../world/colliders.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -401,7 +402,7 @@ function visualLeafBox(node) {
     node.updateWorldMatrix(true, true);
     const box = new THREE.Box3();
     node.traverse((o) => {
-        if (!o.isMesh || o.name.startsWith('col_') || o.userData.isCollider || /plate|knob|handle/.test(o.name)) return;
+        if (!o.isMesh || o.name.startsWith('col_') || o.userData.isCollider || o.userData.merged || /plate|knob|handle/.test(o.name)) return;
         // geometri mesh ini saja (setFromObject ikut menghitung anak, mis. kenop di bawah daun pintu)
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         box.union(new THREE.Box3().copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld));
@@ -658,9 +659,133 @@ function testFloors(kos, sim) {
     return out;
 }
 
+// ------------------------------------------------------------------ Fase F: performa
+function testPerf(kos, sim) {
+    const out = [];
+    const w = kos.world, r = kos.renderer, q = kos.quality, z = kos.zones;
+    const tri = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+
+    // 1. penggabungan mesh statis
+    const merged = findAll(w.root, (o) => o.isMesh && o.userData.merged);
+    let triBad = 0, colBad = 0;
+    for (const m of merged) {
+        const srcTris = findAll(w.root, (o) => o.isMesh && o.userData.mergedInto === m).reduce((a, o) => a + tri(o.geometry), 0);
+        if (Math.abs(srcTris - tri(m.geometry)) > 0.5) triBad++;
+        if (isStaticColliderMesh(m)) colBad++;
+    }
+    const rep = w.mergeReport;
+    out.push({ name: 'mesh statis digabung per material, segitiga sama, tidak masuk collider', pass: merged.length > 0 && triBad === 0 && colBad === 0 && rep.after * 3 < rep.before,
+        detail: `${rep.before} → ${rep.after} mesh · segitiga beda ${triBad} · ikut collider ${colBad}` });
+    // isi pintu boleh digabung, tapi hanya ke mesh gabungan DI DALAM node pintunya sendiri (ikut berputar)
+    const under = (o, anc) => { for (let q = o; q; q = q.parent) if (q === anc) return true; return false; };
+    let doorParts = 0, doorBad = 0;
+    for (const dd of w.doors) {
+        dd.node.traverse((o) => { if (o.userData.mergedInto) { doorParts++; if (!under(o.userData.mergedInto, dd.node)) doorBad++; } });
+    }
+    const swBad = w.switches.filter((sw) => sw.mesh && sw.mesh.userData.mergedInto).length;
+    const furnBad = w.roomGroups.reduce((a, rg) => a + findAll(rg.slotContainer, (o) => o.userData.mergedInto).length, 0);
+    out.push({ name: 'pintu digabung hanya di dalam node pintunya; saklar & perabot tidak digabung', pass: doorBad === 0 && swBad === 0 && furnBad === 0,
+        detail: `${doorParts} bagian pintu digabung di node pintu (salah tempat ${doorBad}) · saklar ${swBad} · perabot ${furnBad}` });
+
+    // 2. bayangan sesuai permintaan
+    const n0 = kos.shadowRequests();
+    closeAllDoors(kos);
+    const n1 = kos.shadowRequests();
+    sim.place(2.7, 0, 0, 0);
+    sim.simulate(1.0, () => {});
+    const n2 = kos.shadowRequests();
+    const d = w.doors.find((x) => x.kind === 'room');
+    kos.interaction.toggleDoor(d);
+    for (let i = 0; i < 6; i++) kos.interaction.updateDoors(1 / 60);
+    const n3 = kos.shadowRequests();
+    kos.interaction.setDoorOpen(d, false);
+    out.push({ name: 'peta bayangan matahari tidak auto-update; dirender ulang saat pintu bergerak saja', pass: r.shadowMap.autoUpdate === false && n2 === n1 && n3 > n2,
+        detail: `autoUpdate ${r.shadowMap.autoUpdate} · diam 1 s: +${n2 - n1} · pintu bergerak 6 frame: +${n3 - n2} (tutup semua pintu: +${n1 - n0})` });
+
+    // 3. pemain: tanpa bayangan dinamis, blob shadow di bawah kaki
+    const blob = kos.scene.getObjectByName('player_blob_shadow');
+    let casters = 0;
+    kos.scene.traverse((o) => { if (o.isSkinnedMesh && o.castShadow) casters++; });
+    sim.place(2.7, 0, -3, 0);
+    sim.simulate(0.2, () => {});
+    const f = sim.feet();
+    const blobOk = blob && blob.visible && Math.hypot(blob.position.x - f.x, blob.position.z - f.z) < 0.01 && Math.abs(blob.position.y - f.y - CONFIG.BLOB_SHADOW.LIFT) < 0.02;
+    out.push({ name: 'Soldier tidak meng-cast bayangan; blob shadow di bawah kaki', pass: casters === 0 && !!blobOk,
+        detail: `caster skinned ${casters} · blob ${blob ? fmt(blob.position) : 'tidak ada'} · kaki ${fmt(f)}` });
+
+    // 4. culling per zona
+    const nums = (p) => { z.update(p, p); return z.visibleRooms.slice().sort().join(','); };
+    const rb = roomBoxes(kos);
+    const c02 = rb.find((x) => x.number === '02').floor.getCenter(new THREE.Vector3()).setY(1.5);
+    const cases = [
+        ['kamar 02', c02, '02'],
+        ['koridor lt 1', new THREE.Vector3(2.7, 1.5, -8), '01,02,03,04'],
+        ['koridor lt 2', new THREE.Vector3(2.7, 5.6, -8), '05,06,07,08'],
+        ['hall tangga lt 2', new THREE.Vector3(2.6, 5.6, -20.1), '05,06,07,08'],
+        ['halaman depan', new THREE.Vector3(1.0, 1.5, 6.0), null],
+    ];
+    const bad = [];
+    let front = '';
+    for (const [label, p, want] of cases) {
+        const got = nums(p);
+        if (want !== null && got !== want) bad.push(`${label}: ${got} (harus ${want})`);
+        if (want === null) { front = got; if (!got.includes('01') || /0[5-8]/.test(got)) bad.push(`${label}: ${got} (harus memuat 01, tanpa lt 2)`); }
+    }
+    const furnitureHidden = w.roomGroups.filter((rg) => !rg.slotContainer.visible).length;
+    z.setEnabled(false);
+    const allVisible = w.roomGroups.every((rg) => rg.slotContainer.visible);
+    z.setEnabled(true);
+    out.push({ name: 'culling zona: perabot hanya kamar yang bisa terlihat', pass: bad.length === 0 && allVisible,
+        detail: bad.length ? bad.join('; ') : `kamar 02 → 02 · koridor lt1 → 01–04 · lt2 → 05–08 · halaman depan → ${front} (tersembunyi ${furnitureHidden}/8) · nonaktif → semua tampil` });
+
+    // 5. preset kualitas
+    const saved = q.name;
+    q.apply('rendah', { persist: false });
+    const low = { lights: w.lightPool.lights.length, shadows: r.shadowMap.enabled, pr: r.getPixelRatio() };
+    q.apply('tinggi', { persist: false });
+    let furnCast = 0;
+    for (const rg of w.roomGroups) rg.slotContainer.traverse((o) => { if (o.isMesh && o.castShadow) furnCast++; });
+    const high = { lights: w.lightPool.lights.length, shadows: r.shadowMap.enabled, map: kos.scene.children.find((o) => o.isDirectionalLight).shadow.mapSize.x, furnCast };
+    q.apply(saved, { persist: false });
+    const P = CONFIG.QUALITY.PRESETS;
+    const dpr = window.devicePixelRatio || 1;
+    const presetOk = low.lights === P.rendah.pointLights && !low.shadows && Math.abs(low.pr - Math.min(dpr, P.rendah.dprCap) * q.scale) < 1e-6
+        && high.lights === P.tinggi.pointLights && high.shadows && high.map === P.tinggi.shadowMapSize && high.furnCast > 0
+        && w.lightPool.lights.length === P[saved].pointLights;
+    out.push({ name: 'preset Rendah/Sedang/Tinggi mengubah lampu, bayangan, pixel ratio', pass: presetOk,
+        detail: `rendah: ${low.lights} lampu, bayangan ${low.shadows}, pr ${low.pr.toFixed(2)} · tinggi: ${high.lights} lampu, peta ${high.map}, perabot cast ${high.furnCast} · kembali ke ${saved}` });
+
+    // 6. resolusi dinamis
+    const DR = CONFIG.RENDER.DYNAMIC_RES;
+    q.setDynamic(false); q.setDynamic(true);
+    const s0 = q.scale;
+    for (let t = 0; t < DR.LOW_TIME + 0.6; t += 1 / 30) q.update(1 / 30);
+    const s1 = q.scale;
+    for (let t = 0; t < 30; t += 1 / 30) q.update(1 / 30);
+    const sMin = q.scale;
+    for (let t = 0; t < 60; t += 1 / 70) q.update(1 / 70);
+    const s2 = q.scale;
+    q.setDynamic(false); q.setDynamic(true);
+    const minWant = P[q.name].dynMin;
+    out.push({ name: 'resolusi dinamis: fps < 40 selama 3 s → −0,1 (min preset), fps > 58 → naik lagi', pass: Math.abs(s0 - 1) < 1e-6 && Math.abs(s1 - (1 - DR.STEP)) < 1e-6 && Math.abs(sMin - minWant) < 1e-6 && Math.abs(s2 - 1) < 1e-6,
+        detail: `skala ${s0} → ${s1} (3,6 s di 30 fps) → ${sMin} (min ${minWant}) → ${s2} (70 fps)` });
+
+    // 7. Lambert untuk permukaan polos
+    const wall = findAll(w.root, (o) => o.isMesh && o.name === 'room_wall_N')[0];
+    const ceil = findAll(w.root, (o) => o.isMesh && o.name === 'room_ceiling')[0];
+    const ground = findAll(w.root, (o) => o.isMesh && o.name === 'ext_ground')[0];
+    const typ = (o) => (o ? (o.userData.mergedInto ? o.userData.mergedInto.material : o.material).type : '-');
+    const lam = [wall, ceil, ground].every((o) => o && typ(o) === 'MeshLambertMaterial');
+    out.push({ name: 'dinding, plafon, tanah memakai MeshLambertMaterial', pass: lam, detail: `dinding ${typ(wall)}, plafon ${typ(ceil)}, tanah ${typ(ground)}` });
+
+    kos.player.respawn();
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
+    perf: (kos, sim) => testPerf(kos, sim),
     layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),

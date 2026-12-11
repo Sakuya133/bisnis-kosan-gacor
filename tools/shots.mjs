@@ -17,7 +17,8 @@ for (const s of JSON.parse(specJson)) {
     await sleep(s.wait || 600);
     if (s.post) console.log(s.name, JSON.stringify(await p.eval(s.post)));
     const camJs = s.cam ? `k.camera.position.set(${s.cam.p}); k.camera.lookAt(${s.cam.t}); k.camera.updateMatrixWorld(true);
-        if (k.world.lightPool) k.world.lightPool.assign(k.camera.position);` : '';
+        if (k.world.lightPool) k.world.lightPool.assign(k.camera.position);
+        if (k.zones) k.zones.update(k.camera.position, k.camera.position);` : '';
     const url = await p.eval(`(() => { const k = __kos; ${camJs} k.renderer.render(k.scene, k.camera); return k.renderer.domElement.toDataURL('image/png'); })()`);
     writeFileSync(`${outdir}/${s.name}.png`, Buffer.from(url.split(',')[1], 'base64'));
 }

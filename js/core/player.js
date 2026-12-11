@@ -86,8 +86,72 @@ function clampCameraPitch() {
     _cameraPitch = THREE.MathUtils.clamp(_cameraPitch, min, max);
 }
 
+// ---------------------------------------------------------------- blob shadow (Fase F)
+const BS = CONFIG.BLOB_SHADOW;
+let _blob = null;
+const _blobRay = new THREE.Ray();
+const _down = new THREE.Vector3(0, -1, 0);
+// Tekstur gradien radial dibuat langsung sebagai DataTexture. Versi CanvasTexture pertama kosong di Chrome:
+// kanvas 2D yang dibuat saat modul dimuat sempat dikosongkan (konteks 2D hilang/dipulihkan) sebelum diunggah.
+function blobTexture(n = 64) {
+    const data = new Uint8Array(n * n * 4);
+    for (let y = 0; y < n; y++) {
+        for (let x = 0; x < n; x++) {
+            const r = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2);   // 0 di tengah, 1 di tepi
+            // cakram lembut: penuh sampai 35 % jari-jari, lalu smoothstep ke 0 di tepi
+            const t = Math.min(1, Math.max(0, (r - 0.35) / 0.65));
+            const a = 1 - t * t * (3 - 2 * t);
+            data[(y * n + x) * 4 + 3] = Math.round(255 * a);
+        }
+    }
+    const tex = new THREE.DataTexture(data, n, n, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
+}
+function createBlobShadow(scene) {
+    const tex = blobTexture();
+    const mat = new THREE.MeshBasicMaterial({
+        map: tex, transparent: true, depthWrite: false, opacity: BS.OPACITY,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    });
+    const geo = new THREE.PlaneGeometry(BS.SIZE, BS.SIZE);
+    geo.rotateX(-Math.PI / 2);
+    _blob = new THREE.Mesh(geo, mat);
+    _blob.name = 'player_blob_shadow';
+    _blob.renderOrder = 1;
+    _blob.userData.noMerge = true;
+    scene.add(_blob);
+}
+// Di lantai: tepat di bawah kaki. Melayang/jatuh: raycast ke bawah ke octree statis, makin tinggi makin pudar.
+function updateBlobShadow(octrees) {
+    if (!_blob) return;
+    const c = _playerCollider;
+    const feetY = c.start.y - c.radius;
+    let groundY = feetY;
+    if (!playerOnFloor) {
+        const list = Array.isArray(octrees) ? octrees : [octrees];
+        _blobRay.set(c.start, _down);
+        let best = Infinity;
+        for (const o of list) {
+            if (!o || !o.subTrees || !o.subTrees.length) continue;
+            const hit = o.rayIntersect(_blobRay);
+            if (hit && hit.distance < best) { best = hit.distance; groundY = hit.position.y; }
+        }
+        if (best === Infinity) { _blob.visible = false; return; }
+    }
+    const h = Math.max(0, feetY - groundY);
+    const k = 1 - Math.min(1, h / BS.MAX_HEIGHT);
+    _blob.visible = k > 0.02;
+    _blob.position.set(c.start.x, groundY + BS.LIFT, c.start.z);
+    _blob.scale.setScalar(0.75 + 0.25 * k);
+    _blob.material.opacity = BS.OPACITY * k;
+}
+
 function initPlayerControls(scene, camera, collider, direction, spheres) {
     _scene = scene;
+    createBlobShadow(scene);
     _camera = camera;
     _playerCollider = collider;
     _playerDirection = direction;
@@ -201,7 +265,9 @@ function loadCharacter() {
             playerModel = gltf.scene;
             playerModel.traverse((child) => {
                 if (child.isMesh) {
-                    child.castShadow = true;
+                    // Fase F: peta bayangan matahari tidak dirender tiap frame → pemain tidak meng-cast,
+                    // diganti blob shadow (updateBlobShadow)
+                    child.castShadow = false;
                     child.receiveShadow = true;
                 }
             });
@@ -400,6 +466,7 @@ function updatePlayer(deltaTime, worldOctree) {
 
     playerCollisions(worldOctree);
     groundSnap(worldOctree, wasOnFloor);
+    updateBlobShadow(worldOctree);
 
     alignCharacterWithCollider();
     updateCameraFollow(deltaTime);

@@ -39,3 +39,13 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
 
   Tampilan tangga dan eksterior ditinjau dari screenshot headless. Rasa naik-turun tangga dengan mouse sungguhan tetap
   perlu dicoba manusia.
+- **Fase F**: AI memprofil scene per kelompok (perabot vs shell, pass bayangan vs pass utama). Dari situ AI menemukan bahwa
+  `renderer.info` tidak menghitung pass bayangan dan bahwa VSM ikut menggambar semua penerima. Lalu AI menulis:
+  - penggabungan mesh, culling zona, preset, resolusi dinamis, blob shadow;
+  - 8 uji `perf`;
+  - opsi `--quality` di `perf.mjs`.
+
+  A/B Lambert vs Standard diukur dari kecerahan rata-rata screenshot. Blob shadow yang tidak tampil di screenshot dilacak
+  dengan membaca piksel sampai ke kanvas 2D yang kosong. Target "≥ 30 fps Rendah di perangkat lemah" hanya bisa
+  didekati dengan SwiftShader; perlu dicoba di laptop tim yang lebih lemah.
+

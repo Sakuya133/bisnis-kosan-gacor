@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { labelFor, DOOR_LABELS } from './labels.js';
 import { toggleSwitch } from '../world/props.js';
 import { CONFIG } from '../config.js';
+import { requestShadowUpdate } from '../render/shadows.js';
 
 const I = CONFIG.INTERACT;
 const BLOCKER_RE = /^(col_(room|bath|r01)_wall|corr_wall_|corr_end_)/;
@@ -124,6 +125,7 @@ export function initInteraction(scene, camera, world, collision, getHead) {
     function updateDoors(dt) {
         for (const d of world.doors) {
             if (!d.moving) continue;
+            requestShadowUpdate();          // daun pintu meng-cast bayangan matahari (peta bayangan tidak auto-update)
             const step = dt / I.DOOR_TIME;
             if (d.t < d.target) d.t = Math.min(d.target, d.t + step);
             else if (d.t > d.target) d.t = Math.max(d.target, d.t - step);
@@ -153,6 +155,7 @@ export function initInteraction(scene, camera, world, collision, getHead) {
         d.moving = false;
         d.node.rotation.y = d.closedRotY + d.openAngle * easeInOut(d.t);
         collision.rebuildDoors();
+        requestShadowUpdate();
     }
 
     return { update, updateDoors, raycast, activate, toggleDoor, setDoorOpen, get current() { return current; } };
