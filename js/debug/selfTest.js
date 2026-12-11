@@ -152,7 +152,9 @@ function stressInBox(kos, sim, label, fb, axes, seed0) {
         if (axes.includes('z')) pen = Math.max(pen, fb.min.z + r - c.z, c.z - (fb.max.z - r));
         maxPen = Math.max(maxPen, pen);
         if (pen > tol) return `menembus dinding ${label}: penetrasi ${pen.toFixed(3)} m di (${c.x.toFixed(2)}, ${c.z.toFixed(2)})`;
-        if (insideZ && sim.feet().y < fb.max.y - 0.05) return `jatuh menembus lantai ${label}`;
+        // tenggelam menembus pelat (bukan sudah di lantai lain: sejak Fase E pemain bisa turun lewat tangga)
+        const fy = sim.feet().y, insideX = c.x > fb.min.x && c.x < fb.max.x;
+        if (insideZ && insideX && fy < fb.max.y - 0.05 && fy > fb.max.y - 1.5) return `jatuh menembus lantai ${label}`;
         return null;
     });
     return { name: `lari 20 s menabrak dinding/sudut ${label}`, pass: !err, detail: err || `penetrasi maks ${(maxPen * 100).toFixed(1)} cm (batas ${(tol * 100).toFixed(0)} cm)` };
@@ -290,7 +292,11 @@ function testArchScale(kos, sim) {
 
     // 2. Kamar bersambung tanpa celah/tumpang tindih; koridor menempel dinding timur kamar
     let gap = 0;
-    for (let i = 1; i < rooms.length; i++) gap = Math.max(gap, Math.abs(rooms[i].floor.max.z - rooms[i - 1].floor.min.z));
+    const byFloor = new Map();
+    for (const r of rooms) { const f = r.rg.def.floor || 1; if (!byFloor.has(f)) byFloor.set(f, []); byFloor.get(f).push(r); }
+    for (const list of byFloor.values()) {
+        for (let i = 1; i < list.length; i++) gap = Math.max(gap, Math.abs(list[i].floor.max.z - list[i - 1].floor.min.z));
+    }
     const cgap = Math.abs(corr[0].min.x - rooms[0].floor.max.x);
     out.push({ name: 'kamar bersambung & koridor menempel', pass: gap < 0.01 && cgap < 0.01, detail: `celah antar-kamar maks ${(gap * 100).toFixed(1)} cm, koridor ${(cgap * 100).toFixed(1)} cm` });
 
@@ -338,7 +344,8 @@ function testArchScale(kos, sim) {
     for (const L of kos.world.lights) {
         const p = L.worldPos;
         const r = rooms.find((x) => x.number === L.roomNumber);
-        const box = L.kind === 'room' ? r && r.floor : L.kind === 'bath' ? r && r.bath : corr.find((c) => insideXZ(p, c, 0.01));
+        const box = L.kind === 'room' ? r && r.floor : L.kind === 'bath' ? r && r.bath
+            : L.name.startsWith('light_stairs') ? kos.world.stairs.box : corr.find((c) => insideXZ(p, c, 0.01));
         if (!box || !insideXZ(p, box, 0.01) || p.y < 2.0) bad.push(`${L.name}${L.roomNumber ? ' ' + L.roomNumber : ''} ${fmt(p)}`);
     }
     out.push({ name: `${kos.world.lights.length} lampu di dalam ruangnya`, pass: bad.length === 0, detail: bad.length ? bad.join('; ') : 'semua di dalam' });
@@ -378,8 +385,9 @@ function testArchScale(kos, sim) {
     const doorBad = [];
     for (const d of kos.world.doors.filter((x) => x.kind === 'room')) {
         const c = visualLeafBox(d.node).getCenter(new THREE.Vector3());
-        const from = new THREE.Vector3(c.x + 1.0, corr[0].max.y, c.z);
-        const hit = interactFrom(kos, sim, from, c.setY(1.2));
+        const cb = corr.reduce((a, b) => (Math.abs(b.max.y - visualLeafBox(d.node).min.y) < Math.abs(a.max.y - visualLeafBox(d.node).min.y) ? b : a));
+        const from = new THREE.Vector3(c.x + 1.0, cb.max.y, c.z);
+        const hit = interactFrom(kos, sim, from, c.setY(cb.max.y + 1.2));
         if (hit !== d.node) doorBad.push(`pintu ${d.roomNumber} (${hit ? hit.name : 'kosong'})`);
     }
     out.push({ name: 'pintu kamar bisa ditarget E dari koridor', pass: doorBad.length === 0, detail: doorBad.length ? doorBad.join('; ') : 'semua' });
@@ -511,8 +519,148 @@ async function testLayout(kos) {
     return out;
 }
 
+// ------------------------------------------------------------------ Fase E: lantai 2 & tangga
+// Ikuti titik-titik [x, z] dengan kecepatan jalan; gagal bila macet, jatuh, atau tenggelam di tangga.
+function walkPath(kos, sim, points, { maxTime = 40, run = false, check = null } = {}) {
+    let i = 0, lastP = sim.center(), lastT = 0, done = false;
+    const err = sim.simulate(maxTime, (t) => {
+        const c = sim.center();
+        while (i < points.length && Math.hypot(points[i][0] - c.x, points[i][1] - c.z) < 0.2) i++;
+        if (i >= points.length) { done = true; return; }
+        kos.player.setLook(yawToward(points[i][0] - c.x, points[i][1] - c.z), 0);
+        sim.keys.KeyW = true;
+        sim.keys.ShiftLeft = run;
+        if (t - lastT >= 2) {
+            if (c.distanceTo(lastP) < 0.15) done = `macet di ${fmt(sim.feet())} menuju titik ${i}`;
+            lastP = c; lastT = t;
+        }
+    }, (t) => (done === true ? 'SELESAI' : typeof done === 'string' ? done : (check ? check(t) : null)));
+    sim.clearKeys();
+    if (err === 'SELESAI') return null;
+    return err || `tidak sampai titik ${i}/${points.length} dalam ${maxTime} s (di ${fmt(sim.feet())})`;
+}
+
+function testFloors(kos, sim) {
+    const out = [];
+    const w = kos.world, st = w.stairs, H = CONFIG.FLOORS.HEIGHT;
+    const rooms = w.roomGroups;
+    const upper = rooms.filter((rg) => rg.def.floor === 2);
+    // 1. kamar lantai 2
+    const okRooms = upper.length === 4 && upper.every((rg) => {
+        const below = rooms.find((r) => r.def.number === rg.def.below);
+        return Math.abs(rg.group.position.y - H) < 1e-6 && below && rg.def.seed === below.def.seed + CONFIG.FLOORS.SEED_OFFSET && !rg.def.has_exit;
+    });
+    const spawns = findAll(w.root, (o) => o.name === 'spawn_player').length;
+    const extras = findAll(w.root, (o) => /^r01_extras/.test(o.name)).length;
+    out.push({ name: 'kamar 05–08 di y = 4,1, seed +100, tanpa r01_extras/spawn ganda', pass: okRooms && spawns === 1 && extras === 1, detail: `${upper.map((r) => `${r.def.number}←${r.def.below} seed ${r.def.seed}`).join(', ')} · spawn ${spawns} · r01_extras ${extras}` });
+
+    const ax = (st.laneA[0] + st.laneA[1]) / 2, bx = (st.laneB[0] + st.laneB[1]) / 2;
+    const hallZ = (st.zHall + st.zEnd) / 2, landZ = (st.zLand + st.zBack) / 2;
+    const corrX = (st.laneA[0] + 3.24) / 2 - 0.05;
+    // tidak boleh tenggelam di bawah bidang tangga / jatuh di bawah lantai 1
+    let sink = 0;
+    const stairCheck = () => {
+        const f = sim.feet(), c = sim.center();
+        if (f.y < st.y0 - 0.05) return `jatuh di bawah lantai 1 (${fmt(f)})`;
+        if (c.z < st.zHall && c.z > st.zLand) {
+            const lane = c.x < st.laneA[1] ? 'A' : c.x > st.laneB[0] ? 'B' : null;
+            if (lane) sink = Math.max(sink, st.rampY(lane, c.z) - f.y);
+        }
+        return sink > 0.15 ? `tenggelam ${(sink * 100).toFixed(0)} cm di tangga (${fmt(f)})` : null;
+    };
+    // 2. naik
+    closeAllDoors(kos);
+    sim.place(corrX, st.y0, st.zEnd + 1.0, yawToward(0, -1));
+    let t0 = performance.now();
+    let err = walkPath(kos, sim, [[ax, hallZ], [ax, landZ], [bx, landZ], [bx, hallZ], [corrX, st.zEnd + 1.0]], { check: stairCheck });
+    let fy = sim.feet().y;
+    if (!err && Math.abs(fy - st.y2) > 0.06) err = `berakhir di y=${fy.toFixed(2)}, bukan ${st.y2.toFixed(2)}`;
+    out.push({ name: 'naik tangga U lantai 1 → lantai 2 tanpa tersangkut', pass: !err, detail: err || `sampai koridor lantai 2 (y=${fy.toFixed(3)}), tenggelam maks ${(sink * 100).toFixed(1)} cm` });
+    // 3. turun (berlari)
+    sink = 0;
+    sim.place(corrX, st.y2, st.zEnd + 1.0, yawToward(0, -1));
+    err = walkPath(kos, sim, [[corrX, hallZ], [bx, hallZ], [bx, landZ], [ax, landZ], [ax, hallZ], [corrX, st.zEnd + 1.0]], { run: true, check: stairCheck });
+    fy = sim.feet().y;
+    if (!err && Math.abs(fy - st.y0) > 0.06) err = `berakhir di y=${fy.toFixed(2)}, bukan ${st.y0.toFixed(2)}`;
+    out.push({ name: 'turun tangga (berlari) lantai 2 → lantai 1', pass: !err, detail: err || `sampai koridor lantai 1 (y=${fy.toFixed(3)}), tenggelam maks ${(sink * 100).toFixed(1)} cm` });
+
+    // 4. kamar 05–08 bisa dimasuki dari koridor lantai 2
+    const bad = [];
+    for (const rg of upper) {
+        const d = w.doors.find((x) => x.kind === 'room' && x.roomNumber === rg.def.number);
+        const info = doorInfo(kos, d);
+        const fb = worldBox(findAll(rg.group, (o) => o.isMesh && o.name === 'room_floor')[0]);
+        closeAllDoors(kos);
+        kos.interaction.setDoorOpen(d, true);
+        sim.place(corrX, st.y2, st.zEnd + 1.0, yawToward(0, 1));
+        const inside = [info.box.min.x - 0.9, info.center.z];
+        const e = walkPath(kos, sim, [[corrX, info.center.z], inside], { maxTime: 40 });
+        const f = sim.feet();
+        if (e) bad.push(`${rg.def.number}: ${e}`);
+        else if (!insideXZ(f, fb, -0.05) || Math.abs(f.y - fb.max.y) > 0.06) bad.push(`${rg.def.number}: berakhir di ${fmt(f)}`);
+    }
+    closeAllDoors(kos);
+    out.push({ name: 'kamar 05–08 bisa dimasuki dari koridor lantai 2', pass: bad.length === 0, detail: bad.length ? bad.join('; ') : `${upper.length}/${upper.length} kamar` });
+
+    // 5. tidak bisa jatuh dari koridor lantai 2 / hall lantai 2 (pagar)
+    const c2 = worldBox(findAll(w.upper.corridor, (o) => o.isMesh && o.name === 'corr_floor')[0]);
+    let seed = 99;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    let minY = Infinity;
+    sim.place((c2.min.x + c2.max.x) / 2, c2.max.y, c2.max.z - 2, 0);
+    err = sim.simulate(25, (t) => {
+        if (t === 0 || rnd() < 0.03) {
+            const p = sim.center();
+            // sasaran di luar pagar timur atau selatan
+            const tgt = rnd() < 0.6 ? [c2.max.x + 3, c2.min.z + rnd() * (c2.max.z - c2.min.z)] : [c2.min.x + rnd() * (c2.max.x - c2.min.x), c2.max.z + 3];
+            kos.player.setLook(yawToward(tgt[0] - p.x, tgt[1] - p.z), 0);
+        }
+        sim.keys.KeyW = true; sim.keys.ShiftLeft = true; sim.keys.Space = rnd() < 0.05;
+    }, () => { const y = sim.feet().y; minY = Math.min(minY, y); return y < c2.max.y - 0.1 ? `jatuh dari koridor lantai 2 di ${fmt(sim.feet())}` : null; });
+    if (!err) {
+        sim.place(ax, st.y2, hallZ, yawToward(0, -1));
+        err = sim.simulate(4, () => { sim.keys.KeyW = true; sim.keys.ShiftLeft = true; sim.keys.Space = true; },
+            () => (sim.feet().y < st.y2 - 0.1 ? `jatuh dari hall lantai 2 ke lubang tangga (${fmt(sim.feet())})` : null));
+    }
+    out.push({ name: 'pagar: lari + lompat 25 s di koridor lt 2, 4 s di hall lt 2 → tidak jatuh', pass: !err, detail: err || `y minimum ${minY.toFixed(3)}` });
+
+    // 6. kolong flight 2 di lantai 1 tertutup
+    sim.place(bx, st.y0, hallZ, yawToward(0, -1));
+    sim.simulate(3, () => { sim.keys.KeyW = true; });
+    const zc = sim.center().z;
+    out.push({ name: 'kolong flight 2 (lantai 1) tertutup', pass: zc > st.zHall - 0.05, detail: `berhenti di z=${zc.toFixed(2)} (muka flight ${st.zHall.toFixed(2)})` });
+
+    // 7. ruang kepala ≥ 2,1 m di sepanjang jalur tangga (raycast ke atas ke mesh visual & collider di sekitar tangga)
+    const targets = [];
+    for (const g of [st.group, w.upper.group, w.upper.corridor]) g.traverse((o) => { if (o.isMesh && !o.userData.isRamp) targets.push(o); });
+    const ray = new THREE.Raycaster();
+    ray.far = 10;
+    let minHead = Infinity, where = '';
+    const sample = (x, z, y) => {
+        ray.set(new THREE.Vector3(x, y + 0.02, z), new THREE.Vector3(0, 1, 0));
+        const hit = ray.intersectObjects(targets, false)[0];
+        const dist = hit ? hit.distance + 0.02 : Infinity;
+        if (dist < minHead) { minHead = dist; where = `${fmt(new THREE.Vector3(x, y, z))} → ${hit ? hit.object.name : '-'}`; }
+    };
+    for (let z = st.zHall + 0.9; z > st.zLand; z -= 0.1) {
+        for (const lane of ['A', 'B']) {
+            const [x0, x1] = lane === 'A' ? st.laneA : st.laneB;
+            for (const x of [x0 + 0.35, (x0 + x1) / 2, x1 - 0.35]) {
+                const y = z > st.zHall ? (lane === 'A' ? st.y0 : st.y2) : st.rampY(lane, z);
+                sample(x, z, y);
+            }
+        }
+    }
+    for (let z = st.zLand - 0.1; z > st.zBack; z -= 0.2) for (let x = st.laneA[0] + 0.35; x < st.laneB[1] - 0.3; x += 0.3) sample(x, z, st.yL);
+    out.push({ name: `ruang kepala tangga ≥ ${CONFIG.STAIRS.HEADROOM_MIN} m`, pass: minHead >= CONFIG.STAIRS.HEADROOM_MIN, detail: `minimum ${minHead.toFixed(2)} m di ${where}` });
+
+    kos.player.respawn();
+    return out;
+}
+
 export const TESTS = {
     arch: (kos, sim) => testArchScale(kos, sim),
+    floors: (kos, sim) => testFloors(kos, sim),
     layout: (kos) => testLayout(kos),
     collision: (kos, sim) => [
         ...testWallStress(kos, sim),

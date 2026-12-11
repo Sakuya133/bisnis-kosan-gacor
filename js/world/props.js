@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { requestLightRefresh } from './lighting.js';
 import { visualBoxIn } from './colliders.js';
 
 const PR = CONFIG.PROPS;
@@ -141,9 +142,10 @@ export function toggleSwitch(entry) {
     entry.on = !entry.on;
     for (const L of entry.lights) {
         L.on = entry.on;
-        if (L.pointLight) L.pointLight.visible = entry.on;
+        if (L.pointLight && !entry.on) L.pointLight.intensity = 0;   // pool diisi ulang di frame berikutnya
         if (L.bulbMat) L.bulbMat.emissiveIntensity = entry.on ? BULB_ON : 0.0;
     }
 
     entry.mesh.material.color.set(entry.on ? 0xF0F0F0 : 0x9aa0a6);
+    requestLightRefresh();
 }

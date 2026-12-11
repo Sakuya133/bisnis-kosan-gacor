@@ -224,6 +224,7 @@ function animate() {
 
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
+    if (world && world.lightPool) world.lightPool.update(rawDelta, camera);
     if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();
     probe.mark('interaksi', t2 - t);

@@ -27,6 +27,7 @@ function octreeFromMeshes(meshes, debugOut) {
     const octree = new Octree();
     const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
     let count = 0;
+    const badMeshes = new Set();
     for (const mesh of meshes) {
         mesh.updateWorldMatrix(true, false);
         let geom = mesh.geometry;
@@ -37,6 +38,11 @@ function octreeFromMeshes(meshes, debugOut) {
             a.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
             b.fromBufferAttribute(pos, i + 1).applyMatrix4(mesh.matrixWorld);
             c.fromBufferAttribute(pos, i + 2).applyMatrix4(mesh.matrixWorld);
+            // segitiga tak hingga/NaN memotong SEMUA oktan → Octree.split tidak pernah berhenti (halaman hang)
+            if (!(Number.isFinite(a.x + a.y + a.z + b.x + b.y + b.z + c.x + c.y + c.z))) {
+                if (!badMeshes.has(mesh.name)) { badMeshes.add(mesh.name); console.warn(`[collision] segitiga tidak hingga dilewati: ${mesh.name}`); }
+                continue;
+            }
             if (debugOut) debugOut.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
             count += addTriangleSubdivided(octree, a, b, c, CC.MAX_SUBDIV, maxEdge2);
         }

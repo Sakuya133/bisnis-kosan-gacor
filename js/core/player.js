@@ -312,6 +312,7 @@ const PH = CONFIG.PHYSICS;
 const _tris = [];
 const _push = new THREE.Vector3();
 const _hn = new THREE.Vector3();
+const _tn = new THREE.Vector3();
 
 // Satu lintasan resolusi terhadap satu octree. Mengembalikan jumlah kontak.
 function resolveAgainst(octree, applyVelocity) {
@@ -319,19 +320,27 @@ function resolveAgainst(octree, applyVelocity) {
     _tris.length = 0;
     octree.getCapsuleTriangles(_playerCollider, _tris);
     let contacts = 0;
-    for (let i = 0; i < _tris.length; i++) {
-        const r = octree.triangleCapsuleIntersect(_playerCollider, _tris[i]);
-        if (!r) continue;
-        contacts++;
-        const n = r.normal;
-        if (n.y >= PH.FLOOR_NORMAL_MIN_Y) {
-            playerOnFloor = true;
-            if (applyVelocity && playerVelocity.y < 0) playerVelocity.y = 0;
-        } else if (applyVelocity) {
-            const d = playerVelocity.dot(n);
-            if (d < 0) playerVelocity.addScaledVector(n, -d);
+    // Dua lintasan: kontak MUKA (normal = normal bidang segitiga) diselesaikan dulu, baru kontak TEPI/sudut
+    // diuji ulang. Segitiga collider dipecah kecil (addTriangleSubdivided), jadi lantai penuh tepi internal;
+    // bila kapsul agak tenggelam (ground snap, jatuh), tepi internal tetangga memberi normal menyamping
+    // (mis. 0,93/0,37) yang mendorong kapsul ke pagar lalu "memanjat" muka pagar yang juga terpecah.
+    for (let pass = 0; pass < 2; pass++) {
+        for (let i = 0; i < _tris.length; i++) {
+            const tri = _tris[i];
+            const r = octree.triangleCapsuleIntersect(_playerCollider, tri);
+            if (!r) continue;
+            if (pass === 0 && r.normal.dot(tri.getNormal(_tn)) < 0.9999) continue;
+            contacts++;
+            const n = r.normal;
+            if (n.y >= PH.FLOOR_NORMAL_MIN_Y) {
+                playerOnFloor = true;
+                if (applyVelocity && playerVelocity.y < 0) playerVelocity.y = 0;
+            } else if (applyVelocity) {
+                const d = playerVelocity.dot(n);
+                if (d < 0) playerVelocity.addScaledVector(n, -d);
+            }
+            if (r.depth > 1e-10) _playerCollider.translate(_push.copy(n).multiplyScalar(r.depth));
         }
-        if (r.depth > 1e-10) _playerCollider.translate(_push.copy(n).multiplyScalar(r.depth));
     }
     return contacts;
 }

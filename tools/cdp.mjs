@@ -84,8 +84,10 @@ const KEYS = {
 function makePage(browser, sessionId, viewport) {
     const send = (m, p) => browser.send(m, p, sessionId);
     const logs = [];
+    const listeners = [];
     browser.on((msg) => {
         if (msg.sessionId !== sessionId) return;
+        if (msg.method) for (const fn of listeners) fn(msg);      // event CDP mentah (mis. Debugger.paused)
         if (msg.method === 'Runtime.consoleAPICalled') {
             const text = msg.params.args.map((a) => a.value !== undefined ? (typeof a.value === 'string' ? a.value : JSON.stringify(a.value)) : (a.description || a.type)).join(' ');
             logs.push({ type: msg.params.type, text });
@@ -100,6 +102,7 @@ function makePage(browser, sessionId, viewport) {
     const page = {
         logs,
         send,
+        onEvent(fn) { listeners.push(fn); },
         async init() {
             await send('Runtime.enable');
             await send('Log.enable');

@@ -24,15 +24,60 @@ export function setupLighting(scene, world) {
     scene.add(sun);
     scene.add(sun.target);
 
-    for (const lt of world.lights) {
-        const P = L.POINT[lt.kind] || L.POINT.room;
-        const p = new THREE.PointLight(P.color, P.intensity, P.distance, 2);
-        p.position.copy(lt.worldPos);
-        p.castShadow = false;
-        p.visible = lt.on;
-        scene.add(p);
-        lt.pointLight = p;
-    }
+    const pool = createLightPool(scene, world);
+    world.lightPool = pool;
+    return { hemi, sun, pool };
+}
 
-    return { hemi, sun };
+// Pool PointLight (Fase F). Lampu pool selalu visible (intensitas 0 bila kosong): mengubah jumlah lampu aktif
+// memaksa three.js mengompilasi ulang semua shader.
+let _activePool = null;
+export function requestLightRefresh() { if (_activePool) _activePool.dirty = true; }
+
+function createLightPool(scene, world) {
+    const L = CONFIG.LIGHTING;
+    const H = CONFIG.FLOORS.HEIGHT;
+    const lights = [];
+    for (let i = 0; i < L.MAX_POINT_LIGHTS; i++) {
+        const p = new THREE.PointLight(0xffffff, 0, 1, 2);
+        p.name = `pool_light_${i}`;
+        p.castShadow = false;
+        scene.add(p);
+        lights.push(p);
+    }
+    const floorOf = (y) => Math.max(0, Math.floor((y + 0.5) / H));
+    const cand = [];
+    const pool = {
+        lights, dirty: true, timer: 0, assigned: [],
+        assign(camPos) {
+            const camFloor = floorOf(camPos.y - 1.0);
+            cand.length = 0;
+            for (const lt of world.lights) {
+                lt.pointLight = null;
+                if (!lt.on) continue;
+                const d = lt.worldPos.distanceTo(camPos) + (floorOf(lt.worldPos.y - 2.0) !== camFloor ? L.OTHER_FLOOR_PENALTY : 0);
+                cand.push([d, lt]);
+            }
+            cand.sort((a, b) => a[0] - b[0]);
+            pool.assigned = [];
+            lights.forEach((p, i) => {
+                const lt = cand[i] && cand[i][1];
+                if (!lt) { p.intensity = 0; return; }
+                const P = L.POINT[lt.kind] || L.POINT.room;
+                p.position.copy(lt.worldPos);
+                p.color.setHex(P.color);
+                p.intensity = P.intensity;
+                p.distance = P.distance;
+                lt.pointLight = p;
+                pool.assigned.push(lt.name + (lt.roomNumber ? ' ' + lt.roomNumber : ''));
+            });
+            pool.dirty = false;
+        },
+        update(dt, camera) {
+            pool.timer += dt;
+            if (pool.dirty || pool.timer >= L.POOL_INTERVAL) { pool.timer = 0; pool.assign(camera.position); }
+        },
+    };
+    _activePool = pool;
+    return pool;
 }

@@ -30,3 +30,12 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   benchmark. Tinjauan screenshot oleh AI menemukan tiga masalah yang tidak tertangkap uji otomatis: ranjang twin di dinding
   berbeda (→ gerakan kelompok), panel kepala tembus ke kamar sebelah karena dinding kit tanpa tebal (→ `WALL_GAP`), dan
   baskom berlubang (→ material DoubleSide). Kualitas estetika tata letak tetap perlu dinilai tim.
+- **Fase E**: AI merancang tangga U (dimensi dari riser/tread target), pengisi celah eksterior, pagar balkon, pool lampu,
+  dan 7 uji `floors`. Tiga bug ditemukan lewat uji dan instrumentasi:
+  - hang octree akibat kotak ±Infinity (ditelusuri dengan `Debugger.pause` lewat CDP);
+  - bidang ramp menghadap ke bawah;
+  - kapsul "memanjat" pagar karena tepi internal segitiga. AI mencatat setiap kontak segitiga–kapsul pada substep yang
+    salah, lalu mengubah urutan resolusi kontak.
+
+  Tampilan tangga dan eksterior ditinjau dari screenshot headless. Rasa naik-turun tangga dengan mouse sungguhan tetap
+  perlu dicoba manusia.

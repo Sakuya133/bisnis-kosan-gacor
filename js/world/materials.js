@@ -11,6 +11,10 @@ const ROOM_WALL_TINTS = {
     '02': 0xF6EDE4,
     '03': 0xF2F2EF,
     '04': 0xEFE8DC,
+    '05': 0xF1EDE6,
+    '06': 0xF5EBE1,
+    '07': 0xEEF0EC,
+    '08': 0xF2EADF,
 };
 
 const _cache = new Map();

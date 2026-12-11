@@ -4,6 +4,8 @@ import { buildFurnitureCollider } from './colliders.js';
 import { createAsset, preloadAssets, catalogDims, ASSET_SOURCES } from './assetCatalog.js';
 import { planRoom, evaluateLayout } from './layoutPlanner.js';
 import { roomFeatures } from './roomFeatures.js';
+import { upperFloorDefs, buildUpperFloor } from './floors.js';
+import { buildStairs } from './stairs.js';
 import { CONFIG } from '../config.js';
 
 const EXPORT = './export';
@@ -67,12 +69,16 @@ export async function assembleKos(scene) {
     fixBathRoofs(exterior);
     root.add(exterior);
 
+    // Fase E: kamar lantai 2 (05–08) dibuat dari kamar lantai 1 (posisi +FLOORS.HEIGHT, seed +SEED_OFFSET)
+    const floor1 = rooms.map((r) => ({ ...r, floor: 1 }));
+    const allRooms = [...floor1, ...upperFloorDefs(floor1)];
+
     const roomGroups = [];
-    for (const r of rooms) {
+    for (const r of allRooms) {
         const g = new THREE.Group();
         g.name = `room_${r.number}`;
         g.position.set(r.offset[0] * S, r.offset[1], r.offset[2] * S);   // z = −4·k·S
-        g.userData = { roomNumber: r.number, preset: r.room_preset, bathPreset: r.bath_preset, seed: r.seed };
+        g.userData = { roomNumber: r.number, preset: r.room_preset, bathPreset: r.bath_preset, seed: r.seed, floor: r.floor };
 
         const shell = await loadGLB(`${EXPORT}/shell_room.glb`);
         shell.name = `shell_${r.number}`;
@@ -94,6 +100,7 @@ export async function assembleKos(scene) {
             if (o.name === 'door_room_plate') o.userData.roomNumber = r.number;
 
             if (o.name && o.name.startsWith('light_')) o.userData.roomNumber = r.number;
+            o.userData.floor = r.floor;
         });
 
         const slotContainer = new THREE.Group();
@@ -105,8 +112,22 @@ export async function assembleKos(scene) {
         roomGroups.push({ def: r, group: g, slotContainer });
     }
 
+    // menara tangga + lantai 2 (koridor balkon, pengisi celah, atap naik, batas utara)
+    root.updateMatrixWorld(true);
+    const corrFloor = corridor.getObjectByName('corr_floor');
+    const corrBox = new THREE.Box3().setFromObject(corrFloor);
+    const wallN = roomGroups[0].group.getObjectByName('room_wall_N');
+    const topY = (CONFIG.FLOORS.COUNT - 1) * CONFIG.FLOORS.HEIGHT + new THREE.Box3().setFromObject(wallN).max.y + CONFIG.STAIRS.ROOF_ABOVE;
+    const corrTop = new THREE.Box3().setFromObject(corridor.getObjectByName('corr_ceiling')).max.y;
+    const stairs = buildStairs(null, corrBox, { topY, corrTop });
+    root.add(stairs.group);
+    const corridor2 = await loadGLB(`${EXPORT}/corridor.glb`);
+    scaleArch(corridor2);
+    const upper = buildUpperFloor({ root, roomGroups }, corridor, corridor2, exterior, stairs);
+
     const world = {
-        root, rooms, layouts, slots, roomGroups,
+        root, rooms: allRooms, layouts, slots, roomGroups,
+        floorHeight: CONFIG.FLOORS.HEIGHT, stairs, upper,
         archScale: S,
         doors: [], lights: [], switches: [], spawn: null, spawnLookDir: null,
         brokenColliders: new Map(),   // col_* bawaan perabot yang rusak (nama → ukuran), untuk laporan

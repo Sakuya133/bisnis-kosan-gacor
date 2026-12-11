@@ -280,3 +280,129 @@ Gambar dibuat dengan `node tools/plan_shots.mjs docs/img '[{"room":"02","seed":2
 
 Selisih dari Fase C berasal dari isi perabot yang kini acak per tipe kamar (mis. kasur double 478 rb segitiga). Octree
 perabot: 38 kotak / 456 segitiga.
+
+## Fase E — 2 lantai + tangga U — PASS
+
+### Yang dibuat
+
+- **Kamar 05–08** (`js/world/floors.js` → `upperFloorDefs`): shell kamar yang sama di y = `FLOORS.HEIGHT` 4,1 m,
+  seed = seed kamar di bawahnya + `FLOORS.SEED_OFFSET` 100. Hasilnya 05 Twin, 06 Single, 07 Twin, 08 Single (lantai 1:
+  01 Twin, 02 SinglePlus, 03 Single, 04 SinglePlus), tanpa fallback. `r01_extras`, `spawn_player`, dan pintu keluar tidak
+  diduplikasi (`has_exit: false`).
+- **Koridor lantai 2** = clone `corridor.glb` di y = 4,1. Dinding luarnya (`corr_wall_W`) dibuang dan diganti pagar balkon
+  1,0 m (tiang tiap ≤ 1,2 m, pegangan atas/tengah/bawah, satu mesh gabungan) dengan collider 1,5 m.
+- **Pengisi celah eksterior** (satu mesh gabungan `floor2_fill`):
+  - pelat di bawah koridor lantai 2;
+  - blok di atas tiap KM lantai 1;
+  - sabuk 3 sisi di garis lantai;
+  - dinding selatan kamar 05 (di lantai 1 dinding ini datang dari `r01_extras`).
+  
+  Atap kamar dan atap KM naik 4,1 m.
+- **Tangga U** (`js/world/stairs.js`) di ujung utara koridor:
+
+  | Elemen | Ukuran |
+  |---|---|
+  | Flight | 2 × 11 anak tangga |
+  | Riser / tread | 0,186 m / 0,27 m (kemiringan 34,6°) |
+  | Lebar | 1,1 m |
+  | Bordes | 1,2 m di y = 2,05 |
+
+  - Flight 1 naik ke utara di lajur A (x 2,03–3,13). Flight 2 kembali ke selatan di lajur B (x 3,33–4,43) sampai hall
+    lantai 2.
+  - Satu mesh gabungan per flight.
+  - Menara tangga punya dinding sampai atap dan atap sendiri.
+  - Collider:
+    - bidang miring tak terlihat per flight (normal.y 0,82; batas lantai `FLOOR_NORMAL_MIN_Y` 0,15);
+    - kotak bordes;
+    - pelat hall 2;
+    - dinding inti antar-lajur;
+    - penutup kolong flight 2 di lantai 1;
+    - pagar hall 2 di atas lubang flight 1.
+  - Lampu: `light_stairs_hall_1`, `light_stairs_landing`, `light_stairs_hall_2`.
+- **Batas halaman utara** dipindah ke belakang menara. `col_ext_boundary_N` dari kit dimatikan (`userData.noCollide`)
+  dan diganti `col_proc_boundary_N/E/W`.
+- **Pool lampu (ditarik maju dari Fase F)**:
+  - `MAX_POINT_LIGHTS` 4 PointLight tetap untuk 27 lampu logis.
+  - Lampu dipasang ulang tiap 0,25 s ke lampu menyala terdekat dari kamera, dengan penalti 50 m untuk lampu di lantai
+    lain.
+  - Saklar memicu penyegaran langsung.
+  - Jumlah lampu tetap konstan, jadi shader tidak pernah dikompilasi ulang.
+
+  Tanpa pool, lantai 2 berarti ±27 PointLight, dan biaya per-fragmen serta kompilasi shader ikut berlipat.
+- Geometri prosedural memakai `js/world/procGeom.js` (kotak dengan UV skala dunia, balok miring, pagar, collider). Semua
+  angka ada di `CONFIG.FLOORS`, `CONFIG.STAIRS`, dan `CONFIG.RAILING`.
+
+![Eksterior 2 lantai](img/fase_e_eksterior.jpg)
+![Tangga dari koridor lantai 1](img/fase_e_tangga_lt1.jpg)
+![Dari bordes ke flight 2](img/fase_e_bordes.jpg)
+![Hall lantai 2 ke lubang tangga](img/fase_e_hall_lt2.jpg)
+![Koridor lantai 2 (balkon)](img/fase_e_koridor_lt2.jpg)
+
+### Bug yang ditemukan saat uji
+
+1. **Halaman hang saat dimuat.**
+   - Gejala: stack dari `Debugger.pause` (CDP) menunjukkan rekursi `Octree.split` tanpa akhir.
+   - Penyebab: kotak batas halaman baru dihitung dengan `visualBoxIn`, yang sengaja melewati mesh `col_*`. Hasilnya
+     kotak kosong (±Infinity), lalu segitiga NaN masuk octree dan memotong semua oktan.
+   - Perbaikan: pakai `Box3.setFromObject` untuk mesh collider. Sebagai pengaman, `octreeFromMeshes` kini melewati
+     segitiga tak hingga dan mencatatnya di `console.warn`.
+2. **Tenggelam 17 cm di flight 2.** Bidang miring flight 2 menghadap ke bawah. `rayIntersect` dan uji kapsul octree
+   hanya satu sisi, jadi pemain berjalan menembus bidang. `colliderQuad` kini selalu mengarahkan normal ke atas.
+3. **Terlempar keluar pagar balkon** saat berlari miring menabrak pagar.
+   - Gejala: dalam satu substep kaki naik tepat 1,1 m (panjang segmen kapsul), lalu jatuh ke halaman.
+   - Rantai penyebab:
+     - Ground-snap menurunkan kapsul 0,25 m.
+     - Lantai koridor sudah dipecah menjadi segitiga 0,17 × 2,9 m oleh `addTriangleSubdivided`. Tepi internal segitiga
+       tetangga lalu terdeteksi sebagai kontak dengan normal menyamping (0,93; 0,37), yang mendorong kapsul masuk ke
+       collider pagar.
+     - Di dalam pagar, tepi-tepi horizontal muka pagar (juga terpecah) mendorong kapsul ke atas satu per satu sampai
+       melewati puncaknya.
+   - Perbaikan di `player.js`: `resolveAgainst` kini dua lintasan. Kontak **muka** (normal = normal segitiga) diselesaikan
+     dulu, lalu kontak tepi/sudut diuji ulang dari posisi baru. Ini masalah umum "internal edge" pada collision
+     segitiga.
+4. **Uji stres koridor gagal palsu** pada koridor y = 4,1. Jalan acak masuk ke hall lantai 2, turun tangga dengan sah,
+   lalu kembali ke rentang z koridor di lantai 1. Pemeriksaan "jatuh menembus lantai" kini hanya berlaku di dalam kotak
+   XZ lantai, dan hanya saat kaki berada ≤ 1,5 m di bawahnya.
+
+### Uji (`node tools/selftest.mjs`) — 81/81 lolos, console 0 error
+
+Grup baru `floors` (7 uji):
+
+| Uji | Hasil |
+|---|---|
+| Kamar 05–08 di y 4,1, seed +100, tanpa `r01_extras`/spawn ganda | 05←01 3845, 06←02 6189, 07←03 1291, 08←04 3273 |
+| Naik tangga U lt 1 → lt 2 (jalan; berhenti bila macet > 2 s atau tenggelam > 15 cm di bawah bidang tangga) | sampai y 4,100, tenggelam maks 0,0 cm |
+| Turun tangga sambil berlari lt 2 → lt 1 | sampai y 0,000, tenggelam maks 0,0 cm |
+| Kamar 05–08 dimasuki dari koridor lt 2 (pintu dibuka) | 4/4 |
+| Pagar: lari + "lompat" 25 s ke luar pagar timur/selatan, 4 s di hall 2 ke lubang tangga | y minimum 4,100 |
+| Kolong flight 2 di lantai 1 tertutup | berhenti di z −20,39 (muka flight −20,70) |
+| Ruang kepala ≥ 2,1 m (raycast ke atas di 3 titik per lajur tiap 10 cm, plus bordes) | minimum 3,90 m (hall 1 di bawah pelat hall 2) |
+
+Uji `arch` disesuaikan untuk 2 lantai:
+- kontinuitas kamar per lantai;
+- lampu tangga harus di dalam kotak menara tangga;
+- pintu kamar ditarget dari koridor lantainya sendiri.
+
+Semua uji Fase B–D tetap lolos setelah perubahan resolusi kontak.
+
+### Performa sesudah Fase E (1920×1080 @ 1,25)
+
+| Pose | fps | render ms (med/p90) | draw call | segitiga | PointLight |
+|---|---|---|---|---|---|
+| koridor-spawn | 46,4 | 5,2 / 5,5 | 1066 | 5.001.088 | 4 |
+| kamar-02 | 50,1 | 4,3 / 4,9 | 828 | 3.544.310 | 4 |
+| halaman-depan | 47,3 | 5,6 / 6,3 | 1068 | 5.001.520 | 4 |
+
+- Draw call dan segitiga kira-kira dua kali Fase D (552 / 3,34 jt di koridor), karena belum ada culling per zona atau
+  penggabungan mesh. Itu pekerjaan Fase F.
+- Fps headless tetap ±46–50. Pool lampu menurunkan PointLight aktif dari 12 ke 4, sehingga biaya fragmen tidak ikut
+  berlipat.
+- Octree statis: 182 mesh / 11.092 segitiga, dibangun 1,2 s.
+
+### Keputusan
+
+- Lantai 2 dirakit di kode, karena kit hanya punya satu lantai (dicatat di `BLENDER_ISSUES.md` #7).
+- Bidang miring sebagai collider tangga, bukan kotak per anak tangga. Pemain naik/turun mulus tanpa logika step-up, dan
+  visual anak tangga tetap utuh.
+- Koridor lantai 2 dibuat terbuka (balkon) seperti kos 2 lantai pada umumnya. Dinding luar diganti pagar, dan
+  collider-nya 0,5 m lebih tinggi dari visual supaya tidak bisa dilompati.
