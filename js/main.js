@@ -34,6 +34,7 @@ import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
 import { createTimeOfDay } from './lighting/timeOfDay.js';
 import { createLightingSystem } from './lighting/lightingSystem.js';
+import { prepareOpenings } from './lighting/openings.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -175,6 +176,9 @@ const status = (s) => loading.stage(s);
         setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
         addProps(world);
+        // Step 3 (L3): lubang jendela di dinding visual, kaca tanpa bayangan, gorden kamar 01 dibuka (sebelum merge)
+        const openingsInfo = prepareOpenings(world);
+        console.log('[main] Bukaan cahaya:', JSON.stringify(openingsInfo.report));
         status('Menyiapkan pencahayaan & collision…');
         const lighting = setupLighting(scene, world);
         collision = createCollisionSystem(world);
@@ -197,7 +201,7 @@ const status = (s) => loading.stage(s);
         // Step 3: langit, matahari/bulan, env map, exposure (sebelum warmup denah: varian shader ikut dikompilasi)
         status('Menyiapkan langit & siklus waktu…');
         lightingSys = createLightingSystem({
-            renderer, scene, camera, time, lighting, zones, quality,
+            renderer, scene, camera, time, lighting, world, zones, quality,
             getMode: () => (menus ? menus.mode : 'orbit'),
         });
         // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)

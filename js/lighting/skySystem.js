@@ -264,8 +264,6 @@ export function createSkySystem({ renderer, scene, camera, time, hemi, sun, getZ
 
     // ---------------------------------------------------------------- status
     const lightDir = new THREE.Vector3(0, 1, 0);
-    const lastShadowDir = new THREE.Vector3(0, -1, 0);
-    let lastIsSun = null;
     let exposure = 1, exposureTarget = 1, snapExposure = true;
     let hemiBase = hemi.intensity;
     const st = { sunAlt: 0, moonAlt: 0, isSun: true, intensity: 0, kelvin: 0, mix: 1, night: 0, starOpacity: 0, envIntensity: 0, exposure: 1, exposureTarget: 1, indoor: 0 };
@@ -310,13 +308,9 @@ export function createSkySystem({ renderer, scene, camera, time, hemi, sun, getZ
         sun.intensity = I;
         st.isSun = isSun; st.intensity = I; st.mix = mix;
         directionFromAltAz(Math.max(src.apparentAltitude, L.LIGHT_MIN_ALT * RAD), src.azimuth, time.rotationDeg, lightDir);
+        // posisi & frustum cahaya diatur shadows.js (L3): dipas ke zona, diperbarui per 0,25°
         sun.position.copy(sun.target.position).addScaledVector(lightDir, L.LIGHT_DISTANCE);
         sun.updateMatrixWorld();
-        if (isSun !== lastIsSun || lastShadowDir.angleTo(lightDir) > L.SHADOW_MIN_DEG * RAD) {
-            lastShadowDir.copy(lightDir);
-            lastIsSun = isSun;
-            requestShadowUpdate();
-        }
 
         // hemisphere (denah: × userData.boost)
         // cahaya bulan di hemisphere ikut kurva langit malam (+2°…−10°), bukan jendela ganti matahari↔bulan yang sempit

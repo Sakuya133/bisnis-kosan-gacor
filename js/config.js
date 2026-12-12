@@ -269,6 +269,26 @@ export const CONFIG = {
             INDOOR: 0.45,                         // pengali di dalam kamar (langit tidak terlihat dari semua arah)
         },
         STARS: { COUNT: 1600, SIZE: 2.2, SUN_VISIBLE: -4, SUN_FULL: -14, MOON_WASH: 0.5 },
+
+        // ---- Step 3 (L3): bukaan & bayangan
+        OPENINGS: {
+            CURTAIN_GATHER: 0.14,                 // gorden kamar 01 dikumpulkan ke ujung rel (lebar × ini)
+            CURTAIN_THICKEN: 2.5,                 // … dan menebal seperti kain terkumpul
+        },
+        SHADOW: {
+            BIAS: -0.0002, NORMAL_BIAS: 0.03,     // titik awal dari soal, disetel di laporan L3
+            ZONE_MARGIN: 1.0,                     // m: frustum ortho = kotak zona pemain + margin
+            OUTDOOR_PAD: 8,                       // m: di luar gedung = gedung + halaman sekitar
+            DENAH_MAP: 2048,                      // denah: seluruh gedung pada peta 2048
+            CASTER_LAYER: 1,                      // penghalang tebal tak terlihat, hanya dilihat kamera bayangan
+            CASTER_THICK: 0.135,                  // m: tebal lempeng penghalang di luar interior zona (= tebal collider kit)
+            CASTER_MARGIN: 0.05,                  // m: tepi muka diperpanjang tebal + ini (lempeng bertemu di sudut luar)
+            CASTER_CELL: 0.025,                   // m: grid rasterisasi bidang dinding visual
+            CASTER_COPLANAR: 0.02,                // m: segitiga dianggap sebidang dengan muka interior bila sedekat ini
+            CASTER_MIN_FEATURE: 0.05,             // m: fitur tertutup lebih tipis dari 2× ini (jeruji, kusen) diabaikan
+            CASTER_MAX_TRIS: 2000,                // mesh lebih rumit dari ini bukan dinding (aset) → tidak dihitung
+            LIGHT_DISTANCE: 60,                   // m: jarak DirectionalLight dari pusat zona (near 0,1)
+        },
         EXPOSURE: {
             OUTDOOR: [[-14, 2.4], [-6, 2.2], [-2, 1.7], [2, 1.25], [8, 1.05], [20, 0.97], [90, 0.95]],
             INDOOR: [[-14, 1.15], [-6, 1.15], [-2, 1.25], [2, 1.35], [8, 1.45], [90, 1.4]],

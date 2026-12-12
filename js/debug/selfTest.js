@@ -1014,7 +1014,9 @@ async function testCustom(kos, sim) {
     const before02 = renderProbe(kos, from02, at02), before01 = renderProbe(kos, from01, at01);
     cu.setWall('02', 'peach', { persist: false });
     const after02 = renderProbe(kos, from02, at02), after01 = renderProbe(kos, from01, at01);
-    const fromCorr = new THREE.Vector3(2.9, y, -6.6), atCorr = new THREE.Vector3(2.0, y, -6.6);
+    // bidang dinding padat di antara jendela koridor (z −7,16…−6,35) dan pintu (z −4,05…−2,9): sejak Step 3 L3 jendela
+    // koridor berlubang nyata, jadi probe yang diarahkan ke jendela memang melihat cat di dalam kamar
+    const fromCorr = new THREE.Vector3(2.9, y, -5.2), atCorr = new THREE.Vector3(2.0, y, -5.2);
     const corrPeach = renderProbe(kos, fromCorr, atCorr);
     cu.setWall('02', null, { persist: false });
     const corrDefault = renderProbe(kos, fromCorr, atCorr);
@@ -1556,9 +1558,143 @@ async function testSky(kos) {
     return out;
 }
 
+// Step 3 (L3): bukaan nyata, kaca tanpa bayangan, penghalang per zona (sisi depan, layer 1), frustum per zona,
+// kebijakan render ulang peta bayangan, sudut kamar tanpa bocor (dibaca langsung dari peta bayangan)
+function shadowDepthAt(kos, p) {
+    const sh = kos.lighting.sun.shadow, map = sh.map;
+    if (!map) return null;
+    const v = new THREE.Vector4(p.x, p.y, p.z, 1).applyMatrix4(sh.matrix);
+    if (v.x < 0 || v.x > 1 || v.y < 0 || v.y > 1) return null;
+    const buf = new Uint8Array(4);
+    kos.renderer.readRenderTargetPixels(map, Math.floor(v.x * map.width), Math.floor(v.y * map.height), 1, 1, buf);
+    const stored = (255 / 256) * (buf[0] / 255 / 16777216 + buf[1] / 255 / 65536 + buf[2] / 255 / 256 + buf[3] / 255);
+    const range = sh.camera.far - sh.camera.near;
+    return { recv: v.z, stored, frontM: (v.z - stored) * range };
+}
+async function testShadows(kos) {
+    const out = [];
+    const { shadowRequestCount } = await import('../render/shadows.js');
+    const S = CONFIG.LIGHTING.SHADOW;
+    const sys = kos.lightingSys, sh = sys.shadows, t = kos.time, sun = kos.lighting.sun, scene = kos.scene, r = kos.renderer;
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    if (kos.menus.mode !== 'play') kos.menus.startTour();
+    t.set({ date: { y: 2026, m: 12, d: 12 }, minutes: 420, speed: 0 });
+    const ray = new THREE.Raycaster();
+    const ops = kos.world.openings || [];
+
+    // 1. daftar bukaan + lubang nyata: sinar lewat pusat tiap panel kaca tidak mengenai dinding/kusen aslinya
+    const byRoom = {};
+    for (const o of ops) (byRoom[o.room] = byRoom[o.room] || []).push(o.kind);
+    const regOk = Object.keys(byRoom).length === 8 && Object.values(byRoom).every((k) => ['bovenlight', 'jendela-barat', 'jendela-koridor', 'roster'].every((x) => k.includes(x)))
+        && (byRoom['01'] || []).includes('jendela-selatan') && ops.every((o) => Math.abs(o.normal.length() - 1) < 1e-6 && o.halfU > 0.05 && o.halfV > 0.05);
+    const blockers = [];
+    kos.world.root.traverse((o) => { if (o.isMesh && /^(room_wall_W_b|bath_wall_back|corr_window_\d+_frame|door_vent_\d+_frame|r01_wall_S|room_wall_E_[abc])$/.test(o.name)) blockers.push(o); });
+    let rays = 0, blocked = 0;
+    const firstBlock = [];
+    for (const o of ops) {
+        const pts = o.glass.length ? o.glass.map((g) => new THREE.Box3().setFromObject(g, true).getCenter(new THREE.Vector3())) : [o.center.clone()];
+        for (const p of pts) {
+            ray.set(p.clone().addScaledVector(o.normal, -0.5), o.normal); ray.far = 1.0;
+            rays++;
+            const hit = ray.intersectObjects(blockers, false)[0];
+            if (hit) { blocked++; if (firstBlock.length < 3) firstBlock.push(`${o.id}:${hit.object.name}`); }
+        }
+    }
+    out.push({ name: 'Bukaan: 33 terdaftar (8 kamar × 4 + jendela selatan 01) dan berlubang nyata di dinding & kusen',
+        pass: regOk && ops.length === 33 && blocked === 0 && rays === ops.reduce((n, o) => n + Math.max(1, o.glass.length), 0) && rays >= 150,
+        detail: `${ops.length} bukaan, ${rays} sinar lewat pusat panel kaca, terhalang ${blocked}${firstBlock.length ? ' (' + firstBlock.join(', ') + ')' : ''}` });
+
+    // 2. kaca tidak memberi bayangan; gorden kamar 01 terbuka (tidak menutupi kaca)
+    let glassCast = 0, glassN = 0;
+    scene.traverse((o) => { if (o.isMesh && o.userData.isGlass) { glassN++; if (o.castShadow || (o.userData.mergedInto && o.userData.mergedInto.castShadow)) glassCast++; } });
+    let curtainOk = false, curtainInfo = '—';
+    const cu = kos.world.root.getObjectByName('r01_curtain');
+    const op01 = ops.find((o) => o.id === '01-jendela-selatan');
+    if (cu && op01) {
+        const cb = new THREE.Box3().setFromObject(cu, true);
+        const overlap = Math.max(0, Math.min(cb.max.x, op01.glassBox.max.x) - Math.max(cb.min.x, op01.glassBox.min.x));
+        const gw = op01.glassBox.max.x - op01.glassBox.min.x;
+        curtainOk = overlap / gw < 0.15;
+        curtainInfo = `lebar ${(cb.max.x - cb.min.x).toFixed(2)} m, menutupi kaca ${(100 * overlap / gw).toFixed(0)} %`;
+    }
+    out.push({ name: 'Kaca castShadow = false (termasuk mesh gabungannya); gorden kamar 01 dikumpulkan ke tepi',
+        pass: glassN > 100 && glassCast === 0 && curtainOk, detail: `${glassN} mesh kaca, memberi bayangan ${glassCast}; gorden ${curtainInfo}` });
+
+    // 3. penghalang per zona: lintasan layer terpasang, 11 zona, sisi depan; tepat satu set aktif per zona; luar: tidak ada
+    const nSets = sh.buildAll();
+    const setsOk = nSets === sh.keys.length && nSets === 11 && [...sh.sets.values()].every((m) => m.userData.report.boxes > 0 && m.layers.mask === (1 << S.CASTER_LAYER))
+        && sh.material.shadowSide === THREE.FrontSide && !!(r.shadowMap.userData && r.shadowMap.userData.layerPass === S.CASTER_LAYER);
+    const prog0 = r.info.programs.length, lights0 = JSON.stringify(countLights(scene));
+    const poseIn = async (pose) => { kos.setPose(pose); await nextFrames(4); sys.update(0); await nextFrames(2); };
+    const center = (n) => { const z = kos.zones.rooms.find((x) => x.rg.def.number === n).box; return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0 }; };
+    const visKeys = () => [...sh.sets].filter(([, m]) => m.visible).map(([k]) => k).join(',') || '—';
+    const seen = [];
+    await poseIn({ ...center('05'), yaw: -0.5, pitch: 0.1 }); seen.push(['kamar:05', visKeys(), sh.regionKey]);
+    await poseIn({ ...center('02'), yaw: 0, pitch: 0 }); seen.push(['kamar:02', visKeys(), sh.regionKey]);
+    await poseIn({ x: 2.7, y: 0, z: -6, yaw: 0, pitch: 0 }); seen.push(['koridor:1', visKeys(), sh.regionKey]);
+    await poseIn({ x: 2.0, y: 0, z: 9.5, yaw: 0, pitch: 0 }); seen.push(['—', visKeys(), sh.regionKey]);
+    const zoneOk = seen.every(([want, vis, reg]) => vis === want && (want === '—' ? reg === 'luar' : reg === want));
+    out.push({ name: 'Penghalang tebal per zona (layer 1, dirender sisi depan): 11 set, hanya zona pemain yang aktif, tanpa program/lampu baru',
+        pass: setsOk && zoneOk && r.info.programs.length === prog0 && JSON.stringify(countLights(scene)) === lights0,
+        detail: `${nSets} set (${Object.entries(sh.report).map(([k, x]) => k.replace('kamar:', 'k') + ':' + x.boxes).join(' ')}), ` +
+            seen.map(([w, v, g]) => `${w}→${v}/${g}`).join('; ') + `, program ${prog0}→${r.info.programs.length}` });
+
+    // 4. sudut kamar rapat: kedalaman tersimpan di depan titik sudut ≥ setengah tebal penghalang (bias tak menentukan)
+    const corner = async (n, minutes, px, pz, label) => {
+        t.set({ minutes }); const c = center(n);
+        await poseIn({ ...c, yaw: 0, pitch: 0 });
+        sys.settle(); await nextFrames(3);
+        const z = kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+        const P = new THREE.Vector3(px, z.min.y + 0.3 + 1.67, (z.min.z + z.max.z) / 2 + pz);
+        return { label, d: shadowDepthAt(kos, P) };
+    };
+    const cs = [await corner('05', 420, 2.01, -2.67, 'k05 TL 07:00'), await corner('06', 990, -2.01, -2.67, 'k06 BL 16:30'), await corner('02', 990, -2.01, -2.67, 'k02 BL 16:30')];
+    out.push({ name: 'Sudut kamar tanpa garis terang: penghalang tercatat ≥ 6 cm di depan titik sudut (bias −0,0002 ≈ 1,4 cm)',
+        pass: cs.every((x) => x.d && x.d.frontM >= S.CASTER_THICK / 2 - 0.01), detail: cs.map((x) => `${x.label}: ${x.d ? (x.d.frontM * 100).toFixed(1) + ' cm' : '—'}`).join(', ') });
+
+    // 5. frustum ortho memuat kotak zona + margin; sumber cahaya = arah matahari terkini
+    const cam = sun.shadow.camera, box = sh.region;
+    const view = new THREE.Matrix4().lookAt(sun.position, sun.target.position, cam.up);
+    const inv = new THREE.Matrix4().compose(sun.position, new THREE.Quaternion().setFromRotationMatrix(view), new THREE.Vector3(1, 1, 1)).invert();
+    let inside = true;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).applyMatrix4(inv);
+        if (v.x < cam.left - 1e-3 || v.x > cam.right + 1e-3 || v.y < cam.bottom - 1e-3 || v.y > cam.top + 1e-3 || -v.z < cam.near || -v.z > cam.far) inside = false;
+    }
+    const dirErr = new THREE.Vector3().subVectors(sun.position, sun.target.position).normalize().angleTo(sys.sky.lightDir) * 180 / Math.PI;
+    out.push({ name: 'Frustum bayangan dipas ke zona pemain + 1 m (ortho memuat 8 sudut), bias −0,0002 / normalBias 0,03',
+        pass: inside && dirErr <= CONFIG.LIGHTING.SHADOW_MIN_DEG + 1e-6 && sun.shadow.bias === S.BIAS && sun.shadow.normalBias === S.NORMAL_BIAS,
+        detail: `zona ${sh.regionKey}, ${(cam.right - cam.left).toFixed(1)} × ${(cam.top - cam.bottom).toFixed(1)} m, kedalaman ${(cam.far - cam.near).toFixed(1)} m, arah ±${dirErr.toFixed(3)}°` });
+
+    // 6. render ulang peta bayangan hanya bila perlu: diam → 0; geser 0,5 menit (0,13°) → 0; 3 menit (0,75°) → 1
+    t.set({ minutes: 600 }); sys.settle(); await nextFrames(3);
+    const c0 = shadowRequestCount(); await nextFrames(30);
+    const still = shadowRequestCount() - c0;
+    t.set({ minutes: 600.5 }); await nextFrames(3);
+    const small = shadowRequestCount() - c0 - still;
+    t.set({ minutes: 603 }); await nextFrames(3);
+    const big = shadowRequestCount() - c0 - still - small;
+    out.push({ name: 'Peta bayangan dirender ulang hanya bila matahari bergeser > 0,25° (atau zona/pintu/tata letak berubah)',
+        pass: still === 0 && small === 0 && big === 1, detail: `diam 30 frame: ${still}, +0,5 menit: ${small}, +3 menit: ${big}` });
+
+    // 7. penghalang tidak menambah draw call di layar (hanya di lintasan bayangan)
+    await nextFrames(2);
+    const calls = () => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => res(r.info.render.calls))));
+    const withC = await calls();
+    sh.casters.visible = false; const withoutC = await calls(); sh.casters.visible = true;
+    out.push({ name: 'Penghalang tidak digambar di layar (draw call sama dengan/tanpa penghalang)', pass: withC === withoutC, detail: `${withC} vs ${withoutC} draw call` });
+
+    t.set(saved);
+    kos.player.respawn();
+    sys.settle();
+    return out;
+}
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
     langit: (kos) => testSky(kos),
+    bayangan: (kos) => testShadows(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

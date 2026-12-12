@@ -206,3 +206,133 @@ Diukur di koridor dengan Chrome headless (GPU asli, 1920×1080 @ 1,25, Sedang): 
 - Draw call +1…+3: kotak langit, bulan (juga siang bila di atas cakrawala), dan bintang (malam).
 - Render naik 0,1–0,2 ms (shader Sky hanya di piksel langit).
 - Waktu muat tidak berubah: 2747 vs 2772 ms.
+
+## Fase L3 — Bukaan & bayangan (`js/lighting/openings.js`, `js/lighting/shadows.js`) — PASS
+
+### Bukaan nyata (`openings.js`, dijalankan sebelum collision & merge)
+
+Pengukuran L0 hanya melihat dinding kamar. Saat L3 diuji dengan raycast lewat pusat tiap panel kaca, ternyata empat
+jenis bukaan masih buntu:
+
+| Bukaan | Di kit | Perbaikan prosedural |
+|---|---|---|
+| Jendela barat (8) | `win_W_*` ditempel di `room_wall_W_b`, quad 2 segitiga utuh | `ShapeGeometry` + lubang seukuran kusen. Satu geometri baru dipakai 8 kamar; geometri kit tidak di-dispose |
+| Roster KM (8) | `bath_roster` ditempel di `bath_wall_back`, kotak 1 cm utuh | `ExtrudeGeometry` setebal 1 cm dengan lubang roster |
+| Jendela koridor (8) | `corr_window_k_frame` berupa **balok pejal** seluas jendela; 12 panel kaca hanya ditempel di mukanya (dinding kamar di belakangnya sudah berlubang) | Balok → kusen berlubang, satu lubang per panel, jadi jeruji tetap ada |
+| Bovenlight pintu (8) | `door_vent_k_frame` balok pejal, kaca dalam & luar ditempel | Balok → kusen berlubang |
+
+- **UV.** Fit affine kuadrat terkecil (posisi → uv) per arah normal dari geometri asli, jadi pemetaan kit
+  (1 UV = 1 m, skala dunia) tidak bergeser di sekitar lubang.
+- **Atribut** sama dengan kit (`position`/`normal`/`uv`, terindeks). Penggabungan mesh tetap 557 → 89 dan draw call
+  tidak berubah (tabel perf).
+- **Lapisan cat** Fase H menyalin geometri yang sudah berlubang (uji `custom` "luas = dinding − bukaan" lolos).
+- **Kaca.** 211 mesh kaca `castShadow = false`. Kaca tetap transparan dan tidak masuk octree.
+- **Gorden.** Gorden kamar 01 dikumpulkan ke ujung kiri rel: lebar 0,25 m, tidak menutupi kaca. Fitur tata letak sudah
+  dihitung dari posisi tertutup sebelumnya, jadi hasil acak tata letak tidak berubah.
+- **Daftar bukaan** `world.openings` berisi 33 entri (8 kamar × jendela barat/koridor/bovenlight/roster + jendela
+  selatan 01). Tiap entri menyimpan pusat, normal keluar, sumbu u/v, setengah ukuran kaca, kotak kusen, dan mesh kaca.
+  Daftar ini dipakai L4 (isi cahaya jendela), L5 (berkas cahaya), dan L6 (jam matahari).
+
+### Bayangan (`shadows.js`)
+
+Tiga masalah ditemukan saat pengujian. Masing-masing diukur langsung, bukan ditebak:
+
+1. **normalBias pada sisi belakang bidang DoubleSide.**
+   - Gejala: di koridor lantai 2 pukul 07:00, dinding kamar yang menghadap matahari tampak gelap dengan pola acne.
+     Rata-rata piksel 82 dengan bayangan vs 211 tanpa bayangan.
+   - Sebab: three.js menggeser titik uji sejauh normalBias sepanjang normal **geometri** di vertex shader, sebelum
+     normal dibalik untuk sisi belakang. Dari sisi belakang, geseran 3 cm justru menjauhi cahaya dan melebihi bias
+     −0,0002 (≈ 1,4 cm).
+   - Perbaikan: tambalan `ShaderChunk` (teksnya diassert) mengarahkan geseran ke sisi cahaya. Arah itu diambil dari
+     baris kedalaman matriks bayangan. Permukaan yang membelakangi cahaya tidak terpengaruh, karena N·L ≤ 0 berarti
+     tanpa cahaya langsung.
+2. **three r163 mengabaikan `sun.shadow.camera.layers`.**
+   - `WebGLShadowMap.renderObject` menguji layer objek terhadap kamera **utama**. Akibatnya penghalang di layer 1
+     tidak pernah masuk peta bayangan (stempel kedalaman di sudut tidak berubah).
+   - Perbaikan: `renderer.shadowMap.render` dibungkus. Layer 1 diaktifkan di kamera utama hanya selama lintasan
+     bayangan; daftar render utama sudah dibangun sebelumnya, jadi tidak ada draw call tambahan.
+   - Pada pemulihan konteks WebGL, three.js membuat `WebGLShadowMap` baru (di Chrome headless ±1 s setelah mulai).
+     Karena itu pemasangan dicek ulang tiap frame.
+3. **Garis terang di sudut kamar.**
+   - Gejala: di kamar 05 pukul 07:00, dinding utara yang terkena matahari ikut terang sampai 1–1,5 cm dari dinding
+     timur. Piksel bernilai 172 di antara 135.
+   - Peta bayangan menyimpan dinding timur hanya 1,8 cm di depan titik sudut, jadi bias −1,4 cm ditambah filter PCF
+     meloloskannya.
+   - Kotak tebal yang dirender dari sisi belakang (bawaan three.js) tidak menolong, karena muka belakangnya berimpit
+     dengan bidang dinding.
+
+**Penghalang per zona.** Penghalang dirender dari sisi **depan** (`shadowSide = FrontSide`), sehingga yang tercatat
+adalah muka luar, 13,5 cm di depan dinding. Dinding kit dipakai dari dua sisi, jadi penghalang dibuat per zona dan
+hanya zona pemain yang aktif:
+
+- **Interior zona** = kotak dari lantai & plafon visual. Ada 11 zona: kamar + KM (8), koridor lantai 1 dan 2,
+  menara tangga.
+- **Lempeng.** Tiap muka interior (4 dinding + plafon) mendapat lempeng 13,5 cm di luar interior. Lempeng hanya dibuat
+  di bagian muka yang tertutup bidang visual: segitiga sebidang (±2 cm) dirasterisasi ke grid 2,5 cm.
+  - Lubang jendela/pintu dan sisi koridor lantai 2 yang terbuka (railing) otomatis tetap terbuka.
+  - Daun pintu, kaca, perabot (bisa diacak ulang), dan aset > 2000 segitiga tidak dihitung.
+- **Pembersihan grid.**
+  - Opening morfologi membuang fitur < 10 cm (jeruji, kusen).
+  - Tepi muka diperpanjang 18,5 cm supaya lempeng bertemu di sudut luar.
+  - Bagian yang masuk interior lain di zona yang sama (dinding kamar ↔ KM) dibuang.
+- **Luar gedung, menu, denah:** tanpa penghalang.
+- **Biaya bangun.** Kamar ±10 ms (30–37 kotak, 360–444 segitiga), koridor ±32–40 ms. Hanya zona awal yang dibangun saat
+  muat; sisanya di waktu senggang (`requestIdleCallback`) atau saat pertama dimasuki.
+- **Frustum ortho** dipas ke kotak zona + 1 m dari sudut-sudutnya di ruang pandang cahaya:
+  - kamar ±10 × 8,6 m (texel ±1 cm di 1024), koridor 24,4 × 9,6 m;
+  - luar = gedung + 8 m;
+  - denah = seluruh gedung 32,1 × 17,8 m di peta **2048**, kembali ke 1024 saat keluar.
+- **Render ulang peta** hanya saat:
+  - arah cahaya bergeser > 0,25° atau berganti matahari ↔ bulan;
+  - zona/mode berubah;
+  - pintu bergerak atau tata letak diacak ulang (keduanya sudah ada di Step 2).
+- **Bias** −0,0002, **normalBias** 0,03 (nilai soal). Setelah tambalan 1 dan penghalang sisi depan, keduanya tidak
+  perlu diubah.
+- PCFSoft dipertahankan; pemain tidak memberi bayangan (blob shadow Step 2).
+
+### Kriteria lulus: 07:00 petak cahaya jendela, tanpa bocor, tanpa garis terang di sudut
+
+Screenshot headless pada 12 Des 2026 (matahari 07:00: alt 25,2°, az 112,1°):
+
+- **Kamar 05 (lantai 2) 07:00.** Petak jendela koridor dengan pola jeruji 2 × 6 jatuh di dinding utara & lantai.
+  Koridor lantai 2 terbuka ke timur, jadi matahari pagi masuk lewat jendela koridor.
+- **Kamar 01 07:00.** Tidak ada petak dari jendela selatan, dan ini benar secara fisik.
+  - Raycast dari petak yang diharapkan ke matahari terhalang `corr_wall_E_a`: perpanjangan dinding koridor 0,68 m
+    di depan fasad (x 2,02, z 2,7–3,38).
+  - Pukul 09:30, saat azimuth sudah lebih ke selatan, petak jendela selatan muncul di lantai.
+- **Koridor lantai 1** tertutup dinding timur, jadi pagi tidak ada matahari langsung di sana.
+  - Pukul 16:30 ada satu petak kecil di dinding timur koridor. Jejaknya ke matahari: masuk lewat kaca atas jendela
+    selatan kamar 01, melintasi kamar, lalu keluar lewat bovenlight. Itu jalur cahaya nyata, bukan bocor.
+- **Kamar 06 16:30:** pita cahaya jendela barat (jendela tinggi) di dinding utara. **KM 02 16:30:** pola kisi roster
+  3 × 3 di dinding.
+- **Sudut timur laut kamar 05:**
+  - Piksel garis 172 → 133 dengan penghalang (sekitarnya 132–135); tanpa penghalang tetap 172.
+  - Kedalaman tersimpan 18,0 cm di depan titik sudut.
+
+### Uji (grup selftest `bayangan`, 7 uji)
+
+- 33 bukaan terdaftar. 155 sinar lewat pusat panel kaca tidak mengenai dinding/kusen asli (0 terhalang).
+- 211 mesh kaca tanpa bayangan; gorden 01 menutupi kaca 0 %.
+- 11 set penghalang, layer 1, sisi depan, lintasan layer terpasang. Tepat satu set aktif sesuai zona: kamar 05,
+  kamar 02, koridor 1; di luar tidak ada. Program shader 51 → 51, jumlah lampu tetap.
+- Sudut: kedalaman penghalang di depan titik sudut 18,0 / 16,7 / 16,7 cm (k05 timur laut 07:00, k06 & k02 barat laut
+  16:30). Syaratnya ≥ 5,75 cm, jadi bias tidak menentukan.
+- Frustum memuat 8 sudut kotak zona; arah cahaya = arah matahari (Δ 0,000°); bias/normalBias sesuai config.
+- Render ulang: diam 30 frame → 0; +0,5 menit (0,13°) → 0; +3 menit (0,75°) → 1.
+- Draw call di layar sama dengan dan tanpa penghalang (147 vs 147).
+- Uji Step 2 `custom` "cat kamar 02 tidak tembus ke koridor" semula diarahkan tepat ke jendela koridor 02, yang kini
+  berlubang nyata dan memperlihatkan cat di dalam kamar. Probe dipindah ke bidang dinding padat di antara jendela
+  dan pintu.
+- **Selftest total 144/144**, console 0 error; `test.html` 12/12.
+
+### Perf L3 (Sedang) — fps / draw call / render ms
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn | 49,2 / 286 / 1,3 | 52,5 / 287 / 1,3 | 56,1 / 287 / 1,2 | 54,1 / 288 / 1,3 |
+| kamar-01 | 48,8 / 187 / 0,9 | 47,9 / 188 / 0,9 | 52,1 / 188 / 1,0 | 52,1 / 189 / 0,9 |
+| denah-lt1 | 49,6 / 409 / 1,6 | 54,6 / 410 / 1,5 | 56,0 / 410 / 1,5 | 55,3 / 411 / 1,5 |
+
+- Draw call identik dengan L2 di semua pose dan jam. Penghalang hanya digambar di lintasan bayangan, dan geometri
+  berlubang tetap tergabung.
+- fps headless dibatasi vsync dan berfluktuasi ±4. Render (dengan `gl.finish`) tidak berubah dari L2.

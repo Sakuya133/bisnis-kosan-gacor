@@ -113,3 +113,21 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     menelusuri sebabnya ke kaki kurva ACES dengan menghitung keluaran tone mapping, bukan sekadar menaikkan angka.
   - Uji rotasi bintang semula gagal 0,21°. Dari situ AI menemukan bahwa SunCalc v2 memakai rumus Meeus (bukan rumus
     v1), lalu menyamakan rumus waktu sideris dan rumus pembanding.
+- **Fase L3**:
+  - Kesimpulan L0 "jendela koridor & bovenlight sudah berlubang" ternyata keliru. AI hanya memeriksa dinding kamar,
+    padahal kusennya balok pejal. Hal ini baru ketahuan saat raycast lewat tiap panel kaca, lalu diperbaiki dan
+    dicatat di `docs/BLENDER_ISSUES.md` (#10–#12).
+  - Tiga kesalahan visual ditelusuri sampai sebabnya dengan alat ukur headless, bukan dengan menyetel angka:
+    - render A/B/C/D: dengan & tanpa penghalang, tanpa bayangan, tanpa matahari;
+    - raycast per piksel layar;
+    - membaca peta bayangan langsung (`readRenderTargetPixels` + unpack kedalaman);
+    - profil CPU lewat CDP.
+  - Hasilnya:
+    - tambalan arah normalBias untuk sisi belakang bidang DoubleSide;
+    - pembungkus lintasan bayangan, karena three r163 mengabaikan layer kamera bayangan, ditambah pemasangan ulang
+      setelah konteks WebGL dipulihkan;
+    - penghalang per zona yang dirender dari sisi depan.
+  - Rancangan pertama (penghalang dari kotak `col_*`, dirender sisi belakang) dibuang, karena pengukuran menunjukkan
+    rancangan itu tidak pernah aktif dan secara prinsip tidak menutup sudut.
+  - Satu uji Step 2 (probe cat di koridor) disesuaikan, karena probenya mengarah ke jendela yang kini memang tembus
+    pandang.

@@ -42,6 +42,7 @@ export const CREDITS = {
         { topik: 'Langit siang (Step 3)', sumber: 'Preetham, Shirley & Smits 1999, "A Practical Analytic Model for Daylight", SIGGRAPH \'99, doi:10.1145/311535.311545; implementasi three.js examples/jsm/objects/Sky.js' },
         { topik: 'Suhu warna cahaya (Kelvin → RGB)', sumber: 'Tanner Helland 2012, "How to Convert Temperature (K) to RGB: Algorithm and Sample Code", tannerhelland.com' },
         { topik: 'Env map PMREM tanpa regenerasi tiap frame', sumber: 'Forum three.js: "Bad performances when animating a PMREMGenerator environment" (discourse.threejs.org/t/48043)' },
+        { topik: 'Bocor cahaya bayangan di sambungan dinding (penghalang tebal, bias)', sumber: 'Forum three.js: "Directional light shadow weird edges / light leaks inside" (discourse.threejs.org/t/62402)' },
     ],
 
     ai: [
