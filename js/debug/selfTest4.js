@@ -362,10 +362,168 @@ async function testBooking(kos) {
     return out;
 }
 
+
+// ---------------------------------------------------------------- F3: Mode Pemilik
+async function testAdmin(kos) {
+    const out = [];
+    const { ownerPanel: op, roomStore: st, roomCard: rc, menus, world } = kos;
+    if (!op || !st) return [{ name: 'Mode Pemilik dimuat (FEATURES.admin)', pass: false, detail: 'kos.ownerPanel kosong' }];
+    const COL = CONFIG.BOOKING.STATUS_COLORS;
+    const snap = st.snapshot();
+    const realSave = op.api.save;
+    const saved = [];
+    op.api.save = (name, text) => saved.push({ name, text });
+    const pane = () => op.pane;
+    const f = (sel) => pane().querySelector(sel);
+    const setVal = (form, name, v) => { const i = form.elements[name]; i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); };
+    try {
+        // 1. akses dari Pengaturan + PIN salah/benar + teks jujur "bukan pengaman"
+        op.lock();
+        menus.openPause(); await nextFrames(1);
+        click(menus.root.querySelector('[data-screen="pause"] button[data-action="settings"]')); await nextFrames(1);
+        const btn = menus.root.querySelector('[data-screen="settings"] button[data-action="owner"]');
+        click(btn); await nextFrames(1);
+        const lockShown = op.isOpen && !op.unlocked && currentModal() === 'pemilik' && !op.el.querySelector('[data-op="lockform"]').hidden;
+        const honest = /bukan pengaman/.test(op.el.textContent) && /browser ini saja/.test(op.el.textContent);
+        const wrong = op.tryPin('0000');
+        const wrongMsg = op.el.querySelector('[data-op="pinmsg"]').textContent;
+        const right = op.tryPin(CONFIG.ADMIN.PIN);
+        // tampilan terhitung (bukan atribut hidden saja): form PIN benar-benar hilang, panel utama tampil
+        const shownLock = getComputedStyle(op.el.querySelector('[data-op="lockform"]')).display;
+        const shownMain = getComputedStyle(op.el.querySelector('[data-op="main"]')).display;
+        const tabsTxt = [...op.el.querySelectorAll('[data-op="tabs"] button')].map((b) => b.textContent).join(',');
+        pressKey('Escape'); await nextFrames(1);
+        const backSettings = !op.isOpen && currentModal() === 'settings' && menus.screen === 'settings';
+        out.push({ name: 'Akses Pengaturan → "Mode Pemilik" → PIN (salah ditolak, benar membuka); UI jujur: PIN bukan pengaman, data hanya di browser ini; Esc kembali ke Pengaturan',
+            pass: !!btn && lockShown && honest && !wrong && wrongMsg === 'PIN salah.' && right && op.unlocked && shownLock === 'none' && shownMain !== 'none'
+                && tabsTxt.startsWith('Kamar,Kontak,Data') && backSettings,
+            detail: `tombol ${!!btn}; layar PIN ${lockShown}; jujur ${honest}; PIN salah → "${wrongMsg}"; benar → ${right} (form PIN display ${shownLock}, panel ${shownMain}); tab ${tabsTxt}; Esc → ${currentModal()}` });
+        menus.resume(); await nextFrames(1);
+
+        // 2. #admin
+        op.lock();
+        location.hash = CONFIG.ADMIN.HASH;
+        await new Promise((r) => setTimeout(r, 50));
+        const viaHash = op.isOpen && currentModal() === 'pemilik';
+        op.hide();
+        const hashCleared = location.hash === '';
+        out.push({ name: '#admin membuka Mode Pemilik (layar PIN); menutup panel menghapus #admin dari URL',
+            pass: viaHash && hashCleared, detail: `buka ${viaHash}; hash setelah tutup "${location.hash}"` });
+
+        // 3. validasi form kamar
+        op.show(); op.tryPin(CONFIG.ADMIN.PIN); op.setTab('kamar'); op.selectRoom('06');
+        let form = f('[data-op="roomform"]');
+        const attempt = (patch) => {
+            op.selectRoom('06'); form = f('[data-op="roomform"]');
+            for (const [k, v] of Object.entries(patch)) setVal(form, k, v);
+            const ok = op.saveRoom();
+            return { ok, msg: f('[data-op="roommsg"]').textContent };
+        };
+        const before = JSON.stringify(st.get('06'));
+        const v0 = attempt({ price_month: '0', available_from: '2030-02-01' });
+        const vNeg = attempt({ price_month: '-5', available_from: '2030-02-01' });
+        const vTxt = attempt({ price_month: '1,5 juta', available_from: '2030-02-01' });
+        const vDate = attempt({ price_month: '1.250.000', available_from: '' });
+        op.selectRoom('06'); form = f('[data-op="roomform"]');
+        const opt = document.createElement('option'); opt.value = 'kosong'; form.elements.status.appendChild(opt); form.elements.status.value = 'kosong';
+        setVal(form, 'price_month', '1250000'); setVal(form, 'available_from', '2030-02-01');
+        const vStatus = { ok: op.saveRoom(), msg: f('[data-op="roommsg"]').textContent };
+        const unchanged = JSON.stringify(st.get('06')) === before && !st.isOverridden('06');
+        out.push({ name: 'Form kamar menolak: harga 0, negatif, teks ("1,5 juta"), tanggal kosong, status di luar daftar; data tidak berubah',
+            pass: !v0.ok && !vNeg.ok && !vTxt.ok && !vDate.ok && !vStatus.ok && /harga per bulan/.test(v0.msg) && /tanggal tersedia wajib/.test(vDate.msg)
+                && /status harus/.test(vStatus.msg) && unchanged,
+            detail: `0: ${v0.msg.slice(0, 50)} | teks: ${vTxt.msg.slice(0, 60)} | tgl: ${vDate.msg.slice(0, 50)} | status: ${vStatus.msg.slice(0, 50)} | tak berubah ${unchanged}` });
+
+        // 4. simpan sah → kartu, plat, denah, daftar langsung berubah + localStorage; kembalikan kamar ke bawaan
+        const okSave = attempt({ status: 'dipesan', price_month: 'Rp 1.250.000', price_week: '', deposit: '500.000', size_m2: '12,5',
+            available_from: '2030-02-01', facilities: 'KM dalam\nkasur single', notes: 'catatan uji' });
+        const r6 = st.get('06');
+        const plate = (() => { const p = world.root.getObjectByName('plate_number_06'); const c = p.material.map.image;
+            const d = c.getContext('2d').getImageData(c.width / 2, c.height - 6 - CONFIG.BOOKING.PLATE_STRIP_PX / 2, 1, 1).data;
+            return '#' + [d[0], d[1], d[2]].map((x) => x.toString(16).padStart(2, '0')).join(''); })();
+        const tip = kos.denah.tipInfo('06');
+        rc.openList(); const listRow = rc.list.querySelector('tr[data-room="06"]').textContent; rc.closeList({ restore: false });
+        let ls = null; try { ls = JSON.parse(localStorage.getItem(CONFIG.BOOKING.STORAGE_KEY)); } catch (e) { /* abaikan */ }
+        const marked = !!pane().querySelector('.op-rooms button[data-room="06"] sup');
+        click(f('[data-op="roomdefault"]'));
+        const restored = !st.isOverridden('06') && st.get('06').price_month === st.defaults.rooms.find((r) => r.number === '06').price_month;
+        out.push({ name: 'Simpan kamar 06: harga "Rp 1.250.000" → 1250000, deposit, ukuran "12,5"; plat, tooltip denah, Daftar Kamar berubah langsung; tersimpan di localStorage; "Kembalikan ke bawaan"',
+            pass: okSave.ok && r6.price_month === 1250000 && r6.deposit === 500000 && r6.size_m2 === 12.5 && r6.status === 'dipesan' && r6.price_week === null
+                && JSON.stringify(r6.facilities) === '["KM dalam","kasur single"]' && plate === COL.dipesan && /Rp1\.250\.000/.test(tip) && /Dipesan/.test(tip)
+                && /Rp1\.250\.000/.test(listRow) && ls && ls.rooms && ls.rooms['06'] && ls.rooms['06'].price_month === 1250000 && marked && restored,
+            detail: `"${okSave.msg.slice(0, 70)}"; plat ${plate}; localStorage ${ls ? JSON.stringify(ls.rooms['06']).slice(0, 80) : '-'}; bawaan lagi ${restored}` });
+
+        // 5. kontak: pratinjau link wa.me, nomor salah ditolak, simpan → tombol booking aktif
+        op.setTab('kontak');
+        form = f('[data-op="contactform"]');
+        setVal(form, 'wa_number', '0812 3456 789x');
+        const badPrev = f('[data-op="wapreview"]').className.includes('err');
+        const badSave = op.saveContact();
+        setVal(form, 'owner_name', 'Pemilik Uji');
+        setVal(form, 'wa_number', '+62 812-3456-7890');
+        const prevHtml = f('[data-op="wapreview"]').innerHTML;
+        const goodSave = op.saveContact();
+        rc.openDetail('01', { from: 'daftar' });
+        const bookOn = !rc.modal.querySelector('[data-rm="book"]').disabled;
+        rc.closeDetail({ restore: false });
+        out.push({ name: 'Kontak: nomor WA dinormalisasi + pratinjau link wa.me; nomor salah ditolak; simpan → tombol booking aktif',
+            pass: badPrev && !badSave && /6281234567890/.test(prevHtml) && /https:\/\/wa\.me\/6281234567890/.test(prevHtml) && goodSave
+                && st.contact().wa_number === '6281234567890' && st.contact().owner_name === 'Pemilik Uji' && bookOn,
+            detail: `salah → ${badPrev ? 'merah' : '?'}, simpan ${badSave}; pratinjau "${prevHtml.replace(/<[^>]+>/g, '').slice(0, 70)}"; tombol booking aktif ${bookOn}` });
+
+        // 6. ekspor → impor (salah JSON, skema salah, sah) → reset dua langkah
+        op.setTab('data');
+        st.update('02', { status: 'terisi', price_month: 1400000, available_from: '2030-03-01' });
+        click(f('[data-op="export"]'));
+        const exp = saved[0] ? JSON.parse(saved[0].text) : null;
+        st.reset();
+        const fileOf = (text, name) => new File([text], name, { type: 'application/json' });
+        const syntax = await op.importFile(fileOf('{ rusak', 'rusak.json'));
+        const schemaBad = JSON.parse(saved[0].text); schemaBad.rooms[0].status = 'kosong'; schemaBad.rooms[1].price_month = -1;
+        const schema = await op.importFile(fileOf(JSON.stringify(schemaBad), 'salah.json'));
+        const stillDefault = !st.isOverridden('02');
+        // impor lewat <input type=file> (DataTransfer) seperti pengguna
+        const input = f('[data-op="import"]');
+        const dt = new DataTransfer(); dt.items.add(fileOf(saved[0].text, 'rooms_info.json'));
+        input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+        for (let i = 0; i < 20 && !st.isOverridden('02'); i++) await new Promise((r) => setTimeout(r, 10));
+        const imported = st.get('02').status === 'terisi' && st.get('02').price_month === 1400000 && st.contact().wa_number === '6281234567890';
+        const r1 = op.resetClick();
+        const armed = /Yakin/.test(f('[data-op="reset"]').textContent) && st.isOverridden('02');
+        const r2 = op.resetClick();
+        let lsAfter = 'x'; try { lsAfter = localStorage.getItem(CONFIG.BOOKING.STORAGE_KEY); } catch (e) { /* abaikan */ }
+        out.push({ name: 'Data: Ekspor JSON (Blob, skema sah) → Impor: JSON rusak & skema salah ditolak utuh, berkas sah lewat <input type=file> diterapkan → Reset dua klik',
+            pass: !!exp && saved[0].name === 'rooms_info.json' && validateData(exp).length === 0 && exp.rooms.find((r) => r.number === '02').price_month === 1400000
+                && !syntax.ok && !schema.ok && schema.errors.length >= 2 && stillDefault && imported && !r1 && armed && r2 && !st.isOverridden('02') && lsAfter === null,
+            detail: `ekspor ${saved[0] ? saved[0].text.length : 0} B; rusak: ${syntax.errors}; skema: ${schema.errors.slice(0, 2).join(' / ')}; impor file ${imported}; reset 1 → siaga ${armed}, 2 → ${r2}; localStorage ${lsAfter}` });
+        // 7. jalur unduh asli: Blob + <a download> (createObjectURL & klik anchor ditiru agar tidak ada unduhan)
+        const realURL = URL.createObjectURL, realClick = HTMLAnchorElement.prototype.click;
+        let blob = null, anchor = null;
+        URL.createObjectURL = (b) => { blob = b; return 'blob:uji'; };
+        HTMLAnchorElement.prototype.click = function () { anchor = { download: this.download, href: this.getAttribute('href'), inDoc: document.body.contains(this) }; };
+        try { realSave('rooms_info.json', '{"a":1}\n'); } finally { URL.createObjectURL = realURL; HTMLAnchorElement.prototype.click = realClick; }
+        const blobText = blob ? await blob.text() : '';
+        out.push({ name: 'Ekspor: berkas dibuat sebagai Blob application/json dan diunduh lewat <a download="rooms_info.json">',
+            pass: !!blob && blob.type === 'application/json' && blobText === '{"a":1}\n' && anchor && anchor.download === 'rooms_info.json' && anchor.href === 'blob:uji' && anchor.inDoc,
+            detail: `blob ${blob ? blob.type + ', ' + blob.size + ' B' : '-'}; anchor ${JSON.stringify(anchor)}` });
+        op.hide({ restore: false });
+    } finally {
+        op.api.save = realSave;
+        if (op.isOpen) op.hide({ restore: false });
+        if (rc.detailRoom) rc.closeDetail({ restore: false });
+        if (rc.listOpen) rc.closeList({ restore: false });
+        st.restore(snap);
+        if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+        if (menus.screen) menus.resume();
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
     booking: (kos) => testBooking(kos),
+    admin: (kos) => testAdmin(kos),
 };
 
 export { nextFrames };

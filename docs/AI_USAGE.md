@@ -212,3 +212,8 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   - **Bug yang ditemukan dari uji:**
     - nomor "+62 0812…" belum dinormalisasi;
     - tanggal bawaan form ikut dipertahankan padahal tanggal tersedia berubah.
+- **Fase F3**:
+  - AI menulis panel pemilik, parser rupiah/desimal, 7 uji, `OWNER_GUIDE.md`, dan peringatan "PIN bukan pengaman" di
+    UI/README. Peringatan itu disyaratkan spesifikasi; AI menjelaskan alasannya (situs statis, PIN ada di kode klien).
+  - Dua bug tampilan baru terlihat saat AI memeriksa screenshot sendiri. Uji yang lolos sebelumnya hanya memeriksa
+    atribut `hidden`, dan AI memperketatnya ke *computed style*.

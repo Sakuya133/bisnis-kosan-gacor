@@ -55,16 +55,18 @@ Kredit**. Klik layar untuk mengunci kursor.
 | `T` / klik jam | **Panel waktu**: slider 00:00–24:00; Pagi 07:00 · Siang 12:00 · Sore 16:30 · Malam 20:00; kecepatan 0× / 1× / 10×; jeda; tanggal Hari ini · 21 Juni · 21 Desember |
 | `[` / `]` | Mundur / maju 30 menit |
 | `1`–`4` | Saat kartu **Profil Cahaya Kamar** tampil (muncul sekali per kamar per tur): lompat ke 07:00 / 12:00 / 16:30 / 20:00 |
-| `X` | Tutup kartu profil cahaya |
-| `Esc` | **Menu jeda**: Lanjut · Kustomisasi Kamar · Pengaturan · Denah 3D · Menu Utama |
+| `X` | Tutup kartu profil cahaya / kartu kamar |
+| `B` | Di dalam kamar: **kartu detail kamar** (harga, status, fasilitas) + booking via WhatsApp + "Bagikan kamar ini" |
+| `F6` | AO nyala/mati (debug, untuk membandingkan) |
+| `Esc` | **Menu jeda**: Lanjut · Kustomisasi Kamar · Pengaturan · Denah 3D · Daftar Kamar · Menu Utama |
 
 ### Denah 3D
 
 | Input | Fungsi |
 |---|---|
-| Arahkan kursor ke kamar | Info kamar (nomor, tipe, harga, kasur) + profil cahaya: label pagi/siang/sore, jam sinar langsung, 4 bar indeks terang |
+| Arahkan kursor ke kamar | Info kamar (nomor, tipe, status, harga, tanggal tersedia) + profil cahaya: label pagi/siang/sore, jam sinar langsung, 4 bar indeks terang |
 | Bilah waktu (bawah) · `[` / `]` | Slider jam, tombol 07:00 / 12:00 / 16:30 / 20:00, pilihan tanggal · mundur/maju 30 menit |
-| Klik kamar | Masuk tur di depan pintu kamar itu |
+| Klik kamar | Kartu detail kamar (booking, bagikan, "Masuk tur di depan pintu") |
 | Seret kiri / seret kanan / roda | Putar / geser / zoom kamera |
 | `1` / `2` atau tombol Lantai | Pilih lantai (plafon, atap, dan lantai atas dipotong) |
 | `Esc` / Kembali | Kembali ke menu asal |
@@ -79,7 +81,34 @@ Kredit**. Klik layar untuk mengunci kursor.
 | `E` / `Esc` | Tutup panel |
 
 Pilihan kustomisasi disimpan di `localStorage['kos.custom.v1']`. Pengaturan (kualitas, FOV, sensitivitas, head-bob,
-tampilkan FPS) disimpan di `localStorage['kos.settings.v1']`.
+tampilkan FPS, AO) disimpan di `localStorage['kos.settings.v1']`.
+
+### Harga, booking & link langsung (Step 4)
+
+- **Daftar Kamar** (menu utama / jeda): tabel 8 kamar, urut harga atau status; klik baris = detail.
+- **Plat pintu**: strip hijau = tersedia, kuning = dipesan, merah = terisi.
+- **Booking via WhatsApp**: isi nama + tanggal mulai, lalu WhatsApp terbuka di tab baru dengan pesan otomatis. Tombol
+  nonaktif selama nomor pemilik masih placeholder (`62XXXXXXXXXX`).
+- **Link langsung**: `?room=03` = mulai tur di depan pintu kamar 03; `?time=16:30` = atur jam. Contoh:
+  `http://localhost:8000/?room=03&time=16:30`. "Bagikan kamar ini" menyalin link seperti itu.
+- Data kamar: `js/data/rooms_info.json`. Harga, nomor WhatsApp, dll. **masih placeholder**; daftarnya ada di
+  `docs/TODO_DATA.md`.
+
+### Mode Pemilik (Step 4)
+
+Buka lewat `http://localhost:8000/#admin` atau **Pengaturan → Mode Pemilik**, lalu masukkan PIN dari
+`CONFIG.ADMIN.PIN` di `js/config.js`. Isinya:
+- ubah harga, status, tanggal, fasilitas per kamar;
+- ubah nama & nomor WhatsApp pemilik;
+- Ekspor / Impor JSON, Reset ke default.
+
+Panduan lengkap: `docs/OWNER_GUIDE.md`.
+
+> **PIN ini bukan keamanan.** PIN tertulis di kode JavaScript yang dikirim ke setiap pengunjung, jadi siapa pun bisa
+> membacanya. Gunanya hanya mencegah tamu mengubah data tanpa sengaja. Perubahan tersimpan di `localStorage` browser
+> itu saja (`kos.rooms.v1`), tidak di server. Pengunjung lain baru melihat data baru setelah hasil **Ekspor JSON**
+> menggantikan `js/data/rooms_info.json` di situs. Untuk pengamanan sungguhan dibutuhkan server dengan login, dan
+> proyek statis ini tidak punya server.
 
 ## Lokasi, zona waktu & orientasi gedung
 
@@ -147,13 +176,16 @@ node tools/selftest.mjs                 # semua uji (Step 2 + Step 3: waktu, lan
 node tools/selftest.mjs --groups menus  # satu grup
 node tools/perf.mjs --quality sedang    # fps, render ms, draw call, segitiga per pose
 node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00   # Step 3: 3 pose × 4 jam (keadaan tunak; lihat --cool, --vsync)
-node tools/testpage.mjs                 # test.html: uji model waktu & posisi matahari (Step 3 L1)
+node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp (Step 4)
 node tools/plan_shots.mjs out '[{"room":"02","seed":21927,"name":"x"}]'   # gambar planner
 node tools/planner_bench.mjs --seeds 200                                  # benchmark planner di Node
 ```
 
 ## Dokumen
 
+- `docs/STEP4_REPORT.md`: laporan Step 4 (fitur tambahan F0–F9). `docs/STEP4_PLAN.md`: rencananya.
+- `docs/OWNER_GUIDE.md`: panduan Mode Pemilik untuk pemilik kos.
+- `docs/TODO_DATA.md`: daftar data nyata yang masih placeholder (harga, WhatsApp, dll.).
 - `docs/STEP3_REPORT.md`: laporan Step 3 (ringkasan akhir di awal: arsitektur cahaya, keputusan, perf, tangkapan
   layar; lalu detail per fase L0–L8). `docs/STEP3_PLAN.md`: rencananya.
 - `docs/STEP2_REPORT.md`: laporan Step 2 (ringkasan akhir di awal, lalu detail per fase A–J).

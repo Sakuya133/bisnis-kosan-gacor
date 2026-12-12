@@ -1,7 +1,7 @@
 import { CONFIG } from '../config.js';
 import {
     normalizeWaNumber, waLink, validateRoom, validateData, validateContact, bookingMessage, parseIsoDate, formatHarga,
-    formatTanggal, parseDeepLink, shareLink, createRoomStore,
+    formatTanggal, parseDeepLink, shareLink, createRoomStore, parseRupiah, parseDecimal,
 } from './roomStore.js';
 
 // Uji unit data kamar & booking (Step 4, F2). Murni (tanpa scene, tanpa localStorage). Dijalankan test.html dan grup
@@ -59,7 +59,8 @@ export function runRoomTests() {
     const checks = {
         sah_placeholder: v({}) === 0,
         strict_harga_wajib: v({}, { strict: true }) > 0,
-        strict_harga_ok: v({ price_month: 1200000 }, { strict: true }) === 0,
+        strict_harga_ok: v({ price_month: 1200000, available_from: '2027-01-01' }, { strict: true }) === 0,
+        strict_tgl_wajib: v({ price_month: 1200000 }, { strict: true }) > 0,
         harga_0: v({ price_month: 0 }) > 0,
         harga_neg: v({ price_month: -5 }) > 0,
         harga_teks: v({ price_month: '1jt' }) > 0,
@@ -89,6 +90,15 @@ export function runRoomTests() {
             && validateData(unk, { knownNumbers: ['01', '02', '05'] }).some((e) => /tidak ada/.test(e)) && validateData(noRooms).length > 0
             && validateData('x').length > 0 && vk,
         detail: `ganda: ${validateData(dup).join('; ')} · tak dikenal: ${validateData(unk, { knownNumbers: ['01', '02', '05'] }).join('; ')}` });
+
+    // 5b. masukan form pemilik (F3)
+    const rp = [['1500000', 1500000], ['1.500.000', 1500000], ['Rp 1.500.000', 1500000], ['rp1.250.000', 1250000], ['', null],
+        ['1,5 juta', NaN], ['1.50.000', NaN], ['-5', NaN]];
+    const dec = [['12', 12], ['12,5', 12.5], ['9.75', 9.75], ['', null], ['dua', NaN]];
+    const same = (a, b) => (Number.isNaN(a) && Number.isNaN(b)) || a === b;
+    const rpBad = rp.filter(([i, o]) => !same(parseRupiah(i), o)), decBad = dec.filter(([i, o]) => !same(parseDecimal(i), o));
+    out.push({ name: 'parseRupiah / parseDecimal (form pemilik): "Rp 1.500.000" → 1500000, "12,5" → 12.5, kosong → null, salah → NaN',
+        pass: !rpBad.length && !decBad.length, detail: rpBad.concat(decBad).map(([i]) => `"${i}" salah`).join('; ') || `${rp.length + dec.length} kasus` });
 
     // 6. format tampilan placeholder vs angka
     out.push({ name: 'Format: harga/tanggal null → "[ISI HARGA]" / "[ISI TANGGAL]"; angka → Rp1.250.000, tanggal Indonesia',

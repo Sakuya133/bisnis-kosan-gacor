@@ -429,6 +429,15 @@ export const CONFIG = {
         PLATE_STRIP_PX: 34,                    // tinggi strip status di plat pintu (kanvas 256 × 192 px)
     },
 
+    // ---------------------------------------------------------------- Step 4 (F3): Mode Pemilik
+    ADMIN: {
+        // PIN BUKAN PENGAMAN: tertulis di kode sumber yang dikirim ke setiap pengunjung, dan data hanya tersimpan di
+        // localStorage browser pemilik. Gunanya mencegah tamu mengubah data secara tidak sengaja. Ganti sesuka hati.
+        PIN: '1234',
+        HASH: '#admin',                        // buka langsung: http://…/#admin
+        RESET_CONFIRM_MS: 4000,                // jendela klik kedua "Reset ke default"
+    },
+
     ZONES: {
         // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
         // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).

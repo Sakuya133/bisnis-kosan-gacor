@@ -29,3 +29,9 @@ Catatan:
 - Nomor WhatsApp boleh ditulis `08…`, `+62 8…`, atau `62…`; sistem menormalisasi ke `628…` (`normalizeWaNumber`).
 - Template pesan WhatsApp ada di `CONFIG.BOOKING.TEMPLATE` / `WAITLIST_TEMPLATE` (`js/config.js`); redaksinya bisa
   disesuaikan pemilik.
+
+## F3 — Mode Pemilik (`js/config.js`)
+
+| Data | Sekarang | Catatan | ✓ |
+|---|---|---|---|
+| PIN Mode Pemilik (`ADMIN.PIN`) | `'1234'` | Bukan pengaman (tertulis di kode situs); ganti agar tamu tidak iseng menebak | ☐ |

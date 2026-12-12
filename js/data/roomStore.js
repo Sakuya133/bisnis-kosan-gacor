@@ -95,9 +95,23 @@ export function shareLink(room, minutes, loc = globalThis.location) {
     return `${loc.origin}${loc.pathname}?room=${encodeURIComponent(room)}&time=${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 }
 
+// Masukan rupiah dari form pemilik: "1500000", "1.500.000", "Rp 1.500.000" → 1500000; kosong → null; salah → NaN
+export function parseRupiah(s) {
+    const t = String(s ?? '').replace(/^\s*rp\.?\s*/i, '').replace(/\s+/g, '');
+    if (!t) return null;
+    if (/^\d+$/.test(t) || /^\d{1,3}(\.\d{3})+$/.test(t)) return Number(t.replace(/\./g, ''));
+    return NaN;
+}
+// "12", "12,5", "12.5" → angka; kosong → null; salah → NaN
+export function parseDecimal(s) {
+    const t = String(s ?? '').trim().replace(',', '.');
+    if (!t) return null;
+    return /^\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
 // ---------------------------------------------------------------- validasi skema
-// strict = simpan dari form pemilik: harga per bulan WAJIB angka > 0. Tanpa strict (berkas bawaan / impor), null =
-// placeholder yang belum diisi dan tetap sah.
+// strict = simpan dari form pemilik: harga per bulan WAJIB angka > 0 dan tanggal tersedia wajib. Tanpa strict (berkas
+// bawaan / impor), null = placeholder yang belum diisi dan tetap sah.
 export function validateRoom(r, { strict = false } = {}) {
     const e = [];
     if (!r || typeof r !== 'object') return ['data kamar bukan objek'];
@@ -113,7 +127,9 @@ export function validateRoom(r, { strict = false } = {}) {
     pos('deposit', 'deposit', true, 0, false);
     pos('size_m2', 'ukuran (m²)');
     if (!STATUS_LIST.includes(r.status)) e.push(`status harus salah satu: ${STATUS_LIST.join(', ')}`);
-    if (r.available_from !== null && r.available_from !== undefined && !parseIsoDate(r.available_from)) e.push('tanggal tersedia harus tanggal valid YYYY-MM-DD');
+    if (r.available_from === null || r.available_from === undefined || r.available_from === '') {
+        if (strict) e.push('tanggal tersedia wajib diisi');
+    } else if (!parseIsoDate(r.available_from)) e.push('tanggal tersedia harus tanggal valid YYYY-MM-DD');
     if (!Array.isArray(r.facilities) || r.facilities.some((f) => typeof f !== 'string')) e.push('fasilitas harus daftar teks');
     if (r.notes !== undefined && r.notes !== null && typeof r.notes !== 'string') e.push('catatan harus teks');
     return e;

@@ -107,6 +107,8 @@ export function createMenus(ctx) {
                 <label class="mn-row"><span>Kecepatan waktu awal</span>
                     <select data-set="timeSpeed">${CONFIG.LIGHTING.TIME.SPEEDS.map((s) => `<option value="${s}">${s === 0 ? '0× (berhenti)' : `${s}×`}</option>`).join('')}</select></label>
                 <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, AO, dan isi cahaya jendela.</div>
+                ${CONFIG.FEATURES.admin ? `<div class="mn-sub">Pemilik kos</div>
+                <div class="mn-row"><span>Harga, status kamar, kontak WhatsApp</span><button type="button" data-action="owner" class="mn-inline">Mode Pemilik</button></div>` : ''}
                 <div class="mn-actions">
                     <button type="button" data-action="defaults">Kembalikan bawaan</button>
                     <button type="button" data-action="back" class="primary">Kembali</button>
@@ -256,6 +258,7 @@ export function createMenus(ctx) {
         start: startTour, resume, denah: openDenah, main: openMain, custom: openCustom, back,
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
         rooms: () => { if (self.onRoomList) self.onRoomList(); },
+        owner: () => { if (self.onOwner) self.onOwner(); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -385,6 +388,7 @@ export function createMenus(ctx) {
         // Step 4 (F2): dipasang roomCard
         onRoomClick: null,
         onRoomList: null,
+        onOwner: null,          // Step 4 (F3): ownerPanel
     };
     return self;
 }

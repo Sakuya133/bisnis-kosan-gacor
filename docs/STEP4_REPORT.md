@@ -249,3 +249,89 @@ Status dipesan/terisi di screenshot hanya **contoh sesi uji**; data repo tetap "
 | denah-lt1 | 53,7 fps · 414 dc | 53,9 fps · 414 dc |
 
 F2 tidak menambah objek 3D: draw call dan segitiga identik. Strip status hanya mengubah isi kanvas plat yang sudah ada.
+
+## Fase F3 — Mode Pemilik — PASS
+
+### Akses & kejujuran soal keamanan
+
+- **Akses:** `#admin` (saat dimuat dan saat `hashchange`) atau **Pengaturan → Mode Pemilik**.
+- **PIN:** dari `CONFIG.ADMIN.PIN`. Menutup panel menghapus `#admin` dari URL (`history.replaceState`), sehingga muat
+  ulang tidak membuka panel lagi. Tombol "Kunci" mengunci ulang.
+- **PIN bukan keamanan**, dan ini ditulis terang di tiga tempat:
+  - layar PIN dan panel ("PIN ini bukan pengaman … Perubahan tersimpan di browser ini saja …");
+  - README bagian *Mode Pemilik*;
+  - `docs/OWNER_GUIDE.md`.
+  - Alasannya: proyek ini situs statis tanpa server, jadi PIN ada di kode yang terkirim ke pengunjung dan data hanya
+    di localStorage browser pemilik.
+
+### Panel (`js/ui/ownerPanel.js`, modal `pemilik`)
+
+| Tab | Isi |
+|---|---|
+| **Kamar** | 8 tombol kamar (titik warna status, tanda `•` bila diubah). Form: status, tanggal tersedia, harga/bulan, harga/minggu, deposit, ukuran, fasilitas (satu per baris), catatan. Tipe & lantai hanya ditampilkan (dari model 3D). "Kembalikan kamar ini ke bawaan". |
+| **Kontak** | Nama pemilik + nomor WhatsApp. **Pratinjau langsung** saat mengetik: nomor ternormalisasi + link `https://wa.me/…` yang bisa diklik untuk mencoba. Nomor disimpan dalam bentuk ternormalisasi. |
+| **Data** | Ringkasan perubahan. **Ekspor JSON** (Blob `application/json` + `<a download="rooms_info.json">`). **Impor JSON** (`<input type=file>`; diperiksa `validateData`: JSON rusak / skema salah → ditolak **utuh**). **Reset ke default** dua klik (jendela 4 s) tanpa `confirm()`, karena dialog modal browser memblokir otomasi uji. |
+
+- **Validasi (mode strict):**
+  - harga/bulan wajib > 0;
+  - tanggal wajib dan valid;
+  - status dari daftar;
+  - deposit ≥ 0;
+  - ukuran > 0;
+  - nomor WA harus bisa dinormalisasi.
+- **Masukan ramah pengguna Indonesia:** `parseRupiah` menerima `1500000` / `1.500.000` / `Rp 1.500.000`, dan menolak
+  `1,5 juta` dengan pesan contoh. `parseDecimal` menerima `12,5`. Semua kesalahan tampil sekaligus; tidak ada yang
+  disimpan bila ada satu yang salah.
+- **Tampil langsung:** simpan → `store.update` → event → plat pintu digambar ulang, kartu/daftar/tooltip denah
+  dirender ulang. Halaman tidak perlu dimuat ulang.
+- **Penyimpanan:** bawaan `rooms_info.json` + override per field di localStorage (`kos.rooms.v1`, try/catch, dari F2).
+
+![Form kamar](img/op_kamar.png)
+
+Screenshot lain ada di `docs/OWNER_GUIDE.md`: layar PIN, kesalahan form, kontak, data.
+
+### Uji (`node tools/selftest.mjs --groups admin`, 7 uji)
+
+1. **Akses + PIN:**
+   - Pengaturan → Mode Pemilik → layar PIN; PIN salah ditolak, PIN benar membuka;
+   - teks "bukan pengaman" & "browser ini saja" ada;
+   - **tampilan terhitung** form PIN `display:none` setelah dibuka;
+   - Esc kembali ke Pengaturan.
+2. **`#admin`:** membuka panel; menutup menghapus hash.
+3. **Penolakan form:** harga 0, negatif, `1,5 juta`, tanggal kosong, status siluman (opsi disuntikkan ke `<select>`);
+   data tidak berubah.
+4. **Simpan sah** (`Rp 1.250.000`, deposit `500.000`, ukuran `12,5`):
+   - plat jadi kuning (dibaca dari piksel kanvas);
+   - tooltip denah dan Daftar Kamar memuat Rp1.250.000;
+   - localStorage berisi override per field;
+   - "kembalikan ke bawaan" berfungsi.
+5. **Kontak:** nomor salah ditolak (pratinjau merah); `+62 812-3456-7890` → pratinjau `wa.me/6281234567890`; simpan →
+   tombol booking di kartu kamar aktif.
+6. **Data:**
+   - ekspor (skema sah);
+   - impor JSON rusak & skema salah ditolak utuh;
+   - impor berkas sah lewat `<input type=file>` (DataTransfer) diterapkan;
+   - reset dua klik menghapus localStorage.
+7. **Jalur unduh asli:** `saveTextFile` membuat Blob `application/json` dan mengklik `<a download="rooms_info.json">`.
+   `createObjectURL` dan klik anchor ditiru, jadi tidak ada unduhan.
+
+Dua bug ditemukan dari **screenshot**, bukan dari uji:
+- `.op-lock { display:flex }` mengalahkan atribut `hidden`, sehingga form PIN tetap tampil setelah dibuka;
+- pesan kesalahan hanya menampilkan kesalahan pertama.
+
+Keduanya diperbaiki, dan uji 1 sekarang memeriksa *computed style*, tidak hanya atribut.
+
+**Hasil:**
+- selftest **203/203**;
+- `test.html` **21/21** (+1: `parseRupiah`/`parseDecimal`);
+- console 0 error.
+
+### Performa (Sedang, 12:00)
+
+| Pose | F2 | F3 |
+|---|---|---|
+| koridor-spawn | 54,1 fps · 292 dc | 54,6 fps · 292 dc |
+| kamar-01 | 51,2 fps · 195 dc | 51,7 fps · 195 dc |
+| denah-lt1 | 53,9 fps · 414 dc | 54,0 fps · 414 dc |
+
+Panel pemilik hanya DOM, jadi draw call tidak berubah.

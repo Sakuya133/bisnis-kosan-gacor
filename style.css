@@ -514,3 +514,61 @@ body[data-mode="denah"] #time-hud { top: 64px; }
 .rl-card tr[data-room]:hover td { background: rgba(255, 255, 255, 0.06); }
 .rl-card .rc-badge { margin-left: 0; }
 #denah-tip .rc-badge { font-size: 10.5px; }
+
+/* ---------------------------------------------------------------- Step 4 (F3): Mode Pemilik */
+#owner-panel { position: fixed; inset: 0; z-index: 440; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+#owner-panel[hidden] { display: none; }
+.op-card {
+	box-sizing: border-box; width: min(640px, 96vw); max-height: 94vh; overflow-y: auto; padding: 14px 16px 12px;
+	background: #101216; color: #fff; font-size: 13.5px; border: 1px solid rgba(255, 255, 255, 0.12);
+	border-top: 3px solid #f2c94c; border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.op-card .rm-title { color: #f2c94c; }
+.op-card button, .op-file {
+	font: inherit; font-size: 12.5px; color: #fff; padding: 5px 10px; cursor: pointer;
+	background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px;
+}
+.op-card button:hover, .op-file:hover { background: rgba(255, 255, 255, 0.15); }
+.op-card button.primary { border-color: var(--primary-color); color: var(--primary-color); font-weight: 700; }
+.op-card button.danger { border-color: #eb5757; color: #ff8a8a; }
+.op-card button:disabled { opacity: 0.4; cursor: not-allowed; }
+.op-lockbtn { margin-left: auto; margin-right: 6px; }
+.op-lockbtn:not([hidden]) + .rc-x { margin-left: 0; }
+.op-lock[hidden], .op-main[hidden], .op-lockbtn[hidden] { display: none; }
+.op-card input, .op-card select, .op-card textarea {
+	font: inherit; font-size: 13.5px; color: #fff; background: #22262c; border: 1px solid rgba(255, 255, 255, 0.2);
+	border-radius: 5px; padding: 6px 8px; color-scheme: dark; box-sizing: border-box; width: 100%;
+}
+.op-card textarea { resize: vertical; }
+.op-lock { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.op-lock label { display: flex; flex-direction: column; gap: 4px; max-width: 220px; }
+.op-lock button { align-self: flex-start; }
+.op-honest { font-size: 12px; line-height: 1.45; opacity: 0.8; background: rgba(242, 201, 76, 0.08); border: 1px solid rgba(242, 201, 76, 0.25); border-radius: 6px; padding: 8px 10px; margin: 10px 0 0; }
+.op-honest.op-small { font-size: 11px; opacity: 0.65; }
+.op-card code { font: 11.5px ui-monospace, Menlo, Consolas, monospace; background: rgba(255, 255, 255, 0.08); padding: 0 4px; border-radius: 3px; }
+.op-tabs { display: flex; gap: 6px; margin: 10px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 8px; }
+.op-tabs button.on { border-color: #f2c94c; color: #f2c94c; font-weight: 700; }
+.op-rooms { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
+.op-rooms button { display: inline-flex; align-items: center; gap: 5px; min-width: 52px; }
+.op-rooms button.on { border-color: #fff; background: rgba(255, 255, 255, 0.16); font-weight: 700; }
+.op-rooms i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.op-rooms sup { color: #f2c94c; font-size: 14px; line-height: 0; }
+.op-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.op-form label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.92; }
+.op-wide { grid-column: 1 / -1; }
+.op-fixed { grid-column: 1 / -1; font-size: 13px; }
+.op-fixed span { opacity: 0.55; font-size: 11.5px; }
+.op-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+.op-msg { font-size: 12px; min-height: 1em; }
+.op-msg.err, .op-preview.err { color: #ff8a8a; }
+.op-msg.ok { color: #7be3a4; }
+.op-msg ul { margin: 4px 0 0; padding-left: 18px; }
+.op-preview { font-size: 12px; }
+.op-preview.ok { color: #cfe9d9; }
+.op-preview a { color: var(--primary-color); }
+.op-data p { margin: 4px 0 10px; }
+.op-block { padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, 0.08); line-height: 1.45; }
+.op-file { display: inline-block; }
+.op-file input { display: none; }
+.mn-inline { font: inherit; font-size: 13px; color: #f2c94c; padding: 4px 10px; cursor: pointer; background: rgba(242, 201, 76, 0.08); border: 1px solid rgba(242, 201, 76, 0.4); border-radius: 6px; }
+.mn-inline:hover { background: rgba(242, 201, 76, 0.18); }

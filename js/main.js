@@ -40,6 +40,7 @@ import { createPostFX } from './core/postfx.js';
 import { createAO } from './render/ao.js';
 import { loadRoomStore, parseDeepLink } from './data/roomStore.js';
 import { createRoomCard } from './ui/roomCard.js';
+import { createOwnerPanel } from './ui/ownerPanel.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -72,6 +73,7 @@ let timeUI = null;
 let ao = null;
 let roomStore = null;
 let roomCard = null;
+let ownerPanel = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -272,16 +274,19 @@ const status = (s) => loading.stage(s);
         // Step 4 (F2): kartu kamar, Daftar Kamar, booking WhatsApp, plat pintu berstatus (setelah timeUI: profil cahaya)
         roomStore = await roomStorePromise;
         if (roomStore) roomCard = createRoomCard({ store: roomStore, menus, zones, world, time, denah: menus.denah, testMode: TEST_MODE });
+        // Step 4 (F3): Mode Pemilik (#admin / Pengaturan), PIN dari CONFIG.ADMIN (bukan pengaman)
+        if (roomStore && CONFIG.FEATURES.admin) ownerPanel = createOwnerPanel({ store: roomStore, menus, testMode: TEST_MODE });
         const aw = ao.warmup();
         if (aw) console.log(`[main] Shader AO (render target) disiapkan: ${aw.programs} program, ${aw.ms.toFixed(0)} ms.`);
         const warm = menus.denah.warmup();
         if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
         loading.done();
         menus.start({ room: parseDeepLink(location.search, world.roomGroups.map((rg) => rg.def.number)).room });
+        if (ownerPanel) ownerPanel.checkHash();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
