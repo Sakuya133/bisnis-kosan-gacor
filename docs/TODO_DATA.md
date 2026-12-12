@@ -60,3 +60,19 @@ Tur tidak punya data sendiri. Semua kalimatnya diisi saat tur dimulai, dari sumb
 
 Kamar yang dipakai tur ada di `TOUR_SCRIPT.ROOM` (`'01'`). Bila pemilik ingin menonjolkan kamar lain, ganti nomornya
 lalu cek jalurnya: `node tools/selftest.mjs --groups tur`.
+
+## F8 — Uji di HP asli (tim)
+
+Bukan data, tetapi sama-sama belum bisa dikerjakan AI: semua uji F8 berjalan di **emulasi** Chrome (DevTools device
+mode lewat CDP). Coba di minimal satu HP Android asli (Chrome), lalu centang:
+
+| Cek | Cara | ✓ |
+|---|---|---|
+| Mode sentuh aktif otomatis | buka situs di HP; tombol ☰ Menu, Kamera, Interaksi, joystick tampak | ☐ |
+| Joystick nyaman | jalan pelan (ibu jari dekat pusat) dan lari (ibu jari di tepi); kalau terlalu peka ubah `CONFIG.TOUCH.DEADZONE` / `RUN_FORCE` | ☐ |
+| Swipe lihat nyaman | putar kamera 180°; kalau terlalu cepat/lambat ubah `CONFIG.TOUCH.LOOK_SCALE` | ☐ |
+| Layar penuh + landscape | ketuk Mulai Tur; bar alamat hilang, layar terkunci mendatar | ☐ |
+| Ajakan putar HP | pegang HP tegak → ajakan muncul; "Lanjutkan saja" menutupnya | ☐ |
+| fps | Pengaturan → Tampilkan FPS, jalan dari halaman ke kamar 01; catat model HP + fps di laporan | ☐ |
+| Panas & baterai | main 10 menit; catat bila HP panas atau fps turun | ☐ |
+| Booking WhatsApp dari HP | kartu kamar → Booking → aplikasi WhatsApp terbuka (bukan web) | ☐ |

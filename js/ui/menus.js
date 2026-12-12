@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { getSettings, updateSettings, SETTINGS_DEFAULTS } from '../core/settings.js';
-import { currentModal, openModal, closeModal, lockPointer, unlockPointer } from './uiState.js';
-import { CREDITS, CONTROL_HINTS } from '../data/credits.js';
+import { currentModal, openModal, closeModal, lockPointer, unlockPointer, isTouchMode } from './uiState.js';
+import { CREDITS, CONTROL_HINTS, TOUCH_HINTS } from '../data/credits.js';
 import { createDenah } from './denah.js';
 
 // Menu (Fase I): menu utama di atas scene yang berputar pelan, menu jeda (Esc), Pengaturan, Kredit, Denah 3D,
@@ -21,8 +21,10 @@ const SELF_ESC = new Set(['custom', 'waktu', 'kamar', 'daftar', 'pemilik', 'sus'
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function hintsHtml() {
-    return `<div class="mn-hints"><div class="mn-hints-title">Kontrol</div>${CONTROL_HINTS
+    // Step 4 (F8): dua daftar; CSS menampilkan yang sesuai (body.touch → petunjuk layar sentuh)
+    const list = (rows, cls, title) => `<div class="mn-hints ${cls}"><div class="mn-hints-title">${title}</div>${rows
         .map(([k, v]) => `<div class="mn-hint"><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('')}</div>`;
+    return list(CONTROL_HINTS, 'mn-hints-desk', 'Kontrol') + (CONFIG.FEATURES.touch ? list(TOUCH_HINTS, 'mn-hints-touch', 'Kontrol layar sentuh') : '');
 }
 
 function creditsHtml() {
@@ -101,10 +103,13 @@ export function createMenus(ctx) {
                 <div class="mn-note" data-note="quality" hidden></div>
                 <label class="mn-row"><span>FOV</span>
                     <input type="range" data-set="fov" min="${C_.FOV_MIN}" max="${C_.FOV_MAX}" step="1"><output data-out="fov"></output></label>
-                <label class="mn-row"><span>Sensitivitas mouse</span>
+                <label class="mn-row"><span>Sensitivitas mouse / usap</span>
                     <input type="range" data-set="sensitivity" min="${M.SENS_MIN}" max="${M.SENS_MAX}" step="${M.SENS_STEP}"><output data-out="sensitivity"></output></label>
                 <label class="mn-row mn-check"><span>Head-bob (first person)</span><input type="checkbox" data-set="headBob"></label>
                 <label class="mn-row mn-check"><span>Tampilkan FPS</span><input type="checkbox" data-set="showFps"></label>
+                ${CONFIG.FEATURES.touch ? `<label class="mn-row" title="Otomatis: aktif di perangkat dengan layar sentuh sebagai penunjuk utama (HP/tablet)"><span>Kontrol layar sentuh</span>
+                    <select data-set="touchMode"><option value="auto">Otomatis</option><option value="on">Nyala</option><option value="off">Mati</option></select></label>
+                <div class="mn-note" data-note="touch" hidden>Mode sentuh: kualitas mulai dari Rendah, resolusi 1×, AO &amp; berkas cahaya mati.</div>` : ''}
                 <div class="mn-sub">Pencahayaan, waktu &amp; cuaca</div>
                 <label class="mn-row mn-check"><span>Berkas cahaya matahari</span><input type="checkbox" data-set="shafts"></label>
                 <label class="mn-row mn-check" title="env map: pantulan & cahaya sekitar dari langit"><span>Pantulan langit</span><input type="checkbox" data-set="envMap"></label>
@@ -287,6 +292,7 @@ export function createMenus(ctx) {
         $set('sensitivity').value = s.sensitivity;
         $set('headBob').checked = !!s.headBob;
         $set('showFps').checked = !!s.showFps;
+        if ($set('touchMode')) { $set('touchMode').value = s.touchMode; root.querySelector('[data-note="touch"]').hidden = !isTouchMode(); }
         // Step 3 (L7): pencahayaan — preset Rendah mengunci berkas cahaya & env map (mati)
         const P = quality.preset;
         $set('shafts').checked = !!s.shafts && P.shafts !== false;
@@ -317,6 +323,7 @@ export function createMenus(ctx) {
         if (k === 'quality') quality.apply(e.target.value);
         else if (k === 'headBob' || k === 'showFps' || k === 'shafts' || k === 'envMap' || k === 'ao') updateSettings({ [k]: e.target.checked });
         else if (k === 'shadowMap' || k === 'timeSpeed') updateSettings({ [k]: +e.target.value });
+        else if (k === 'touchMode') { updateSettings({ touchMode: e.target.value }); if (self.onTouchMode) self.onTouchMode(e.target.value); }
         else return;
         syncSettings();
     });
@@ -354,7 +361,7 @@ export function createMenus(ctx) {
         requestLock();
     });
     function updateBlocker() {
-        const want = !test && mode === 'play' && !currentModal() && !document.pointerLockElement
+        const want = !test && !isTouchMode() && mode === 'play' && !currentModal() && !document.pointerLockElement
             && !blockerDismissed && performance.now() > lockPendingUntil;
         if (blocker.hidden === want) blocker.hidden = !want;
     }
@@ -432,6 +439,7 @@ export function createMenus(ctx) {
         onOwner: null,          // Step 4 (F3): ownerPanel
         onSus: null,            // Step 4 (F4): kuesioner SUS
         onCinematic: null,      // Step 4 (F5): tur sinematik / rekam tur
+        onTouchMode: null,      // Step 4 (F8): Pengaturan → Kontrol layar sentuh berubah
     };
     return self;
 }

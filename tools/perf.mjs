@@ -12,6 +12,8 @@
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
 // --init menjalankan JS sebelum halaman dimuat (mis. localStorage kustomisasi kamar 'kos.custom.v1').
 // --weather cerah|berawan|hujan|badai (Step 4 F7): set cuaca seketika setelah halaman siap (permukaan basah penuh).
+// --mobile (Step 4 F8): emulasi HP layar sentuh (mobile: true + touch → (pointer: coarse)); pakai bersama --w/--h/--dpr,
+//   mis. --mobile --w 844 --h 390 --dpr 3. Tanpa --quality game memilih preset mode sentuh sendiri (Rendah, DPR 1).
 // Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
 // Untuk tiap pose: fps rAF rata-rata (tanpa --vsync: frame berurutan tanpa batas; dengan --vsync: maks 60), waktu render+gl.finish (ms),
 // draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
@@ -72,10 +74,13 @@ const DRIVER = `(async () => {
 
 const W = +opt('--w', 1920), H = +opt('--h', 1080), DPR = +opt('--dpr', 1.25);
 const VSYNC = argv.includes('--vsync');
+const MOBILE = argv.includes('--mobile');
 const browser = await launchChrome({ port: 9351, gpu: GPU, width: W, height: H, vsync: VSYNC });
 const page = await browser.newPage();
 await page.init();
-await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile: false });
+await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile: MOBILE,
+    ...(MOBILE ? { screenOrientation: W > H ? { type: 'landscapePrimary', angle: 90 } : { type: 'portraitPrimary', angle: 0 } } : {}) });
+if (MOBILE) await page.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 if (QUALITY) {
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { const k = 'kos.settings.v1'; const s = JSON.parse(localStorage.getItem(k) || '{}'); s.quality = ${JSON.stringify(QUALITY)}; localStorage.setItem(k, JSON.stringify(s)); } catch (e) {}` });
 }
@@ -152,7 +157,7 @@ for (const pose of POSES) {
     }
 }
 const errors = page.errors();
-console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, vsync: VSYNC, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
+console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}${MOBILE ? ' mobile+touch' : ''}`, vsync: VSYNC, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
 console.log(`\npreset: ${results[0] && results[0].quality} · pixel ratio ${results[0] && results[0].pixelRatio}`);
 const withJam = results.some((r) => r.jam !== null);
 console.log(`| Pose |${withJam ? ' jam |' : ''} fps (rAF) | render ms (med/p90) | draw calls | segitiga | PointLight aktif | lampu total | zona (kamar berperabot) | CPU ms/frame |`);

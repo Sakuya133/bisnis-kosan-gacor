@@ -463,6 +463,22 @@ export const CONFIG = {
         },
     },
 
+    // ---------------------------------------------------------------- Step 4 (F8): kontrol layar sentuh (HP/tablet)
+    // Aktif bila matchMedia('(pointer: coarse)') (atau Pengaturan → Kontrol layar sentuh: Nyala, atau ?sentuh di URL).
+    TOUCH: {
+        QUERY: '(pointer: coarse)',
+        PRESET: 'rendah',              // preset awal di perangkat sentuh (pilihan pengguna disimpan terpisah: touchQuality)
+        // dipaksa selama mode sentuh, apa pun presetnya: pixel ratio tepat 1 (HP DPR 2–3 → 1; Rendah desktop 0,8 → 1,
+        // layar HP kecil sehingga 1× tetap murah dan teks/garis tidak kabur), AO & berkas cahaya mati
+        OVERRIDE: { dprCap: 1, ao: 'off', shafts: false },
+        JOYSTICK: { SIZE: 110, COLOR: 'rgba(255,255,255,0.9)', FADE_MS: 120, REST_OPACITY: 0.55 },
+        MOVE_ZONE: { W: 0.42, H: 0.62 },   // zona joystick kiri bawah (fraksi layar)
+        DEADZONE: 0.12,                // |vektor| di bawah ini = diam
+        RUN_FORCE: 0.92,               // |vektor| ≥ ini = lari (ibu jari di tepi lingkaran)
+        LOOK_SCALE: 1.6,               // swipe (px) × LOOK_SCALE × sensitivitas mouse
+        TAP_MS: 220, TAP_PX: 10,       // sentuhan singkat di zona lihat = ketuk (tidak memutar kamera)
+    },
+
     // ---------------------------------------------------------------- Step 4 (F7): cuaca
     // Analisis matahari & pengukur terang Step 3 (L6) TETAP mengasumsikan langit cerah: selama pengukuran, cuaca
     // dinetralkan (lihat js/weather/weather.js).

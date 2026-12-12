@@ -10,10 +10,13 @@ export function createQuality({ renderer, camera, sun, world }) {
     const R = CONFIG.RENDER;
     const DR = R.DYNAMIC_RES;
     let name = getSettings().quality;
-    let preset = CONFIG.QUALITY.PRESETS[name];
+    let preset = CONFIG.QUALITY.PRESETS[name];      // = merged(name) setelah override dipasang
     let scale = 1;
     let dynamic = true;
     let locked = null;          // Step 4 (F5): pixel ratio dikunci selama merekam video (null = bebas)
+    let override = null;        // Step 4 (F8): nilai yang dipaksa di atas preset (mode sentuh: DPR 1, AO & berkas mati)
+    let persistKey = 'quality'; // Step 4 (F8): mode sentuh menyimpan pilihannya di 'touchQuality'
+    const merged = (n) => (override ? { ...CONFIG.QUALITY.PRESETS[n], ...override } : CONFIG.QUALITY.PRESETS[n]);
     let lowT = 0, highT = 0, acc = 0, frames = 0, fps = 60;
     const listeners = [];
 
@@ -32,7 +35,7 @@ export function createQuality({ renderer, camera, sun, world }) {
     function apply(newName, { persist = true } = {}) {
         if (!CONFIG.QUALITY.PRESETS[newName]) return;
         name = newName;
-        preset = CONFIG.QUALITY.PRESETS[name];
+        preset = merged(name);
         scale = Math.max(preset.dynMin, Math.min(DR.MAX, scale));
         applyPixelRatio();
         // bayangan matahari
@@ -50,7 +53,7 @@ export function createQuality({ renderer, camera, sun, world }) {
         // material perlu dikompilasi ulang bila status bayangan berubah
         world.root.traverse((o) => { if (o.isMesh && o.material && !Array.isArray(o.material)) o.material.needsUpdate = true; });
         requestShadowUpdate();
-        if (persist) updateSettings({ quality: name });
+        if (persist) updateSettings({ [persistKey]: name });
         for (const fn of listeners) fn(name, preset);
     }
 
@@ -78,6 +81,13 @@ export function createQuality({ renderer, camera, sun, world }) {
     const q = {
         // Step 4 (F5): kunci pixel ratio (mis. 1 untuk video 1920×1080); null = kembali ke preset × skala dinamis
         lockPixelRatio(pr) { locked = pr === null || pr === undefined ? null : +pr; applyPixelRatio(); },
+        // Step 4 (F8): override di atas preset (null = lepas); key = setting tempat pilihan preset disimpan
+        setOverride(o, { key = 'quality', name: n = name } = {}) {
+            override = o ? { ...o } : null;
+            persistKey = key;
+            apply(n, { persist: false });
+        },
+        get override() { return override; },
         get lockedPixelRatio() { return locked; },
         get name() { return name; },
         get preset() { return preset; },

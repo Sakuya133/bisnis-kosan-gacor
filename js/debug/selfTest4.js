@@ -12,6 +12,9 @@ import { getSettings, updateSettings } from '../core/settings.js';
 import { runTourTests } from '../tour/__tests__.js';
 import { TOUR_SCRIPT } from '../data/tourScript.js';
 import { formatHarga } from '../data/roomStore.js';
+import { runTouchTests } from '../input/__tests__.js';
+import { rectsOverlap, touchPresetName } from '../input/touchMath.js';
+import { isTouchMode } from '../ui/uiState.js';
 
 // Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
 const nextFrames = (n = 1) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
@@ -1117,6 +1120,209 @@ async function testTour(kos) {
     return out;
 }
 
+// ---------------------------------------------------------------- F8: kontrol layar sentuh (HP)
+// Chrome uji memakai mouse (pointer: fine), jadi mode sentuh dinyalakan lewat Pengaturan → Nyala. Joystick & swipe diuji
+// dengan PointerEvent sintetis (pointerType 'touch') ke zona yang sama yang dipakai jari; uji ujung-ke-ujung dengan
+// Input.dispatchTouchEvent di emulasi HP ada di laporan (docs/STEP4_REPORT.md, F8).
+async function testHp(kos) {
+    const out = [];
+    const tc = kos.touch;
+    if (!tc) { out.push({ name: 'Kontrol sentuh dibuat bila FEATURES.touch aktif', pass: !CONFIG.FEATURES.touch, detail: 'tidak ada kos.touch' }); return out; }
+    for (const r of runTouchTests()) out.push({ ...r, name: `[unit] ${r.name}` });
+    const { menus, quality, renderer, interaction, zones } = kos;
+    const P = kos.player;
+    const sel = menus.root.querySelector('[data-set="touchMode"]');
+    const s0 = { ...getSettings() };
+    const q0 = quality.name;
+    const pr0 = renderer.getPixelRatio();
+    const fs0 = tc.api.requestFullscreen;
+    const setMode = (v) => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height }; };
+    const ptr = (el, type, x, y, id = 41) => el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, cancelable: true, composed: true, pointerId: id, pointerType: 'touch', isPrimary: true,
+        clientX: x, clientY: y, screenX: x, screenY: y, button: type === 'pointermove' ? -1 : 0, buttons: type === 'pointerup' ? 0 : 1, pressure: type === 'pointerup' ? 0 : 0.5,
+    }));
+    const feet = () => { const f = P.getState().feet; return { x: f.x, z: f.z }; };
+    try {
+        // 1. desktop: mati, tanpa override
+        const desk = { active: tc.active, body: document.body.classList.contains('touch'), hidden: tc.root.hidden, ov: quality.override, lock: isTouchMode() };
+        out.push({ name: 'Desktop (pointer: fine, Pengaturan Otomatis): mode sentuh mati, tanpa override kualitas, tombol sentuh tersembunyi',
+            pass: s0.touchMode === 'auto' && !matchMedia(CONFIG.TOUCH.QUERY).matches && !desk.active && !desk.body && desk.hidden && desk.ov === null && !desk.lock && !!sel,
+            detail: `touchMode ${s0.touchMode}, preset ${q0}, pixel ratio ${pr0}` });
+
+        // 2. Pengaturan → Nyala: preset Rendah + DPR ≤ 1, AO & berkas mati, pointer lock tidak dipakai, setelan desktop utuh
+        setMode('on');
+        await nextFrames(3);
+        const want = touchPresetName(getSettings());
+        const on = { active: tc.active, body: document.body.classList.contains('touch'), name: quality.name, pr: renderer.getPixelRatio(),
+            ao: kos.ao.enabled, aoMode: kos.ao.mode, shafts: kos.lightingSys.shafts.enabled, lock: isTouchMode(), deskQ: getSettings().quality,
+            ui: !tc.root.hidden, blocker: menus.blocker.hidden, joy: !!tc.manager };
+        out.push({ name: 'Mode sentuh nyala: preset Rendah, pixel ratio ≤ 1, AO & berkas cahaya mati, tanpa pointer lock/penghalang, joystick dibuat',
+            pass: on.active && on.body && on.name === want && want === 'rendah' && on.pr <= 1 + 1e-6 && !on.ao && on.aoMode === 'off' && !on.shafts
+                && on.lock && on.deskQ === q0 && on.ui && on.blocker && on.joy && getSettings().touchMode === 'on',
+            detail: `preset ${on.name}, pixel ratio ${on.pr.toFixed(2)}, AO ${on.aoMode}, berkas ${on.shafts ? 'NYALA' : 'mati'}, setelan desktop tetap ${on.deskQ}` });
+
+        // 3. pilihan preset di mode sentuh disimpan terpisah; override tetap berlaku di preset tinggi
+        quality.apply('tinggi');
+        await nextFrames(2);
+        const hi = { name: quality.name, tq: getSettings().touchQuality, q: getSettings().quality, pr: renderer.getPixelRatio(), ao: quality.preset.ao, sh: quality.preset.shafts };
+        quality.apply('rendah');
+        await nextFrames(1);
+        out.push({ name: 'Ganti kualitas di mode sentuh: tersimpan di touchQuality (setelan desktop tidak berubah), DPR 1 & AO/berkas mati tetap dipaksa',
+            pass: hi.name === 'tinggi' && hi.tq === 'tinggi' && hi.q === q0 && hi.pr <= 1 + 1e-6 && hi.ao === 'off' && hi.sh === false && getSettings().touchQuality === 'rendah',
+            detail: `Tinggi di HP: touchQuality ${hi.tq}, quality ${hi.q}, pixel ratio ${hi.pr.toFixed(2)}, ao ${hi.ao}` });
+
+        // 4. joystick (nipplejs) → jalan maju searah kamera
+        menus.startTour();
+        P.respawn();
+        await nextFrames(20);
+        const mz = rect(tc.moveZone);
+        const cx = mz.left + mz.w * 0.35, cy = mz.bottom - mz.h * 0.35;
+        const yaw = P.getState().yaw;
+        const f0 = feet();
+        ptr(tc.moveZone, 'pointerdown', cx, cy);
+        for (let i = 1; i <= 6; i++) { ptr(document, 'pointermove', cx, cy - i * 9); await nextFrames(1); }
+        const an = P.getAnalogMove();
+        await nextFrames(45);
+        const f1 = feet();
+        ptr(document, 'pointerup', cx, cy - 54);
+        await nextFrames(2);
+        const anEnd = P.getAnalogMove();
+        const dx = f1.x - f0.x, dz = f1.z - f0.z, dist = Math.hypot(dx, dz);
+        const fwd = dist > 0 ? (dx * -Math.sin(yaw) + dz * -Math.cos(yaw)) / dist : 0;
+        out.push({ name: 'Joystick kiri (nipplejs): dorong ke atas → pemain jalan maju searah kamera; lepas → berhenti',
+            pass: an.y > 0.5 && Math.abs(an.x) < 0.05 && dist > 0.5 && fwd > 0.9 && anEnd.x === 0 && anEnd.y === 0 && tc.state.moves > 0,
+            detail: `vektor (${an.x.toFixed(2)}, ${an.y.toFixed(2)}), ${dist.toFixed(2)} m, kosinus arah ${fwd.toFixed(3)}` });
+
+        // 5. swipe zona kanan → lihat (sama dengan mouse × LOOK_SCALE); ketuk singkat tidak memutar
+        const lz = rect(tc.lookZone);
+        const lx = lz.left + lz.w * 0.7, ly = lz.top + lz.h * 0.4;
+        const before = P.getState();
+        ptr(tc.lookZone, 'pointerdown', lx, ly, 42);
+        for (let i = 1; i <= 5; i++) ptr(tc.lookZone, 'pointermove', lx + i * 10, ly + i * 2, 42);
+        ptr(tc.lookZone, 'pointerup', lx + 50, ly + 10, 42);
+        const after = P.getState();
+        const sens = CONFIG.CAMERA.MOUSE_SENSITIVITY * (getSettings().sensitivity || 1) * CONFIG.TOUCH.LOOK_SCALE;
+        const expYaw = -50 * sens, dYaw = after.yaw - before.yaw, dPitch = after.pitch - before.pitch;
+        const taps0 = tc.state.taps;
+        ptr(tc.lookZone, 'pointerdown', lx, ly, 43);
+        ptr(tc.lookZone, 'pointerup', lx + 2, ly + 1, 43);
+        const tapYaw = P.getState().yaw;
+        out.push({ name: 'Swipe kanan: geser 50 px → yaw berubah = 50 × sensitivitas mouse × LOOK_SCALE; ketuk singkat dihitung ketuk, kamera diam',
+            pass: Math.abs(dYaw - expYaw) < 1e-6 && dPitch < 0 && tc.state.taps === taps0 + 1 && tapYaw === after.yaw,
+            detail: `Δyaw ${dYaw.toFixed(4)} (harap ${expYaw.toFixed(4)}), Δpitch ${dPitch.toFixed(4)}` });
+
+        // 6. tombol: Interaksi (label kata kerja, = E), Kamera (= V), kontekstual, Menu
+        closeAllDoors(kos);
+        kos.setPose(kos.denah.doorPose('01'));
+        await nextFrames(6);
+        const btn = (k) => tc.root.querySelector(`[data-tc="${k}"]`);
+        const it = interaction.current;
+        const label = btn('interact').textContent, ready = btn('interact').classList.contains('ready');
+        const door = kos.world.doors.find((d) => d.kind === 'room' && d.roomNumber === '01');
+        btn('interact').click();
+        await nextFrames(2);
+        const opened = door.target === 1;
+        const v0 = P.getState().viewMode;
+        btn('camera').click();
+        await nextFrames(2);
+        const v1 = P.getState().viewMode;
+        btn('camera').click();
+        await nextFrames(2);
+        const ctxOut = btn('context').textContent;
+        btn('context').click();
+        await nextFrames(2);
+        const panel = currentModal();
+        await nextFrames(1);
+        const hiddenOnModal = tc.root.hidden;
+        if (kos.timeUI) kos.timeUI.closePanel();
+        await nextFrames(1);
+        const r1 = kos.zones.rooms.find((r) => r.rg.def.number === '01');
+        const c1 = r1.box.getCenter(new THREE.Vector3());
+        kos.setPose({ x: c1.x, y: r1.box.min.y + 0.3, z: c1.z, yaw: P.getState().yaw });
+        await nextFrames(4);
+        const ctxIn = btn('context').textContent;
+        btn('context').click();
+        await nextFrames(2);
+        const detail = kos.roomCard ? kos.roomCard.detailRoom : null;
+        const detailModal = currentModal();
+        if (kos.roomCard) kos.roomCard.closeDetail({ restore: false });
+        await nextFrames(1);
+        btn('menu').click();
+        await nextFrames(1);
+        const pause = menus.screen;
+        const hiddenOnPause = tc.root.hidden;
+        menus.resume();
+        await nextFrames(2);
+        out.push({ name: 'Tombol: Interaksi = E (label "Buka pintu kamar", membuka pintu), Kamera = V, kontekstual Waktu ↔ Kamar 0N (kontrol sembunyi selama panel), Menu → jeda',
+            pass: !!it && /^Buka pintu/.test(label) && ready && opened && v1 !== v0 && P.getState().viewMode === v0 && ctxOut === 'Waktu' && panel === 'waktu' && hiddenOnModal
+                && ctxIn === 'Kamar 01' && detail === '01' && !!detailModal && pause === 'pause' && hiddenOnPause && !tc.root.hidden,
+            detail: `"${label}", pintu ${opened ? 'terbuka' : 'TIDAK'}, kamera ${v0}→${v1}, luar "${ctxOut}"→${panel}, dalam "${ctxIn}"→${detail}, menu → ${pause}` });
+
+        // 7. tata letak: kartu kamar pindah dari kiri bawah, tidak menabrak joystick/tombol/jam; tombol ≥ 44 px
+        kos.roomCard.showMini('01');
+        await nextFrames(2);
+        const card = rect(document.getElementById('room-card'));
+        const others = { joystick: rect(tc.moveZone), tombol: rect(tc.root.querySelector('.tc-cluster')), menu: rect(btn('menu')), jam: rect(document.getElementById('time-hud')) };
+        const hits = Object.entries(others).filter(([, r]) => rectsOverlap(card, r)).map(([k]) => k);
+        const small = ['interact', 'camera', 'context', 'menu'].filter((k) => { const r = rect(btn(k)); return r.w < 44 || r.h < 42; });
+        const ta = [getComputedStyle(renderer.domElement).touchAction, getComputedStyle(tc.lookZone).touchAction, getComputedStyle(tc.moveZone).touchAction];
+        const pos = [getComputedStyle(tc.moveZone).position, getComputedStyle(tc.lookZone).position];
+        out.push({ name: 'Tata letak sentuh: kartu kamar ke kanan atas (tidak menabrak joystick, tombol, Menu, jam), tombol ≥ 44 px, touch-action none, zona non-static',
+            pass: card.w > 0 && card.left > window.innerWidth / 2 && hits.length === 0 && small.length === 0 && ta.every((v) => v === 'none') && pos.every((v) => v !== 'static'),
+            detail: `kartu (${Math.round(card.left)}, ${Math.round(card.top)})–(${Math.round(card.right)}, ${Math.round(card.bottom)})${hits.length ? ', menabrak ' + hits.join(', ') : ''}; touch-action ${ta.join('/')}` });
+        kos.roomCard.hideMini();
+
+        // 8. modal / tur sinematik: kontrol sentuh tidak bekerja; layar penuh diminta saat Mulai Tur dari menu
+        const calls = [];
+        tc.api.requestFullscreen = () => { calls.push(1); return Promise.resolve(false); };
+        menus.openPause();
+        await nextFrames(1);
+        const yawP = P.getState().yaw;
+        ptr(tc.lookZone, 'pointerdown', lx, ly, 44);
+        ptr(tc.lookZone, 'pointermove', lx + 40, ly, 44);
+        ptr(tc.lookZone, 'pointerup', lx + 40, ly, 44);
+        const blockedLook = P.getState().yaw === yawP;
+        menus.root.querySelector('[data-action="resume"]').click();
+        await nextFrames(2);
+        let cineHidden = null;
+        if (kos.cinematic) {
+            kos.cinematic.start({ record: false });
+            await nextFrames(3);
+            cineHidden = tc.root.hidden;
+            await kos.cinematic.skip();
+            if (kos.susForm && kos.susForm.isOpen) kos.susForm.hide({ restore: false });
+            await nextFrames(2);
+            menus.startTour();
+            await nextFrames(2);
+        }
+        out.push({ name: 'Menu jeda/modal memblokir swipe; tombol Lanjut meminta layar penuh + landscape; tur sinematik menyembunyikan kontrol sentuh',
+            pass: blockedLook && calls.length >= 1 && (cineHidden === null || cineHidden === true) && !tc.root.hidden,
+            detail: `swipe saat jeda ${blockedLook ? 'diabaikan' : 'MEMUTAR'}, permintaan layar penuh ${calls.length}×, tur → kontrol ${cineHidden ? 'tersembunyi' : 'TAMPAK'}` });
+
+        // 9. Pengaturan → Mati: semua dipulihkan (preset desktop, pixel ratio, kelas, joystick)
+        setMode('off');
+        await nextFrames(3);
+        const offS = { active: tc.active, body: document.body.classList.contains('touch'), name: quality.name, ov: quality.override, joy: !!tc.manager,
+            lock: isTouchMode(), hidden: tc.root.hidden, an: P.getAnalogMove() };
+        out.push({ name: 'Pengaturan → Mati: preset desktop & pixel ratio kembali, override & joystick dilepas, pointer lock dipakai lagi',
+            pass: !offS.active && !offS.body && offS.name === q0 && offS.ov === null && !offS.joy && !offS.lock && offS.hidden && offS.an.x === 0 && offS.an.y === 0,
+            detail: `preset ${offS.name}, pixel ratio ${renderer.getPixelRatio().toFixed(2)}` });
+    } finally {
+        tc.api.requestFullscreen = fs0;
+        updateSettings({ touchMode: s0.touchMode, touchQuality: s0.touchQuality });
+        if (tc.active) tc.disable();
+        if (quality.name !== q0) quality.apply(q0, { persist: false });
+        if (kos.roomCard) { kos.roomCard.closeDetail({ restore: false }); kos.roomCard.hideMini(); }
+        if (kos.timeUI) kos.timeUI.closePanel();
+        if (menus.screen) menus.resume();
+        closeAllDoors(kos);
+        P.respawn();
+        await nextFrames(2);
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
@@ -1125,6 +1331,7 @@ export const TESTS4 = {
     sus: (kos) => testSus(kos),
     cuaca: (kos) => testWeather(kos),
     tur: (kos) => testTour(kos),
+    hp: (kos) => testHp(kos),
 };
 
 export { nextFrames };

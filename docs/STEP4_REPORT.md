@@ -823,3 +823,155 @@ dan salinan frame ke stream.
 - **Audio di video belum teruji:** di Chrome headless `AudioContext` tidak pernah `running`, jadi track audio tidak
   pernah dipasang.
 
+
+## Fase F8 — Kontrol HP (layar sentuh) — PASS (emulasi); HP Android asli: BELUM DIUJI
+
+Di perangkat yang penunjuk utamanya layar sentuh, tur bisa dijalankan tanpa keyboard dan mouse. Semua gambar diambil dari
+**emulasi** HP landscape 844×390 @ DPR 3 di Chrome (CDP `Emulation.setDeviceMetricsOverride` `mobile: true` +
+`setTouchEmulationEnabled`, sama dengan DevTools device mode). Gambar diperkecil 50%.
+
+| | |
+|---|---|
+| ![Menu utama di HP: petunjuk kontrol sentuh](img/f8_menu.png) | ![Joystick kiri ditahan: jalan maju](img/f8_joystick.png) |
+| ![Di depan pintu: tombol Interaksi berlabel "Buka pintu kamar"](img/f8_pintu.png) | ![Di dalam kamar: kartu kamar pindah ke kanan atas, tombol "Kamar 01"](img/f8_kamar.png) |
+| ![Tombol "Kamar 01" → kartu detail (bisa digulir)](img/f8_detail.png) | ![☰ Menu → menu jeda](img/f8_pause.png) |
+| ![Pengaturan: Kontrol layar sentuh](img/f8_settings.png) | ![HP tegak: ajakan memutar ke landscape](img/f8_potret.png) |
+
+### Kapan aktif (`js/input/touchMath.js`)
+
+- **Otomatis:** `matchMedia('(pointer: coarse)')`. Laptop layar sentuh dengan touchpad tetap `fine`, jadi tidak ikut
+  berubah.
+- **Pengaturan → Kontrol layar sentuh:** Otomatis / Nyala / Mati (`settings.touchMode`). Bila mode Otomatis, perubahan
+  media query (mis. membuka DevTools device mode) diikuti tanpa muat ulang.
+- **`?sentuh` di URL** memaksa nyala, untuk mencoba di laptop.
+- **`CONFIG.FEATURES.touch = false`** mematikan semuanya.
+
+### Grafis di HP (`quality.setOverride`)
+
+- **Preset awal Rendah** (`CONFIG.TOUCH.PRESET`). Preset sudah dipilih di `sceneSetup.js` sebelum renderer dibuat,
+  karena antialias tidak bisa diubah setelahnya.
+- **Override di atas preset apa pun** (`CONFIG.TOUCH.OVERRIDE`): pixel ratio tepat **1** (HP biasanya DPR 2–3), AO
+  `off`, berkas cahaya mati. Override dipasang lewat `quality.setOverride()`, jadi semua modul yang mendengar
+  `quality.onChange` (AO, berkas, env map, menu) ikut tanpa kode khusus.
+  - Preset Rendah desktop sendiri memakai pixel ratio 0,8. Di HP dinaikkan ke 1, karena layar HP kecil (844×390 CSS
+    px = 0,33 MP, sedangkan desktop 1920×1080 × 0,8² = 1,3 MP) dan teks/garis model jadi tidak kabur.
+- **Pilihan kualitas di HP disimpan terpisah** (`settings.touchQuality`). Memilih Tinggi di HP tidak mengubah setelan
+  laptop, dan override tetap berlaku.
+- **Kartu profil cahaya** (Step 3) tidak muncul otomatis di HP: kartu itu ditambah kartu kamar menutupi sebagian
+  besar layar 390 px. Ringkasan cahaya tetap ada di kartu detail kamar (tombol **Kamar 0N**).
+- **Pointer lock tidak dipakai.** `lockPointer()` jadi no-op dan penghalang "Klik untuk melanjutkan" tidak muncul.
+
+### Kontrol (`js/input/touch.js`)
+
+- **Joystick nipplejs 1.0.4**, mode `dynamic`, di zona kiri bawah (42% × 62% layar, `position: absolute`, karena
+  nipplejs butuh zona non-static).
+  - Muncul di mana ibu jari menyentuh. Lingkaran putus-putus menandai zona saat belum disentuh.
+  - Vektor joystick → `player.setAnalogMove(x, y, run)`. Gerak analog ini masuk ke jalur yang sama dengan WASD di
+    `controls()`.
+  - Zona mati 0,12, lalu besar vektor diskalakan ulang ke 0..1, jadi ibu jari dekat pusat = jalan pelan.
+  - Ibu jari di tepi (|v| ≥ 0,92) = lari.
+- **Swipe lihat:** pointer events di bagian layar lain → `applyLookDelta(dx × LOOK_SCALE, dy × LOOK_SCALE)`. Fungsi
+  ini sama dengan mouse, jadi slider Sensitivitas ikut berlaku.
+  - Multi-touch: joystick dan swipe bisa bersamaan (pointer id terpisah).
+  - Sentuhan singkat (≤ 220 ms, ≤ 10 px) dihitung ketukan dan tidak memutar kamera.
+- **Tombol** (≥ 48 px, kanan bawah, jauh dari joystick):
+  - **Interaksi** = E. Labelnya kata kerja sasaran dari `interaction.hintText`, mis. "Buka pintu kamar", "Saklar lampu
+    kamar 01", dan menyala hijau bila ada sasaran.
+  - **Kamera** = V.
+  - **Kontekstual:** "Waktu" (panel waktu, = T) di luar kamar; "Kamar 0N" (kartu detail + booking, = B) di dalam kamar.
+  - **☰ Menu** (kiri atas) = Esc → menu jeda.
+- **Selama menu, modal (panel waktu, kartu detail, kustomisasi, SUS), atau tur sinematik:** kontrol disembunyikan,
+  input diabaikan, dan gerak analog dinolkan saat modal dibuka. Petunjuk tombol keyboard di bawah panel disembunyikan.
+- **Layar:**
+  - `touch-action: none` di canvas dan zona kontrol;
+  - `overscroll-behavior: none`;
+  - kartu yang bisa digulir tetap bisa digeser dengan jari (`pan-y`).
+  - Ketuk **Mulai Tur / Lanjut / Tur Sinematik** → `requestFullscreen()` + `screen.orientation.lock('landscape')`
+    (keduanya butuh gesture; gagal diam-diam di browser yang tidak mendukung, mis. Safari iPhone).
+  - **HP tegak** → layar ajakan memutar HP. "Lanjutkan saja" menutupnya.
+- **Tata letak HUD sentuh:**
+  - kartu kamar ringkas pindah dari kiri bawah (tempat joystick) ke **kanan atas** di bawah jam;
+  - jam tanpa tanggal & kecepatan;
+  - petunjuk "E — …", panel debug lil-gui, dan panel performa disembunyikan;
+  - menu utama dan jeda menampilkan **petunjuk kontrol sentuh**, bukan daftar tombol keyboard;
+  - di layar pendek (≤ 480 px), tombol menu dibuat 2 kolom.
+
+### Pustaka
+
+- **nipplejs 1.0.4** (Yoann Moinet), lisensi **MIT**. Disalin ke `vendor/nipplejs/`: `index.mjs`, source map, README,
+  dan `LICENSE` dari repo GitHub.
+  - Diperiksa sebelum dipakai: tanpa `import`, `eval`, atau akses jaringan.
+  - sha256 `index.mjs`: `6539da3ea8457a15e1b251ddd8b418847f8eadaa62bd3a37f141877ff23c4700`.
+- Importmap: `"nipplejs": "./vendor/nipplejs/index.mjs"`. Tercatat di `js/data/credits.js` (menu Kredit).
+
+### Uji
+
+- **Selftest `--groups hp`: 13/13**, terdiri dari 4 unit dan 9 in-game. Chrome uji memakai mouse, jadi mode sentuh
+  dinyalakan lewat Pengaturan → Nyala. Joystick dan swipe diuji dengan `PointerEvent` sintetis (`pointerType: 'touch'`).
+  1. Desktop: mode sentuh mati, tanpa override.
+  2. Nyala: preset Rendah, pixel ratio ≤ 1, AO & berkas mati, tanpa pointer lock/penghalang, joystick dibuat.
+  3. Pilih Tinggi di HP → tersimpan di `touchQuality`, setelan desktop tetap, override tetap.
+  4. Joystick ke atas → maju 2,0 m searah kamera (kosinus 1,000); lepas → berhenti.
+  5. Swipe 50 px → Δyaw tepat 50 × sensitivitas × `LOOK_SCALE`; ketukan tidak memutar.
+  6. Tombol: "Buka pintu kamar" membuka pintu; Kamera third ↔ first; "Waktu" → panel waktu (kontrol sentuh
+     tersembunyi selama panel terbuka); "Kamar 01" → kartu detail; Menu → jeda.
+  7. Tata letak: kartu kamar tidak menabrak joystick, tombol, Menu, maupun jam; tombol ≥ 44 px; `touch-action: none`;
+     zona non-static.
+  8. Swipe diabaikan saat menu jeda; tombol Lanjut meminta layar penuh; tur sinematik menyembunyikan kontrol.
+  9. Pengaturan → Mati: semuanya kembali seperti semula.
+- **Ujung-ke-ujung di emulasi HP** (skrip CDP `Input.dispatchTouchEvent`, sentuhan asli browser):
+  - **joystick:** maju 5,5 m dalam 1,2 s, vektor (0, 0,86);
+  - **multi-touch:** joystick + swipe bersamaan → jalan 2,7 m sambil yaw berubah −0,31 rad;
+  - **tombol:** Kamera third → first, Menu → jeda, Lanjut → kembali tanpa penghalang;
+  - **alur nyata tanpa `?uji`:** ketuk Mulai Tur → mode `play`, `document.fullscreenElement` ada, orientasi
+    `landscape-primary`, tanpa penghalang, tanpa pointer lock;
+  - **kartu detail:** usap ke atas → `scrollTop` 0 → 215 (sampai bawah);
+  - **HP tegak (390×844):** ajakan putar tampil (`display: flex`).
+- **Regresi:** selftest semua grup **260/260**, `test.html` **46/46**, console 0 error.
+
+### Performa (`--set step3 --jam 12:00 --cool 10000`, sebelum = commit F5, sesudah = F8, server terpisah)
+
+**Desktop, Sedang, 1920×1080 @ 1,25:** mode sentuh mati, jadi tidak boleh ada perubahan. Dijalankan 4×, berselang-seling.
+Dua run pertama F5 lebih dulu, dua run berikutnya F8 lebih dulu, karena urutan pertama sempat memberi kesan F8 1–2 fps
+lebih lambat (bias urutan).
+
+| Pose | fps F5 (rata-rata 4) | fps F8 (rata-rata 4) | draw call F5 → F8 | segitiga | CPU ms/frame |
+|---|---|---|---|---|---|
+| koridor-spawn | 47,3 | 47,0 | 292 → 292 | 2.827.020 (sama) | sama (render 2,8–3,0) |
+| kamar-01 | 45,7 | 45,2 | 195 → 195 | 912.295 (sama) | sama |
+| denah-lt1 | 47,9 | 47,5 | 414 → 414 | 5.001.736 (sama) | sama |
+
+- Selisih ≤ 0,5 fps (≤ 1,1%), lebih kecil dari sebaran antar-run satu versi (F5 kamar-01: 45,0–47,4).
+- Draw call, segitiga, render ms, dan CPU per frame identik. Saat mode sentuh mati, `touch.frame()` langsung kembali
+  dan DOM kontrol sentuh `display: none`.
+
+**Emulasi HP, 844×390 @ DPR 3, `--mobile`** (rata-rata 2 run). Sebelum F8, HP diperlakukan seperti desktop: Sedang,
+pixel ratio 1,25. Sesudah F8: Rendah + override, pixel ratio 1.
+
+| Pose | F5: Sedang, PR 1,25 (fps · draw call · segitiga · render ms) | F8: Rendah, PR 1 (fps · draw call · segitiga · render ms) | fps |
+|---|---|---|---|
+| koridor-spawn | 132,8 · 296 · 2.874.962 · 1,3 | 149,7 · 236 · 1.593.346 · 0,85 | +13% |
+| kamar-01 | 122,8 · 195 · 912.295 · 1,55 | 160,7 · 184 · 912.262 · 0,7 | +31% |
+| denah-lt1 | 129,7 · 414 · 5.001.736 · 1,7 | 174,8 · 406 · 5.001.728 · 1,1 | +35% |
+
+- Angka ini dari GPU laptop (NVIDIA AD107M) dengan viewport kecil, **bukan fps HP**. Yang bisa dibaca hanya arah dan
+  besar penghematannya:
+  - piksel −36% (1055×488 → 844×390);
+  - tanpa bayangan, AO, berkas, dan env map;
+  - draw call −3% s.d. −20%.
+- fps HP asli belum diukur (daftar cek tim di `docs/TODO_DATA.md`, F8).
+
+### Batasan
+
+- **HP asli belum dicoba.** Semua uji memakai emulasi Chrome. Rasa joystick, kecepatan swipe (`LOOK_SCALE` 1,6),
+  fps, panas, dan perilaku layar penuh perlu dicek di minimal satu HP Android.
+- **iPhone/Safari:** `requestFullscreen` dan `screen.orientation.lock` tidak tersedia untuk halaman biasa. Tur tetap
+  jalan, tetapi tanpa layar penuh, dan ajakan putar HP tetap muncul saat HP tegak.
+- **Mode sentuh di tengah sesi tidak mengubah antialias.** Antialias dipilih saat renderer dibuat; keterangan "aktif
+  setelah muat ulang" di Pengaturan tetap berlaku.
+- **Lempar bola** (klik tahan-lepas di desktop) tidak punya tombol sentuh, karena bukan bagian dari tur kos.
+- **Panel lain di HP:**
+  - Panel kustomisasi kamar (tombol Interaksi ke dinding/kasur), panel waktu, kartu detail, form SUS, dan Pengaturan
+    muat di 844×390 (dicek dari screenshot emulasi; Pengaturan, kartu detail, dan SUS digulir).
+  - Petunjuk tombol keyboard di bawah panel disembunyikan di mode sentuh.
+  - Uji kegunaan dengan jari sungguhan belum dilakukan.

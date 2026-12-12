@@ -271,3 +271,19 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     - video belum ditonton di layar asli. AI hanya mengecek isi frame, ukuran, durasi, dan codec di Chrome headless;
     - jalur suara ke video **belum teruji sama sekali**, karena di headless `AudioContext` tidak pernah berjalan
       sehingga track audio tidak dipasang.
+- **Fase F8 (kontrol HP)**:
+  - **Pustaka:** AI memilih nipplejs 1.0.4 sesuai spesifikasi. Sebelum di-vendor, AI memeriksa isi paket npm:
+    - tanpa impor, `eval`, atau akses jaringan;
+    - lisensi MIT;
+    - hash `index.mjs` dicatat di laporan.
+  - **Kode:** AI menulis `js/input/touch.js` dan `js/input/touchMath.js`:
+    - deteksi `(pointer: coarse)` + Pengaturan Otomatis/Nyala/Mati + `?sentuh`;
+    - override kualitas di atas preset (`quality.setOverride`): DPR 1, AO & berkas mati;
+    - gerak analog di `player.js`; swipe lihat; tombol kontekstual;
+    - CSS layar sentuh, ajakan putar HP.
+  - **Uji:** AI menulis 4 uji unit dan 9 uji in-game (grup `hp`), plus skrip ujung-ke-ujung dengan
+    `Input.dispatchTouchEvent` di emulasi HP 844×390 @ 3.
+  - **Tata letak:** dinilai AI dari screenshot emulasi. Kartu profil cahaya Step 3 tidak dimunculkan otomatis di HP,
+    karena dua kartu sekaligus menutupi layar 390 px; ringkasannya tetap ada di kartu detail kamar.
+  - **Belum diperiksa:** **HP Android asli belum dicoba sama sekali.** AI tidak punya perangkat, jadi rasa joystick,
+    kecepatan swipe, fps, panas, dan perilaku layar penuh di browser HP masih harus dicek tim (daftar di TODO_DATA).

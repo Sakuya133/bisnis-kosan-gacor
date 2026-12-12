@@ -7,6 +7,7 @@ import {
     playerCollider, playerVelocity, playerDirection, keyStates,
     initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
     getPlayerState, getHeadPosition, setLook, respawn, setViewMode, applyLookDelta, setModelHidden,
+    setAnalogMove, getAnalogMove,
 } from './core/player.js';
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
@@ -29,7 +30,7 @@ import { createQuality } from './render/quality.js';
 import { createCameraRig } from './core/cameraRig.js';
 import { createRoomCustomizer } from './world/roomCustom.js';
 import { createCustomPanel } from './ui/customPanel.js';
-import { currentModal } from './ui/uiState.js';
+import { currentModal, setTouchMode } from './ui/uiState.js';
 import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
 import { createTimeOfDay } from './lighting/timeOfDay.js';
@@ -44,6 +45,8 @@ import { createOwnerPanel } from './ui/ownerPanel.js';
 import { createSusForm } from './ui/susForm.js';
 import { createWeather } from './weather/weather.js';
 import { createCinematic } from './tour/cinematic.js';
+import { createTouchControls } from './input/touch.js';
+import { detectTouch, touchPresetName } from './input/touchMath.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -80,6 +83,7 @@ let ownerPanel = null;
 let susForm = null;
 let weather = null;
 let cinematic = null;
+let touch = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -89,7 +93,7 @@ const kos = {
     renderer, scene, camera, probe, time, postfx,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
-    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
+    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta, setAnalogMove, getAnalogMove },
 };
 window.__kos = kos;
 
@@ -229,7 +233,11 @@ const status = (s) => loading.stage(s);
         console.log(`[main] Mesh statis digabung: ${merge.before} → ${merge.after} mesh.`);
         initShadows(renderer);
         quality = createQuality({ renderer, camera, sun: lighting.sun, world });
-        quality.apply(getSettings().quality, { persist: false });
+        // Step 4 (F8): perangkat sentuh → preset Rendah (atau pilihan sentuh pengguna) + DPR 1, AO & berkas mati
+        if (detectTouch(getSettings(), window)) {
+            setTouchMode(true);
+            quality.setOverride(CONFIG.TOUCH.OVERRIDE, { key: 'touchQuality', name: touchPresetName(getSettings()) });
+        } else quality.apply(getSettings().quality, { persist: false });
         zones = createZones(world, {
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
@@ -296,6 +304,16 @@ const status = (s) => loading.stage(s);
                 susForm, quality, setModelHidden, denah: menus.denah, collision, testMode: TEST_MODE });
             menus.onCinematic = (o) => cinematic.start(o);
         }
+        // Step 4 (F8): kontrol layar sentuh (joystick nipplejs, swipe, tombol Interaksi/Kamera/Menu/kontekstual)
+        if (CONFIG.FEATURES.touch) {
+            touch = createTouchControls({ menus, interaction, zones, roomCard, timeUI, quality, cinematic,
+                player: { setAnalogMove, applyLookDelta, getState: getPlayerState }, testMode: TEST_MODE });
+            const syncTouch = () => (detectTouch(getSettings(), window) ? touch.enable() : touch.disable());
+            menus.onTouchMode = syncTouch;
+            try { window.matchMedia(CONFIG.TOUCH.QUERY).addEventListener('change', syncTouch); } catch (e) { /* browser lama */ }
+            syncTouch();
+            if (touch.active) console.log(`[main] Mode layar sentuh: preset ${quality.preset.label}, pixel ratio ${renderer.getPixelRatio()}.`);
+        }
         const aw = ao.warmup();
         if (aw) console.log(`[main] Shader AO (render target) disiapkan: ${aw.programs} program, ${aw.ms.toFixed(0)} ms.`);
         const warm = menus.denah.warmup();
@@ -306,7 +324,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, cinematic, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, cinematic, touch, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -385,6 +403,7 @@ function animate() {
     if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
     if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (roomCard) roomCard.frame();             // kartu kamar sekali per kamar per tur (Step 4 F2)
+    if (touch) touch.frame();                   // tombol layar sentuh: label Interaksi/kontekstual (Step 4 F8)
     const touring = !!(cinematic && cinematic.active);
     if (rig && !touring && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     if (touring) cinematic.update(rawDelta);    // tur sinematik: kamera, jam, cuaca, pintu, caption (Step 4 F5)

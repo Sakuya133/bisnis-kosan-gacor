@@ -20,6 +20,9 @@ const DEFAULTS = {
     ao: true,                                   // ambient occlusion (preset Rendah selalu mati)
     // Step 4 (F7)
     weatherVolume: 60,                          // volume suara hujan & guntur (0–100)
+    // Step 4 (F8)
+    touchMode: 'auto',                          // kontrol layar sentuh: 'auto' (pointer: coarse) | 'on' | 'off'
+    touchQuality: '',                           // preset pilihan pengguna di mode sentuh ('' = CONFIG.TOUCH.PRESET)
 };
 
 let _s = null;
@@ -35,6 +38,8 @@ export function getSettings() {
         }
     } catch (e) { /* abaikan: pakai default */ }
     if (!CONFIG.QUALITY.PRESETS[_s.quality]) _s.quality = DEFAULTS.quality;
+    if (!['auto', 'on', 'off'].includes(_s.touchMode)) _s.touchMode = DEFAULTS.touchMode;
+    if (_s.touchQuality && !CONFIG.QUALITY.PRESETS[_s.touchQuality]) _s.touchQuality = '';
     return _s;
 }
 

@@ -16,7 +16,8 @@ Web app Three.js (three@0.163.0, tanpa bundler) yang merakit kos 2 lantai, 8 kam
 Spesifikasi kit: `export/HANDOFF.md`. Laporan pengerjaan: `docs/STEP2_REPORT.md` dan `docs/STEP3_REPORT.md`.
 
 > `three` di-vendor lokal di `vendor/three/` (termasuk addon GLTFLoader, Octree, OrbitControls, lil-gui, stats.js, Sky),
-> SunCalc di `vendor/suncalc/`, dan semua model ada di `assets/` dan `export/`. App **tidak butuh internet**.
+> SunCalc di `vendor/suncalc/`, N8AO di `vendor/n8ao/`, nipplejs (joystick HP) di `vendor/nipplejs/`, dan semua model
+> ada di `assets/` dan `export/`. App **tidak butuh internet**.
 
 ## Menjalankan
 
@@ -152,6 +153,29 @@ ffmpeg -i tur-kos.webm -vf fps=60 -c:v libx264 -preset slow -crf 18 -pix_fmt yuv
 ffmpeg -i tur-kos.webm -vf "fps=30,scale=1280:-2" -c:v libx264 -crf 23 -pix_fmt yuv420p -c:a aac -movflags +faststart tur-kos-720p.mp4
 ```
 
+### Di HP / tablet (Step 4)
+
+Buka alamat yang sama di browser HP (server harus bisa dijangkau dari HP, mis. satu Wi-Fi:
+`python3 -m http.server 8000 --bind 0.0.0.0`, lalu buka `http://<IP-laptop>:8000/`). Kontrol layar sentuh menyala
+otomatis bila layar sentuh adalah penunjuk utama (`(pointer: coarse)`):
+
+| Kontrol | Fungsi |
+|---|---|
+| Ibu jari kiri (di mana saja di kiri bawah) | joystick: jalan; dorong sampai tepi untuk lari |
+| Usap di bagian layar lain | lihat sekeliling |
+| **Interaksi** (kanan bawah) | sama dengan E. Labelnya berubah sesuai sasaran, mis. "Buka pintu kamar" |
+| **Kamera** | first / third person (V) |
+| **Waktu** / **Kamar 0N** | panel waktu di luar kamar; kartu detail & booking di dalam kamar |
+| **☰ Menu** | menu jeda (Denah 3D, Daftar Kamar, Pengaturan, …) |
+
+- **Grafis:** di HP kualitas mulai dari **Rendah**, resolusi 1×, AO dan berkas cahaya mati. Pilihan kualitas di HP
+  disimpan terpisah dari laptop.
+- **Layar:** **Mulai Tur** meminta layar penuh dan mengunci layar mendatar. Bila HP dipegang tegak, muncul ajakan
+  memutar HP.
+- **Pengaturan → Kontrol layar sentuh:** Otomatis / Nyala / Mati. Untuk mencoba di laptop: Nyala, atau tambahkan
+  `?sentuh` di URL. Bisa juga lewat DevTools → device mode, lalu muat ulang.
+- **Belum dicoba di HP asli.** Lihat `docs/TODO_DATA.md` (F8) untuk daftar cek tim.
+
 ### Mode Pemilik (Step 4)
 
 Buka lewat `http://localhost:8000/#admin` atau **Pengaturan → Mode Pemilik**, lalu masukkan PIN dari
@@ -219,10 +243,12 @@ js/
 ├── ui/                      # loading, menus, denah (Denah 3D), customPanel, uiState, timeUI (jam, panel waktu, kartu cahaya)
 ├── weather/                 # Step 4 F7: cuaca (status & transisi, hujan GPU, awan, kilat, suara WebAudio)
 ├── tour/                    # Step 4 F5: cinematic.js (tur sinematik 75 s, jalur dari objek dunia, rekam video)
+├── input/                   # Step 4 F8: touch.js (joystick nipplejs, swipe, tombol sentuh), touchMath.js (murni)
 ├── data/                    # rooms_info.json + roomStore (kamar), credits.js, lightCopy.js (teks profil cahaya),
 │                            #   tourScript.js (naskah tur: titik, jam, cuaca, pintu, caption)
 ├── physics/physics.js       # bola
 └── debug/                   # perfProbe (F3), colliderView (F4), layoutOverlay (L), selfTest
+vendor/                      # pustaka pihak ketiga tanpa npm: three, suncalc, n8ao, nipplejs (lisensi di tiap folder)
 tools/                       # alat headless (Chrome DevTools Protocol, tanpa npm)
 docs/                        # laporan, rencana, temuan Blender, catatan AI
 ```
@@ -239,7 +265,9 @@ node tools/perf.mjs --quality sedang    # fps, render ms, draw call, segitiga pe
 node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00   # Step 3: 3 pose × 4 jam (keadaan tunak; lihat --cool, --vsync)
 node tools/perf.mjs --set cuaca --jam 12:00 --weather hujan       # Step 4 F7: pose Step 3 + halaman depan saat hujan
 node tools/selftest.mjs --groups tur    # Step 4 F5: tur sinematik + rekam (jalur di 7 tata letak, rekam 1920×1080)
-node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca, tur (Step 4)
+node tools/selftest.mjs --groups hp     # Step 4 F8: kontrol sentuh (joystick, swipe, tombol, preset HP, tata letak)
+node tools/perf.mjs --mobile --w 844 --h 390 --dpr 3 --set step3 --jam 12:00   # Step 4 F8: emulasi HP layar sentuh
+node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca, tur, sentuh (Step 4)
 node tools/plan_shots.mjs out '[{"room":"02","seed":21927,"name":"x"}]'   # gambar planner
 node tools/planner_bench.mjs --seeds 200                                  # benchmark planner di Node
 ```

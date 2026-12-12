@@ -25,6 +25,7 @@ export const CREDITS = {
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
         { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },
         { nama: 'N8AO 2.1.1 (N8python)', lisensi: 'CC0 1.0', ket: 'ambient occlusion layar, Step 4 F1 (vendor/n8ao/, berkas LICENSE = CC0; package.json menulis ISC)' },
+        { nama: 'nipplejs 1.0.4 (Yoann Moinet)', lisensi: 'MIT', ket: 'joystick layar sentuh, Step 4 F8 (vendor/nipplejs/, lisensi di vendor/nipplejs/LICENSE)' },
         { nama: 'three.js addon postprocessing r163', lisensi: 'MIT', ket: 'EffectComposer, Pass, ShaderPass, OutputPass, FXAAShader, CopyShader (vendor/three/addons/postprocessing & shaders)' },
     ],
 
@@ -74,4 +75,14 @@ export const CONTROL_HINTS = [
     ['F3 / F4', 'panel performa / collider'],
     ['G', 'sembunyikan panel debug'],
     ['Esc', 'menu jeda'],
+];
+
+// Step 4 (F8): petunjuk kontrol di HP/tablet (mode sentuh)
+export const TOUCH_HINTS = [
+    ['Kiri', 'joystick: geser ibu jari untuk jalan (tepi = lari)'],
+    ['Kanan', 'usap untuk melihat sekeliling'],
+    ['Interaksi', 'pintu, saklar, info perabot (sama dengan E)'],
+    ['Kamera', 'first / third person (sama dengan V)'],
+    ['Kamar / Waktu', 'kartu kamar di dalam kamar, panel waktu di luar'],
+    ['☰ Menu', 'menu jeda: Denah 3D, Daftar Kamar, Pengaturan'],
 ];

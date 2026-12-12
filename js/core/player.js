@@ -57,13 +57,23 @@ let viewMode = visibilitySettings.viewMode === 'first' ? 'first' : 'third';
 let _modelHidden = false;       // diatur rig kamera: lengan < HIDE_BELOW atau first person
 let _snapHook = null;           // rig kamera: posisikan ulang seketika setelah teleport/respawn
 
+// Step 4 (F8): gerak analog dari joystick layar sentuh. x = kanan, y = maju, |(x, y)| ≤ 1 (besar = kecepatan).
+const _analog = { x: 0, y: 0, run: false };
+function setAnalogMove(x = 0, y = 0, run = false) {
+    const len = Math.hypot(x, y);
+    const k = len > 1 ? 1 / len : 1;
+    _analog.x = (+x || 0) * k; _analog.y = (+y || 0) * k; _analog.run = !!run && len > 0;
+}
+function getAnalogMove() { return { ..._analog }; }
+const analogActive = () => _analog.x * _analog.x + _analog.y * _analog.y > 1e-6;
+
 function isMovementInputActive() {
     return !!(
         keyStates['KeyW'] || keyStates['ArrowUp'] ||
         keyStates['KeyS'] || keyStates['ArrowDown'] ||
         keyStates['KeyA'] || keyStates['ArrowLeft'] ||
         keyStates['KeyD'] || keyStates['ArrowRight']
-    );
+    ) || analogActive();
 }
 
 function getPitchLimits(mode = viewMode) {
@@ -181,7 +191,7 @@ function initPlayerControls(scene, camera, collider, direction, spheres) {
 
     // modal dibuka: lepas semua tombol yang sedang ditekan supaya pemain berhenti
     window.addEventListener('ui-modal', (event) => {
-        if (event.detail && event.detail.modal) for (const k of Object.keys(keyStates)) keyStates[k] = false;
+        if (event.detail && event.detail.modal) { for (const k of Object.keys(keyStates)) keyStates[k] = false; setAnalogMove(0, 0, false); }
     });
 
     window.addEventListener('player-view-change', (event) => {
@@ -497,7 +507,7 @@ function getSideVector() {
 
 const _move = new THREE.Vector3();
 function controls(deltaTime) {
-    const runKey = keyStates['ShiftLeft'] || keyStates['ShiftRight'];
+    const runKey = keyStates['ShiftLeft'] || keyStates['ShiftRight'] || _analog.run;
     const walkSpeed = playerOnFloor ? P.WALK_ACCEL_FLOOR : P.WALK_ACCEL_AIR;
     const runSpeed = playerOnFloor ? P.RUN_ACCEL_FLOOR : P.RUN_ACCEL_AIR;
     const movementActive = isMovementInputActive();
@@ -509,9 +519,17 @@ function controls(deltaTime) {
     if (keyStates['KeyS'] || keyStates['ArrowDown']) _move.sub(getForwardVector());
     if (keyStates['KeyA'] || keyStates['ArrowLeft']) _move.sub(getSideVector());
     if (keyStates['KeyD'] || keyStates['ArrowRight']) _move.add(getSideVector());
-    if (_move.lengthSq() < 1e-6) return;
-    _move.normalize(); // diagonal tidak lebih cepat
-    playerVelocity.addScaledVector(_move, deltaTime * (isRunning ? runSpeed : walkSpeed));
+    let mag = 1;
+    if (_move.lengthSq() >= 1e-6) _move.normalize(); // diagonal tidak lebih cepat
+    else if (analogActive()) {
+        // joystick: arah dari vektor, percepatan sebanding besar vektor (ibu jari dekat pusat = jalan pelan)
+        _move.addScaledVector(getForwardVector(), _analog.y);
+        _move.addScaledVector(getSideVector(), _analog.x);
+        mag = Math.min(1, _move.length());
+        if (mag < 1e-6) return;
+        _move.normalize();
+    } else return;
+    playerVelocity.addScaledVector(_move, deltaTime * (isRunning ? runSpeed : walkSpeed) * mag);
 }
 
 // Respawn ke spawn_player bila kaki di bawah PLAYER.OOB_Y (jatuh keluar peta).
@@ -586,6 +604,8 @@ export {
     respawn,
     getCameraInput,
     applyLookDelta,
+    setAnalogMove,
+    getAnalogMove,
     setModelHidden,
     setCameraSnapHook,
     setViewMode,
