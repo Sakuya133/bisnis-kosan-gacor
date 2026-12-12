@@ -1847,11 +1847,102 @@ async function testInterior(kos) {
     return out;
 }
 
+// Step 3 (L5): berkas cahaya geometri — hanya kamar aktif & jendela tersinari, prisma searah sinar, material aditif,
+// opacity pagi/sore > siang, bangun ulang hanya > 0,5° / ganti kamar, toggle & Rendah, debu di dalam prisma
+async function testShafts(kos) {
+    const out = [];
+    const S = CONFIG.LIGHTING.SHAFTS;
+    const sys = kos.lightingSys, sh = sys.shafts, t = kos.time, r = kos.renderer, scene = kos.scene;
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    if (kos.menus.mode !== 'play') kos.menus.startTour();
+    t.set({ date: { y: 2026, m: 12, d: 12 }, minutes: 420, speed: 0 });
+    const zoneOf = (n) => kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+    const center = (n) => { const z = zoneOf(n); return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0, yaw: 0, pitch: 0 }; };
+    const poseIn = async (pose, minutes) => { if (minutes !== undefined) t.set({ minutes }); kos.setPose(pose); await nextFrames(4); sys.settle(); await nextFrames(3); };
+    const ids = () => sh.state.shafts.map((x) => x.id).join(',') || '—';
+    const prog0 = r.info.programs.length, lights0 = JSON.stringify(countLights(scene));
+
+    // 1. berkas hanya untuk jendela kamar aktif yang tersinari langsung
+    const cases = [];
+    await poseIn(center('05'), 420); cases.push(['k05 07:00', ids(), sh.mesh.visible, ids().includes('05-jendela-koridor')]);
+    await poseIn(center('06'), 990); cases.push(['k06 16:30', ids(), sh.mesh.visible, ids().includes('06-jendela-barat') && !ids().includes('koridor')]);
+    await poseIn(center('01'), 570); cases.push(['k01 09:30', ids(), sh.mesh.visible, ids().includes('01-jendela-selatan')]);
+    await poseIn(center('02'), 420); cases.push(['k02 07:00 (koridor lt1 tertutup)', ids(), sh.mesh.visible, sh.state.shafts.length === 0 && !sh.mesh.visible]);
+    await poseIn(center('05'), 1200); cases.push(['k05 20:00', ids(), sh.mesh.visible, sh.state.shafts.length === 0 && !sh.mesh.visible]);
+    await poseIn({ x: 2.7, y: 4.1, z: -6, yaw: 0, pitch: 0 }, 420); cases.push(['koridor lt2 07:00', ids(), sh.mesh.visible, sh.state.shafts.length === 0 && !sh.mesh.visible]);
+    out.push({ name: 'Berkas cahaya hanya dari jendela kamar aktif yang kena sinar langsung (pagi koridor lt2, sore barat, malam/koridor tidak ada)',
+        pass: cases.every((c) => c[3]) && cases.slice(0, 3).every((c) => c[2]), detail: cases.map((c) => `${c[0]}: ${c[1]}`).join(' · ') });
+
+    // 2. prisma: sudut kaca di muka dalam kusen, ujung searah sinar matahari, petak di dalam kamar
+    await poseIn(center('06'), 990);
+    const light = t.sun.direction.clone().normalize().negate();
+    const box = zoneOf('06').clone().expandByScalar(0.25);
+    const geoOk = [];
+    const built = sh.debugBuilt ? sh.debugBuilt() : [];
+    for (const b of built) {
+        const op = kos.world.openings.find((o) => o.id === b.id);
+        const nearWin = b.W.every((w) => op.frameBox.clone().expandByScalar(0.06).containsPoint(w));
+        const along = b.W.every((w, i) => { const d = b.P[i].clone().sub(w); return d.length() > 0.3 && d.normalize().dot(light) > 0.9999; });
+        const inside = b.P.every((pp) => box.containsPoint(pp));
+        geoOk.push([b.id, nearWin, along, inside]);
+    }
+    const m = sh.material;
+    const matOk = m.isMeshBasicMaterial && m.blending === THREE.AdditiveBlending && m.depthWrite === false && m.side === THREE.DoubleSide && m.transparent && m.map && m.map.isCanvasTexture
+        && !sh.mesh.castShadow && sh.mesh.raycast.length === 0;
+    out.push({ name: 'Prisma dari sudut kaca searah sinar matahari sampai lantai/dinding kamar; MeshBasic aditif, depthWrite false, DoubleSide, tekstur gradien',
+        pass: built.length > 0 && geoOk.every((g) => g[1] && g[2] && g[3]) && matOk,
+        detail: geoOk.map((g) => `${g[0]} kusen ${g[1]} searah ${g[2]} dalam kamar ${g[3]}`).join('; ') + `, panjang ${sh.state.shafts.map((x) => x.len).join('/')} m, material ${matOk ? 'ok' : 'SALAH'}` });
+
+    // 3. opacity = f(ketinggian): pagi (kamar 05, 07:00) & sore (kamar 06, 16:30) lebih tebal dari siang (kamar 01, 12:00)
+    await poseIn(center('05'), 420); const opMorning = sh.state.opacity, altM = sys.sky.state.sunAlt;
+    await poseIn(center('06'), 990); const opEve = sh.state.opacity, altE = sys.sky.state.sunAlt;
+    await poseIn(center('01'), 720); const opNoon = sh.state.opacity, altN = sys.sky.state.sunAlt;
+    out.push({ name: 'Opacity berkas = f(ketinggian matahari): pagi & sore lebih tebal dari siang',
+        pass: opMorning > opNoon * 2 && opEve > opNoon * 2 && opNoon > 0,
+        detail: `07:00 alt ${altM.toFixed(1)}° → ${opMorning.toFixed(3)}; 16:30 alt ${altE.toFixed(1)}° → ${opEve.toFixed(3)}; 12:00 alt ${altN.toFixed(1)}° → ${opNoon.toFixed(3)}` });
+
+    // 4. bangun ulang hanya bila matahari bergeser > 0,5° atau kamar berganti
+    await poseIn(center('06'), 990);
+    const r0 = sh.state.rebuilds; await nextFrames(30); const still = sh.state.rebuilds - r0;
+    t.set({ minutes: 990.5 }); await nextFrames(3); const small = sh.state.rebuilds - r0 - still;
+    t.set({ minutes: 993 }); await nextFrames(3); const big = sh.state.rebuilds - r0 - still - small;
+    kos.setPose(center('05')); await nextFrames(5); const roomCh = sh.state.rebuilds - r0 - still - small - big;
+    out.push({ name: 'Geometri dibangun ulang hanya bila matahari bergeser > 0,5° atau kamar aktif berganti',
+        pass: still === 0 && small === 0 && big === 1 && roomCh === 1, detail: `diam 30 frame ${still}, +0,5 menit ${small}, +3 menit (0,75°) ${big}, pindah kamar ${roomCh}; bangun ${sh.state.lastBuildMs.toFixed(2)} ms` });
+
+    // 5. debu: 150 titik di dalam prisma
+    await poseIn(center('06'), 990); await nextFrames(10);
+    const dp = sh.dust.geometry.attributes.position.array;
+    const hull = built.length ? built : (sh.debugBuilt ? sh.debugBuilt() : []);
+    const boxes = (sh.debugBuilt ? sh.debugBuilt() : []).map((b) => new THREE.Box3().setFromPoints([...b.W, ...b.P]).expandByScalar(0.02));
+    let inPrism = 0;
+    for (let i = 0; i < dp.length; i += 3) { const v = new THREE.Vector3(dp[i], dp[i + 1], dp[i + 2]); if (boxes.some((b) => b.containsPoint(v))) inPrism++; }
+    out.push({ name: 'Partikel debu (±150) melayang di dalam prisma berkas', pass: sh.dust.visible && dp.length / 3 === S.DUST && inPrism === S.DUST && hull.length > 0,
+        detail: `${inPrism}/${dp.length / 3} titik di dalam prisma, opacity ${sh.dust.material.opacity.toFixed(2)}` });
+
+    // 6. toggle Pengaturan & preset Rendah; jumlah lampu/program tetap
+    sh.setEnabled(false); await nextFrames(3); const offVis = sh.mesh.visible || sh.dust.visible;
+    sh.setEnabled(true); await nextFrames(3); const onVis = sh.mesh.visible;
+    const progNow = r.info.programs.length, lightsNow = JSON.stringify(countLights(scene));   // sebelum ganti preset (yang memang mengompilasi ulang)
+    const q = kos.quality, qName = q.name;
+    q.apply('rendah', { persist: false }); await nextFrames(4); const lowVis = sh.mesh.visible, lowEn = sh.enabled;
+    q.apply(qName, { persist: false }); await nextFrames(4); const backVis = sh.mesh.visible;
+    out.push({ name: 'Toggle berkas cahaya (Pengaturan) & preset Rendah mematikannya; tanpa lampu/program baru',
+        pass: !offVis && onVis && !lowVis && !lowEn && backVis && lightsNow === lights0 && progNow === prog0,
+        detail: `mati ${!offVis}, nyala lagi ${onVis}, Rendah ${lowEn ? 'aktif' : 'mati'}, kembali ${qName} ${backVis}; program ${prog0} → ${progNow}` });
+
+    t.set(saved);
+    kos.player.respawn();
+    sys.settle();
+    return out;
+}
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
     langit: (kos) => testSky(kos),
     bayangan: (kos) => testShadows(kos),
     interior: (kos) => testInterior(kos),
+    berkas: (kos) => testShafts(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

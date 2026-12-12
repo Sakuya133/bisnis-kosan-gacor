@@ -322,6 +322,15 @@ export const CONFIG = {
             GLOW_INSIDE: 0.15,                    // dilihat dari dalam kamar itu sendiri: hanya pantulan tipis
             GLOW_FADE: [-4, 3],                   // ° matahari: penuh di bawah, hilang di atas
         },
+        // ---- Step 3 (L5): berkas cahaya geometri (lightShafts.js)
+        SHAFTS: {
+            REBUILD_DEG: 0.5,                     // ° pergeseran matahari yang memicu bangun ulang prisma
+            MAX_LEN: 12,                          // m: sinar sudut kaca yang tak mengenai apa-apa dipotong segini
+            // opacity vs ketinggian matahari (°): kuat pagi/sore, tipis siang
+            OPACITY: [[0, 0], [2, 0.18], [8, 0.3], [20, 0.26], [40, 0.12], [65, 0.05], [90, 0.04]],
+            FULL_INTENSITY: 1.5,                  // intensitas matahari untuk opacity penuh (fajar/senja lebih tipis)
+            DUST: 150, DUST_SIZE: 0.012, DUST_SPEED: 0.04, DUST_OPACITY: 1.6,
+        },
         EXPOSURE: {
             OUTDOOR: [[-14, 2.4], [-6, 2.2], [-2, 1.7], [2, 1.25], [8, 1.05], [20, 0.97], [90, 0.95]],
             // L4: siang lampu kamar mati → cahaya dalam = langit lewat jendela (lebih redup), mata beradaptasi lebih jauh

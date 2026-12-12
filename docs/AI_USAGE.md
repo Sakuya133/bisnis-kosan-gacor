@@ -144,3 +144,9 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     - uji cat Fase H gagal karena kembaran material terlambat satu frame.
   - Opsi yang dicoba tapi tidak cukup dicatat sebagai batasan, yaitu dinding marun koridor lantai 1 yang gelap di siang
     hari. Lampu koridor tidak dinyalakan diam-diam karena bertentangan dengan soal ("siang lampu mati").
+- **Fase L5**:
+  - AI menulis berkas cahaya geometri: satu mesh dengan buffer tetap, proyeksi sudut kaca ke BVH penghalang L4, tekstur
+    gradien prosedural, dan debu dalam koordinat prisma.
+  - Kurva opacity diperiksa lewat tangkapan layar di empat jam.
+  - Uji otomatis memeriksa geometri (rusuk sejajar sinar, petak di dalam kamar), aturan bangun ulang > 0,5°, dan bahwa
+    toggle/preset Rendah tidak menambah lampu atau program shader.

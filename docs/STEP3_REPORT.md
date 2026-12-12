@@ -473,3 +473,67 @@ Waktu render sama dengan L3, walau di kamar ada dua `RectAreaLight` dan dinding 
   - Pilihan bila tim menginginkan: lampu koridor lantai 1 menyala siang, atau saklar koridor.
 - **Satuan cahaya.** Luminansi isi jendela, `HEMI_INDOOR`, dan exposure adalah nilai penyetelan visual (pengganti GI),
   bukan besaran fotometri.
+
+## Fase L5 — Berkas cahaya (light shaft) murah (`js/lighting/lightShafts.js`) — PASS
+
+God rays post-processing tidak dipakai. Berkas dibuat dari geometri di kamar yang sedang ditempati:
+
+- **Jendela tersinari.** Untuk tiap jendela kamar aktif yang menghadap matahari (n · arah matahari > 0), 3×3 titik di
+  muka luar kusen diuji searah matahari ke BVH penghalang L4 (`occluders.js`). Fraksi titik yang lolos menjadi kecerahan
+  berkas jendela itu (warna verteks). Fase L6 memakai uji yang sama untuk analisis matahari.
+- **Prisma.** Empat sudut kaca di muka dalam kusen diproyeksikan searah sinar sampai mengenai lantai/dinding/perabot
+  (sinar ke BVH, maks 12 m). Prisma digambar sebagai 4 sisi + 2 irisan dalam bersilang supaya tetap bervolume dilihat
+  dari arah mana pun. Semua jendela memakai **satu mesh** (buffer tetap 48 segiempat, `setDrawRange`), jadi tidak ada
+  geometri/objek baru saat runtime.
+- **Material.** `MeshBasicMaterial`, `transparent`, `AdditiveBlending`, `depthWrite: false`, `DoubleSide`
+  (`forceSinglePass`; aditif tidak bergantung urutan), tanpa kabut, tanpa bayangan/raycast. Teksturnya `CanvasTexture`
+  gradien abu-abu prosedural: memudar menjauhi jendela dan di tepi berkas. Warnanya mengikuti warna matahari.
+- **Opacity = f(ketinggian matahari)** (`LIGHTING.SHAFTS.OPACITY`): 0 di cakrawala, puncak 0,3 di 8°, 0,26 di 20°, lalu
+  menipis ke 0,05 di 65°. Nilainya dikalikan intensitas matahari relatif, sehingga fajar/senja tipis.
+  - Pagi, kamar 05, 07:00 (alt 25°): 0,22.
+  - Sore, kamar 06, 16:30 (alt 15°): 0,28.
+  - Siang, kamar 01, 12:00 (alt 72°): 0,05.
+- **Debu.** 150 `Points` (sprite lingkaran lembut, aditif) dibagi ke berkas sebanding volume × fraksi tersinari, dan
+  bergerak acak teredam di koordinat prisma sehingga selalu di dalamnya.
+- **Bangun ulang** hanya bila arah matahari bergeser > 0,5° atau kamar aktif berganti. Membangun prisma (≤ 9 sinar ×
+  jendela + 4 sinar proyeksi) butuh < 0,1 ms.
+- **Toggle.** `shafts.setEnabled()` untuk Pengaturan (UI di L7). Preset Rendah selalu mematikan berkas (`shafts: false`).
+
+Gambar: `docs/img/l5_berkas_kamar05_0700.jpg` (jendela koridor timur pagi) dan `docs/img/l5_berkas_kamar06_1630.jpg`
+(jendela barat sore).
+
+### Uji (grup selftest `berkas`, 6 uji)
+
+1. **Berkas hanya dari jendela kamar aktif yang tersinari:**
+   - kamar 05 07:00: jendela koridor (balkon timur);
+   - kamar 06 16:30: jendela barat saja;
+   - kamar 01 09:30: jendela selatan;
+   - tidak ada berkas di kamar 02 07:00 (koridor lantai 1 tertutup), di kamar 05 20:00, dan di koridor.
+2. **Geometri prisma:** sudut di kusen, rusuk sejajar sinar (dot > 0,9999), petak di dalam kamar. Material sesuai soal.
+3. **Opacity:** pagi dan sore > 2× siang.
+4. **Bangun ulang:**
+   - diam 30 frame: 0;
+   - +0,5 menit: 0;
+   - +3 menit (0,75°): 1;
+   - pindah kamar: 1.
+5. **Debu:** 150/150 titik di dalam prisma.
+6. **Toggle & preset Rendah** mematikan berkas; jumlah lampu dan program shader tetap.
+
+**Selftest total 157/157**, console 0 error; `test.html` 12/12.
+
+### Perf L5 (Sedang) — fps / draw call / render ms
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn | 48,4 / 283 / 1,2 | 55,3 / 284 / 1,2 | 56,3 / 284 / 1,2 | 55,6 / 285 / 1,3 |
+| kamar-01 | 50,6 / 183 / 1,0 | 56,2 / 186 / 1,0 | 55,9 / 186 / 1,0 | 56,3 / 185 / 0,9 |
+| denah-lt1 | 50,5 / 405 / 1,5 | 53,6 / 406 / 1,5 | 54,7 / 406 / 1,5 | 54,3 / 407 / 1,6 |
+
+Kamar 01 di 12:00/16:30 +2 draw call: berkas jendela selatan/barat dan debu. Waktu render tidak berubah.
+
+### Batasan
+
+- Berkas tidak terpotong oleh perabot di tengah jalur. Petaknya berhenti di permukaan pertama yang dikenai sudut kaca
+  (lantai, dinding, atau perabot), tetapi prisma tetap lurus. Untuk jendela kamar ukurannya cukup.
+- Karena aditif dan tanpa uji kedalaman tulis, berkas tampak sedikit lebih terang bila dilihat memanjang sejajar sinar
+  (beberapa lapisan bertumpuk). Opacity disetel untuk sudut pandang dari dalam kamar.

@@ -1,6 +1,7 @@
 import { createSkySystem } from './skySystem.js';
 import { createShadowSystem } from './shadows.js';
 import { createInteriorLight } from './interiorLight.js';
+import { createLightShafts } from './lightShafts.js';
 import { requestShadowUpdate } from '../render/shadows.js';
 
 // Perangkai pencahayaan Step 3: satu update() per frame dari main.js. Tiap fase menambah subsistem di sini
@@ -26,6 +27,11 @@ export function createLightingSystem({ renderer, scene, camera, time, lighting, 
         scene, world, zones, sky, time, hemi: lighting.hemi, quality, getMode,
     });
 
+    // L5: berkas cahaya geometri dari jendela kamar aktif yang tersinari (mati di preset Rendah / Pengaturan)
+    const shafts = createLightShafts({
+        scene, world, zones, sky, time, sun: lighting.sun, quality, getMode,
+    });
+
     // preset Rendah: tanpa env map (scene.environment = null; ganti preset memang mengompilasi ulang material)
     const applyPreset = (preset) => sky.setEnvAllowed(preset.envMap !== false);
     applyPreset(quality.preset);
@@ -36,16 +42,18 @@ export function createLightingSystem({ renderer, scene, camera, time, lighting, 
     renderer.compile(scene, camera);
 
     const sys = {
-        sky, shadows, interior,
+        sky, shadows, interior, shafts,
         update(dt) {
             sky.update(dt);
             shadows.update();
             interior.update();
+            shafts.update(dt);
         },
         // lompat waktu: perbarui semuanya sekarang (dipakai alat ukur & screenshot)
         settle() {
             sky.settle();
             interior.settle();
+            shafts.settle();
             shadows.refit();
             shadows.update();
             requestShadowUpdate();
