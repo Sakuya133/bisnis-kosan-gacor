@@ -417,6 +417,18 @@ export const CONFIG = {
         touch: true,         // F8 kontrol sentuh (HP)
     },
 
+    // ---------------------------------------------------------------- Step 4 (F2): harga, status, booking WhatsApp
+    BOOKING: {
+        DATA_URL: 'js/data/rooms_info.json',   // data bawaan (placeholder; isi asli lewat Mode Pemilik / ganti berkas)
+        STORAGE_KEY: 'kos.rooms.v1',           // override Mode Pemilik di localStorage
+        DEFAULT_COUNTRY: '62',                 // kode negara untuk nomor lokal 08xx
+        // Pesan otomatis: [owner_name] [nomor] [harga] [tanggal] [nama]
+        TEMPLATE: 'Halo [owner_name], saya tertarik dengan Kamar [nomor] (Rp[harga]/bulan) mulai [tanggal]. Nama saya [nama].',
+        WAITLIST_TEMPLATE: 'Halo [owner_name], Kamar [nomor] sedang terisi. Saya ingin masuk daftar tunggu mulai [tanggal]. Nama saya [nama].',
+        STATUS_COLORS: { tersedia: '#2fbf71', dipesan: '#f2c94c', terisi: '#eb5757' },
+        PLATE_STRIP_PX: 34,                    // tinggi strip status di plat pintu (kanvas 256 × 192 px)
+    },
+
     ZONES: {
         // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
         // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).

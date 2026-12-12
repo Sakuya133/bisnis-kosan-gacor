@@ -1,0 +1,31 @@
+# TODO data nyata (Step 4)
+
+Aturan Step 4 nomor 8: **jangan mengarang data nyata**. Semua nilai di bawah sengaja dibiarkan placeholder di repo. Isi
+dengan data asli dari pemilik kos atau sumber yang dikutip, lalu centang. Placeholder tampil di UI apa adanya
+(`[ISI HARGA]`, `[ISI TANGGAL]`, …), jadi yang belum diisi langsung terlihat.
+
+## F2 — Data kamar & kontak (`js/data/rooms_info.json`)
+
+Bisa diisi dengan dua cara:
+- langsung di berkas JSON;
+- lewat **Mode Pemilik** (F3), lalu "Ekspor JSON" dan ganti berkasnya.
+
+| Data | Sekarang (placeholder) | Tampil di UI | Diisi oleh | ✓ |
+|---|---|---|---|---|
+| Nama pemilik (`contact.owner_name`) | `"[ISI NAMA PEMILIK]"` | sapaan pesan WhatsApp | pemilik | ☐ |
+| Nomor WhatsApp pemilik (`contact.wa_number`) | `"62XXXXXXXXXX"` | tombol booking **nonaktif** sampai nomor valid | pemilik | ☐ |
+| Harga per bulan, 8 kamar (`price_month`) | `null` | `[ISI HARGA]` | pemilik | ☐ |
+| Harga per minggu (`price_week`, boleh tetap `null` bila tidak ada) | `null` | tidak ditampilkan | pemilik | ☐ |
+| Deposit (`deposit`; `0` = tanpa deposit) | `null` | `[ISI DEPOSIT]` | pemilik | ☐ |
+| Status 8 kamar (`status`: tersedia / dipesan / terisi) | semua `"tersedia"` | badge & strip plat pintu | pemilik | ☐ |
+| Tanggal tersedia (`available_from`, YYYY-MM-DD) | `null` | `[ISI TANGGAL]` | pemilik | ☐ |
+| Luas kamar (`size_m2`) | `null` | `[ISI UKURAN]` | ukur / denah arsitek | ☐ |
+| Fasilitas (`facilities`) | diturunkan dari model 3D (`export/layouts.json`): KM dalam + jenis toilet, shower, kasur, AC (hanya tipe yang modelnya ber-AC), lemari, meja & kursi, nakas, rak | chip fasilitas | **cek ulang** dengan pemilik; fasilitas yang tidak terlihat di model (Wi-Fi, listrik, air, parkir, dapur, laundry) belum ditulis sama sekali | ☐ |
+| Catatan kamar (`notes`) | dari data Step 2 (letak pintu/tangga) | kartu detail & tooltip denah | cek ulang | ☐ |
+
+Catatan:
+- Harga contoh Step 2 Fase I (Rp1.200.000–Rp1.800.000 di `js/data/rooms_info.js`) **sudah dihapus** di F2.
+- Tipe kamar (Twin/Single/Double/Single Plus) tetap mengikuti `export/rooms.json`.
+- Nomor WhatsApp boleh ditulis `08…`, `+62 8…`, atau `62…`; sistem menormalisasi ke `628…` (`normalizeWaNumber`).
+- Template pesan WhatsApp ada di `CONFIG.BOOKING.TEMPLATE` / `WAITLIST_TEMPLATE` (`js/config.js`); redaksinya bisa
+  disesuaikan pemilik.

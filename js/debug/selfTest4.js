@@ -1,5 +1,9 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { currentModal } from '../ui/uiState.js';
+import { pressKey, closeAllDoors } from './selfTest.js';
+import { runRoomTests } from '../data/__tests__.js';
+import { validateData, shareLink, STATUS_LIST } from '../data/roomStore.js';
 
 // Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
 const nextFrames = (n = 1) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
@@ -175,9 +179,193 @@ async function testAO(kos) {
     return out;
 }
 
+
+// ---------------------------------------------------------------- F2: harga, status, booking WhatsApp
+const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+function plateRGB(world, n) {
+    const p = world.root.getObjectByName(`plate_number_${n}`);
+    const c = p.material.map.image;
+    const d = c.getContext('2d').getImageData(c.width / 2, c.height - 6 - CONFIG.BOOKING.PLATE_STRIP_PX / 2, 1, 1).data;
+    return '#' + [d[0], d[1], d[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+function roomCenter(kos, n) {
+    const z = kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+    return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0, yaw: 0, pitch: 0 };
+}
+
+async function testBooking(kos) {
+    const out = [];
+    const { roomStore: st, roomCard: rc, menus, world, time, renderer } = kos;
+    if (!st || !rc) return [{ name: 'Data kamar & kartu kamar dimuat (FEATURES.booking)', pass: false, detail: 'kos.roomStore / kos.roomCard kosong' }];
+    const COL = CONFIG.BOOKING.STATUS_COLORS;
+    const snap = st.snapshot();
+    const t0 = time.minutes;
+    const realOpen = window.open;
+    const opened = [];
+    window.open = (url) => { opened.push(url); return null; };
+    try {
+        // 1. uji unit murni (sama dengan test.html)
+        const unit = runRoomTests();
+        const uf = unit.filter((r) => !r.pass);
+        out.push({ name: `Uji unit data kamar (js/data/__tests__.js): ${unit.length} uji`, pass: !uf.length,
+            detail: uf.length ? uf.map((r) => `${r.name}: ${r.detail}`).join(' | ') : unit.map((r) => r.name.split(':')[0]).join(', ') });
+
+        // 2. berkas bawaan: skema sah, nomor kamar = gedung, placeholder tampil sebagai [ISI …]
+        const numbers = world.roomGroups.map((rg) => rg.def.number).sort();
+        const errs = validateData(st.defaults, { knownNumbers: numbers });
+        const nullPrice = st.defaults.rooms.filter((r) => r.price_month === null).map((r) => r.number);
+        out.push({ name: 'rooms_info.json: skema sah, 8 kamar = kamar di gedung, kontak & harga kosong = placeholder (bukan karangan)',
+            pass: !errs.length && JSON.stringify(st.numbers()) === JSON.stringify(numbers) && typeof st.defaults.contact.wa_number === 'string'
+                && (st.waNumber === null) === /X/.test(st.defaults.contact.wa_number),
+            detail: `${errs.length ? errs.join('; ') : 'skema ok'}; kamar ${st.numbers().join(',')}; WA "${st.defaults.contact.wa_number}" → ${st.waNumber}; harga placeholder: ${nullPrice.join(',') || '-'}` });
+
+        // 3. plat pintu: strip warna status, ikut berubah saat data berubah, tanpa program shader baru
+        renderer.render(kos.scene, kos.camera);
+        const prog0 = renderer.info.programs.length;
+        const before = numbers.map((n) => plateRGB(world, n) === COL[st.get(n).status]);
+        st.update('03', { status: 'terisi' });
+        st.update('04', { status: 'dipesan' });
+        const c3 = plateRGB(world, '03'), c4 = plateRGB(world, '04'), c1 = plateRGB(world, '01');
+        renderer.render(kos.scene, kos.camera);
+        const prog1 = renderer.info.programs.length;
+        out.push({ name: 'Plat pintu: strip hijau tersedia / kuning dipesan / merah terisi, diperbarui langsung saat data berubah',
+            pass: before.every(Boolean) && c3 === COL.terisi && c4 === COL.dipesan && c1 === COL.tersedia && prog1 === prog0,
+            detail: `awal ${before.filter(Boolean).length}/8 sesuai; 03 terisi ${c3}, 04 dipesan ${c4}, 01 ${c1}; program ${prog0} → ${prog1}` });
+
+        // 4. kartu ringkas di tur: sekali per kamar per tur, X menutup, tur baru muncul lagi
+        closeAllDoors(kos);
+        rc.setAutoCard(true);
+        menus.startTour(); await nextFrames(2);
+        kos.setPose(roomCenter(kos, '03')); await nextFrames(3);
+        const miniTxt = rc.mini.hidden ? '' : rc.mini.textContent.replace(/\s+/g, ' ').trim();
+        const badge = rc.mini.querySelector('.rc-badge');
+        kos.setPose({ x: 2.7, y: 0, z: -6, yaw: 0, pitch: 0 }); await nextFrames(3);
+        const hidOut = rc.mini.hidden && rc.miniRoom === null;
+        kos.setPose(roomCenter(kos, '03')); await nextFrames(3);
+        const again = !rc.mini.hidden;
+        menus.startTour(); kos.setPose(roomCenter(kos, '03')); await nextFrames(3);
+        const newTour = !rc.mini.hidden && rc.miniRoom === '03';
+        pressKey('KeyX'); await nextFrames(1);
+        const closedX = rc.mini.hidden;
+        out.push({ name: 'Kartu kamar di tur: muncul sekali saat masuk kamar (harga, status, tanggal), X menutup, tur baru muncul lagi',
+            pass: /Kamar 03/.test(miniTxt) && /\/ bulan/.test(miniTxt) && /Tersedia mulai/.test(miniTxt) && badge && badge.dataset.status === 'terisi'
+                && hidOut && !again && newTour && closedX,
+            detail: `"${miniTxt.slice(0, 90)}"; keluar sembunyi ${hidOut}; masuk lagi tampil ${again}; tur baru ${newTour}; X ${closedX}` });
+
+        // 5. B → kartu detail (modal), Esc menutup tanpa membuka menu jeda
+        menus.startTour(); kos.setPose(roomCenter(kos, '05')); await nextFrames(3);
+        pressKey('KeyB'); await nextFrames(1);
+        const dOpen = rc.detailRoom === '05' && currentModal() === 'kamar' && !rc.modal.hidden && rc.mini.hidden;
+        const dTxt = rc.modal.textContent.replace(/\s+/g, ' ');
+        pressKey('Escape'); await nextFrames(1);
+        const dClosed = rc.detailRoom === null && currentModal() === null && menus.screen === null && menus.mode === 'play';
+        out.push({ name: 'B di kamar → kartu detail (harga, ukuran, deposit, fasilitas, catatan, form booking); Esc menutup kembali ke tur',
+            pass: dOpen && /Lantai/.test(dTxt) && /Ukuran/.test(dTxt) && /Deposit/.test(dTxt) && /Tersedia mulai/.test(dTxt) && /KM dalam/.test(dTxt) && dClosed,
+            detail: `buka ${dOpen}; "${dTxt.slice(0, 120)}…"; Esc → modal ${currentModal()}, layar ${menus.screen}, mode ${menus.mode}` });
+
+        // 6. booking WhatsApp: nomor placeholder → tombol mati; nomor sah → wa.me + pesan template; terisi → daftar tunggu
+        rc.openDetail('03', { from: 'denah' });
+        const btn = () => rc.modal.querySelector('[data-rm="book"]');
+        const form = () => rc.modal.querySelector('[data-rm="form"]');
+        const disabledPh = btn().disabled && /placeholder/.test(rc.modal.querySelector('[data-rm="msg"]').textContent);
+        st.setContact({ owner_name: 'Pemilik Uji', wa_number: '+62 812-3456-7890' });
+        const enabled = !btn().disabled && /Tanya daftar tunggu/.test(btn().textContent);
+        st.update('03', { status: 'tersedia', price_month: 1350000, available_from: '2030-01-15' });
+        const label = btn().textContent;
+        form().elements.nama.value = '';
+        click(btn()); const noName = opened.length === 0 && /Isi nama/.test(rc.modal.querySelector('[data-rm="msg"]').textContent);
+        form().elements.nama.value = 'Uji Coba';
+        const dateDefault = form().elements.tanggal.value;
+        click(btn());
+        const url1 = opened[0] || '';
+        const text1 = url1 ? decodeURIComponent(url1.split('?text=')[1] || '') : '';
+        st.update('03', { status: 'terisi' });
+        const keptName = form().elements.nama.value;
+        click(btn());
+        const text2 = opened[1] ? decodeURIComponent(opened[1].split('?text=')[1] || '') : '';
+        out.push({ name: 'Booking via WhatsApp: tombol mati bila nomor placeholder; wa.me/628… + pesan template (nama, tanggal); terisi → "Tanya daftar tunggu"',
+            pass: disabledPh && enabled && label.includes('Booking via WhatsApp') && noName && dateDefault === '2030-01-15'
+                && url1.startsWith('https://wa.me/6281234567890?text=')
+                && text1 === 'Halo Pemilik Uji, saya tertarik dengan Kamar 03 (Rp1.350.000/bulan) mulai 15 Januari 2030. Nama saya Uji Coba.'
+                && keptName === 'Uji Coba' && /daftar tunggu/.test(text2) && opened.length === 2,
+            detail: `placeholder → tombol mati ${disabledPh}; tanpa nama ditolak ${noName}; tanggal awal ${dateDefault}; ${url1.slice(0, 48)}…; "${text1}"; daftar tunggu: "${text2.slice(0, 60)}…"` });
+
+        // 7. bagikan kamar: link ?room=&time= (clipboard atau salin manual)
+        time.set({ minutes: 990 });
+        const sh = await rc.share('03');
+        const box = rc.modal.querySelector('[data-rm="sharebox"]');
+        out.push({ name: 'Bagikan kamar ini: link ?room=03&time=16:30 disalin (atau ditampilkan untuk disalin manual)',
+            pass: sh.link === shareLink('03', 990) && /\?room=03&time=16:30$/.test(sh.link) && !box.hidden && box.querySelector('input').value === sh.link,
+            detail: `${sh.link} · clipboard ${sh.copied}; pesan "${box.querySelector('[data-rm="sharemsg"]').textContent}"` });
+        rc.closeDetail();
+
+        // 8. Daftar Kamar dari menu jeda: 8 baris, urut harga (placeholder di bawah) & status, klik baris → detail
+        st.update('05', { price_month: 900000 });
+        st.update('07', { price_month: 1100000 });
+        menus.openPause(); await nextFrames(1);
+        const rbtn = menus.root.querySelector('[data-screen="pause"] button[data-action="rooms"]');
+        click(rbtn); await nextFrames(1);
+        const rows = () => [...rc.list.querySelectorAll('tr[data-room]')].map((tr) => tr.dataset.room);
+        const listOk = rc.listOpen && currentModal() === 'daftar' && rows().length === 8;
+        click(rc.list.querySelector('th[data-sort="price"]'));
+        const asc = rows().join(',');
+        click(rc.list.querySelector('th[data-sort="price"]'));
+        const desc = rows().join(',');
+        click(rc.list.querySelector('th[data-sort="status"]'));
+        const byStatus = rows().map((n) => st.get(n).status);
+        const statusSorted = byStatus.every((s, i) => i === 0 || STATUS_LIST.indexOf(byStatus[i - 1]) <= STATUS_LIST.indexOf(s));
+        click(rc.list.querySelector('tr[data-room="06"]'));
+        const rowDetail = rc.detailRoom === '06' && currentModal() === 'kamar';
+        pressKey('Escape'); const backList = rc.listOpen && currentModal() === 'daftar';
+        pressKey('Escape'); const backPause = !rc.listOpen && currentModal() === 'pause' && menus.screen === 'pause';
+        out.push({ name: 'Daftar Kamar (menu jeda): tabel 8 kamar, urut harga naik/turun (placeholder di bawah) & status; klik baris → detail; Esc bertahap',
+            pass: !!rbtn && listOk && asc.startsWith('05,07,03,') && desc.startsWith('03,07,05,') && statusSorted && rowDetail && backList && backPause,
+            detail: `naik ${asc}; turun ${desc}; status ${byStatus.join('/')}; baris 06 → ${rowDetail}; Esc → daftar ${backList}, jeda ${backPause}` });
+        menus.resume(); await nextFrames(1);
+
+        // 9. denah: klik kamar → detail; "Masuk tur di depan pintu"
+        menus.openDenah(); await nextFrames(2);
+        rc.openDetail('02', { from: 'denah' });
+        const inDenah = currentModal() === 'kamar' && !!rc.modal.querySelector('[data-rm="tour"]');
+        pressKey('Escape'); const backDenah = currentModal() === 'denah' && menus.mode === 'denah';
+        rc.openDetail('02', { from: 'denah' });
+        click(rc.modal.querySelector('[data-rm="tour"]')); await nextFrames(2);
+        const pose = kos.denah.doorPose('02');
+        const f = kos.player.getState().feet;
+        const atDoor = menus.mode === 'play' && currentModal() === null && Math.hypot(f.x - pose.x, f.z - pose.z) < 0.05;
+        out.push({ name: 'Denah: kartu detail di atas denah (Esc kembali ke denah); "Masuk tur di depan pintu" → berdiri di depan pintu 02',
+            pass: inDenah && backDenah && atDoor, detail: `detail ${inDenah}; Esc → ${backDenah}; di depan pintu ${atDoor} (${f.x.toFixed(2)}, ${f.z.toFixed(2)})` });
+
+        // 10. deep link ?room=07 (jalur menus.start) + localStorage gagal tidak merusak
+        menus.start({ room: '07' }); await nextFrames(2);
+        const p7 = kos.denah.doorPose('07');
+        const f7 = kos.player.getState().feet;
+        const atDoor7 = menus.mode === 'play' && Math.hypot(f7.x - p7.x, f7.z - p7.z) < 0.05;
+        const realSet = Storage.prototype.setItem;
+        let threw = false;
+        Storage.prototype.setItem = () => { throw new Error('QuotaExceededError (uji)'); };
+        try { st.update('08', { status: 'dipesan' }); } catch (e) { threw = true; } finally { Storage.prototype.setItem = realSet; }
+        const lsOk = !threw && st.get('08').status === 'dipesan' && plateRGB(world, '08') === COL.dipesan;
+        out.push({ name: 'Deep link ?room=07 → tur di depan pintu 07; localStorage melempar error → perubahan tetap berlaku di sesi ini',
+            pass: atDoor7 && lsOk, detail: `pintu 07 ${atDoor7}; localStorage gagal: ${lsOk ? 'tetap jalan' : 'RUSAK'}` });
+    } finally {
+        window.open = realOpen;
+        if (rc.detailRoom) rc.closeDetail({ restore: false });
+        if (rc.listOpen) rc.closeList({ restore: false });
+        rc.hideMini();
+        rc.setAutoCard(false);
+        st.restore(snap);
+        time.set({ minutes: t0 });
+        if (menus.mode === 'denah') menus.exitDenah();
+        if (menus.screen) menus.resume();
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
+    booking: (kos) => testBooking(kos),
 };
 
 export { nextFrames };

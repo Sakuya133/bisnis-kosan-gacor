@@ -1149,6 +1149,8 @@ async function testCustom(kos, sim) {
 // ------------------------------------------------------------------ Fase I: menu, denah 3D, pengaturan
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const btnLabels = (root, screen) => [...root.querySelectorAll(`[data-screen="${screen}"] .mn-buttons button`)].map((b) => b.textContent.trim());
+// Step 4: tombol menu tambahan (bisa dimatikan lewat CONFIG.FEATURES) diabaikan oleh uji urutan menu Step 2
+const STEP4_MENU = new Set(['Daftar Kamar', 'Beri Penilaian', 'Tur Sinematik', 'Rekam Tur', 'Mode Foto Asli']);
 const clickAction = (root, screen, action) => root.querySelector(`[data-screen="${screen}"] button[data-action="${action}"]`).click();
 
 // titik layar (px) dari posisi dunia, terhadap kamera utama
@@ -1199,7 +1201,7 @@ async function testMenus(kos) {
     const cross = document.getElementById('crosshair');
     out.push({ name: 'menu utama: 4 tombol, petunjuk kontrol, scene berputar pelan, simulasi & input pemain berhenti',
         pass: m.screen === 'menu' && currentModal() === 'menu' && m.mode === 'orbit' && !m.simulate
-            && JSON.stringify(mainBtns) === JSON.stringify(['Mulai Tur', 'Denah 3D', 'Pengaturan', 'Kredit'])
+            && JSON.stringify(mainBtns.filter((b) => !STEP4_MENU.has(b))) === JSON.stringify(['Mulai Tur', 'Denah 3D', 'Pengaturan', 'Kredit'])
             && ['E', 'R', 'V', 'L', 'F3 / F4', 'Esc'].every((k) => hints.includes(k))
             && m.orbitAngle > a0 && moved > 0.05 && moved < 2 && getComputedStyle(cross).display === 'none',
         detail: `tombol [${mainBtns.join(' · ')}], petunjuk ${hints.length}, sudut +${(m.orbitAngle - a0).toFixed(3)} rad dalam 0,4 s, kamera geser ${moved.toFixed(2)} m, crosshair ${getComputedStyle(cross).display}` });
@@ -1225,7 +1227,7 @@ async function testMenus(kos) {
     await wait(400);
     const yRun = feet().y;
     out.push({ name: 'menu jeda: 5 tombol; pemain melayang tidak jatuh selama jeda, jatuh lagi setelah Lanjut',
-        pass: JSON.stringify(pauseBtns) === JSON.stringify(['Lanjut', 'Kustomisasi Kamar', 'Pengaturan', 'Denah 3D', 'Menu Utama'])
+        pass: JSON.stringify(pauseBtns.filter((b) => !STEP4_MENU.has(b))) === JSON.stringify(['Lanjut', 'Kustomisasi Kamar', 'Pengaturan', 'Denah 3D', 'Menu Utama'])
             && Math.abs(yPaused - y0) < 1e-6 && yRun < y0 - 0.3 && m.screen === null,
         detail: `tombol [${pauseBtns.join(' · ')}], y ${y0.toFixed(2)} → jeda 0,3 s ${yPaused.toFixed(2)} → lanjut 0,4 s ${yRun.toFixed(2)}` });
 
@@ -1326,8 +1328,10 @@ async function testMenus(kos) {
     const hv7 = dn.hover(s7.x, s7.y);
     const tip7 = dn.tip.textContent;
     const labels2 = [...dn.hud.querySelectorAll('.dn-label')].filter((e) => !e.hidden).map((e) => e.textContent).sort();
-    out.push({ name: 'Denah hover: sorotan + info kamar (nomor, tipe, harga); pilih lantai mengganti bidang potong dan label',
-        pass: hv3 === '03' && /Kamar 03/.test(tip3) && /Double/.test(tip3) && /Rp 1\.650\.000/.test(tip3) && dn.highlight.visible && hot3.join() === '03'
+    out.push({ name: 'Denah hover: sorotan + info kamar (nomor, tipe, harga & status F2); pilih lantai mengganti bidang potong dan label',
+        // Step 4 (F2): harga contoh dihapus → harga dari rooms_info.json (placeholder "[ISI HARGA]") + status
+        pass: hv3 === '03' && /Kamar 03/.test(tip3) && /Double/.test(tip3) && (kos.roomCard ? /\[ISI HARGA\]|Rp\d/.test(tip3) && /Tersedia|Dipesan|Terisi/.test(tip3) : true)
+            && dn.highlight.visible && hot3.join() === '03'
             && hv7 === '07' && /Kamar 07/.test(tip7) && Math.abs(dn.plane.constant - (H + D.CUT_ABOVE)) < 1e-6 && labels2.join() === '05,06,07,08',
         detail: `lantai 1: hover ${hv3} "${tip3.slice(0, 40)}…"; lantai 2: potong y=${dn.plane.constant.toFixed(2)}, hover ${hv7}, label [${labels2.join(', ')}]` });
 
@@ -1339,6 +1343,9 @@ async function testMenus(kos) {
     const dragStays = m.mode === 'denah';
     pointer(kos, 'pointerdown', s7.x, s7.y);
     pointer(kos, 'pointerup', s7.x + 2, s7.y + 1, 0);
+    // Step 4 (F2): klik membuka kartu detail kamar; tombol "Masuk tur di depan pintu" melakukan langkah lama
+    const card7 = kos.roomCard ? kos.roomCard.detailRoom : '07';
+    if (kos.roomCard) kos.roomCard.modal.querySelector('[data-rm="tour"]').click();
     const door7 = kos.world.doors.find((x) => x.kind === 'room' && x.roomNumber === '07');
     const pose = dn.doorPose('07');
     const f7 = feet();
@@ -1350,11 +1357,11 @@ async function testMenus(kos) {
     const f7b = feet();
     kos.rig.update(0);
     const it = kos.interaction.raycast();
-    out.push({ name: 'Denah klik: seret tidak dihitung klik; klik kamar 07 → berdiri di depan pintu 07 menghadap pintu, denah dimatikan bersih',
-        pass: dragStays && exitOk && Math.hypot(f7.x - pose.x, f7.z - pose.z) < 0.01 && Math.abs(P.getState().yaw - Math.PI / 2) < 1e-6
+    out.push({ name: 'Denah klik: seret tidak dihitung klik; klik kamar 07 → kartu kamar (F2) → "Masuk tur" → berdiri di depan pintu 07 menghadap pintu, denah dimatikan bersih',
+        pass: dragStays && card7 === '07' && exitOk && Math.hypot(f7.x - pose.x, f7.z - pose.z) < 0.01 && Math.abs(P.getState().yaw - Math.PI / 2) < 1e-6
             && Math.abs(f7b.y - H) < 0.05 && Math.hypot(f7b.x - f7.x, f7b.z - f7.z) < 0.05 && f7.x > dp.x + 0.5
             && !!it && it.userData.isDoor && it.userData.roomNumber === '07',
-        detail: `seret → ${dragStays ? 'tetap di denah' : m.mode}; kaki (${f7.x.toFixed(2)}, ${f7.y.toFixed(2)}, ${f7.z.toFixed(2)}), pintu x ${dp.x.toFixed(2)}, `
+        detail: `seret → ${dragStays ? 'tetap di denah' : m.mode}; kartu ${card7}; kaki (${f7.x.toFixed(2)}, ${f7.y.toFixed(2)}, ${f7.z.toFixed(2)}), pintu x ${dp.x.toFixed(2)}, `
             + `yaw ${P.getState().yaw.toFixed(3)}; 0,5 s kemudian y ${f7b.y.toFixed(2)}; sasaran E: ${it ? (it.userData.isDoor ? 'pintu ' + it.userData.roomNumber : it.name) : '-'}; bersih ${exitOk}` });
 
     // 11. denah dari menu utama; Esc kembali ke menu utama
@@ -2294,4 +2301,4 @@ export async function runAll(kos, groups = Object.keys(TESTS)) {
     return { ms: Math.round(performance.now() - t0), passed: results.filter((r) => r.pass).length, total: results.length, results };
 }
 
-export { makeSim, yawToward, worldBox, findAll };
+export { makeSim, yawToward, worldBox, findAll, toScreen, roomPoint, pointer, closeAllDoors, pressKey };

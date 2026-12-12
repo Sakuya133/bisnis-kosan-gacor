@@ -202,3 +202,13 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     - background berwarna memaksa clear;
     - `autoClear` aktif saat quad kedalaman digambar.
   - Ketiganya ditemukan dari gambar, lalu dikunci dengan uji kontribusi berkas.
+- **Fase F2**:
+  - **Kode dan uji:** AI menulis skema data kamar, store dengan override per field, normalisasi nomor WhatsApp,
+    kartu kamar / Daftar Kamar / deep link, dan 18 uji.
+  - **Fasilitas kamar:** di draf pertama AI mengisinya dengan daftar umum ("AC", "listrik token" untuk semua kamar).
+    Itu melanggar aturan "jangan mengarang data". AI lalu mengoreksinya sendiri dan menurunkan fasilitas dari model 3D
+    (`export/layouts.json`): kamar Single ternyata tidak punya AC di model, dan "listrik token" dihapus karena tidak
+    ada sumbernya.
+  - **Bug yang ditemukan dari uji:**
+    - nomor "+62 0812…" belum dinormalisasi;
+    - tanggal bawaan form ikut dipertahankan padahal tanggal tersedia berubah.

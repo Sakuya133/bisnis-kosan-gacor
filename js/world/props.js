@@ -7,20 +7,38 @@ import { kelvinColor } from '../lighting/kelvin.js';
 const PR = CONFIG.PROPS;
 const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
 
+// Plat nomor (CanvasTexture). Step 4 (F2): strip bawah berwarna status kamar (hijau/kuning/merah), digambar ulang
+// lewat setPlateStatus() saat data kamar berubah. statusColor null = plat polos seperti Step 1.
+function drawPlate(c, num, statusColor = null) {
+    const g = c.getContext('2d');
+    const strip = statusColor ? CONFIG.BOOKING.PLATE_STRIP_PX : 0;
+    g.fillStyle = '#1d1d1f'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#c8a24a'; g.fillRect(6, 6, c.width - 12, c.height - 12 - strip);
+    if (strip) { g.fillStyle = statusColor; g.fillRect(6, c.height - 6 - strip, c.width - 12, strip); }
+    g.fillStyle = '#1d1d1f';
+    g.font = `bold ${strip ? 104 : 120}px Arial, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(num, c.width / 2, (c.height - strip) / 2 + 6);
+}
+
 function numberPlateTexture(num) {
     const c = document.createElement('canvas');
     c.width = 256; c.height = 192;
-    const g = c.getContext('2d');
-    g.fillStyle = '#1d1d1f'; g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = '#c8a24a'; g.fillRect(6, 6, c.width - 12, c.height - 12);
-    g.fillStyle = '#1d1d1f';
-    g.font = 'bold 120px Arial, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(num, c.width / 2, c.height / 2 + 6);
+    drawPlate(c, num);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     return tex;
+}
+
+export function setPlateStatus(world, num, statusColor) {
+    const plate = world.root.getObjectByName(`plate_number_${num}`);
+    if (!plate || !plate.material.map) return false;
+    const tex = plate.material.map;
+    drawPlate(tex.image, num, statusColor);
+    tex.needsUpdate = true;
+    plate.userData.statusColor = statusColor;
+    return true;
 }
 
 export function addProps(world) {

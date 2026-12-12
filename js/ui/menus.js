@@ -12,6 +12,9 @@ import { createDenah } from './denah.js';
 // screen = layar menu yang terbuka: 'menu' | 'pause' | 'settings' | 'credits' | null
 // Selama layar jeda/pengaturan/kredit terbuka di mode play, simulasi (pemain, bola) berhenti.
 const PAUSE_SCREENS = new Set(['pause', 'settings', 'credits']);
+// Modal yang menangani Esc sendiri: kustomisasi (H), panel waktu (L7), Step 4: kartu kamar & daftar (F2), pemilik (F3),
+// penilaian SUS (F4), tur sinematik (F5), mode foto asli (F6)
+const SELF_ESC = new Set(['custom', 'waktu', 'kamar', 'daftar', 'pemilik', 'sus', 'tur', 'foto']);
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -44,7 +47,8 @@ export function createMenus(ctx) {
     let test = !!ctx.testMode;
     let tours = 0;
 
-    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n),
+    // Step 4 (F2): klik kamar di denah → kartu detail (self.onRoomClick dari roomCard); tanpa kartu → langsung tur
+    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => (self.onRoomClick ? self.onRoomClick(n) : pickRoom(n)),
         renderFrame: ctx.renderFrame, compileTarget: ctx.compileTarget });
     denah.onBack = () => exitDenah();
     const center = denah.center;
@@ -61,6 +65,7 @@ export function createMenus(ctx) {
                 <nav class="mn-buttons">
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
                     <button type="button" data-action="denah">Denah 3D</button>
+                    ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="credits">Kredit</button>
                 </nav>
@@ -75,6 +80,7 @@ export function createMenus(ctx) {
                     <button type="button" data-action="custom">Kustomisasi Kamar</button>
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="denah">Denah 3D</button>
+                    ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     <button type="button" data-action="main">Menu Utama</button>
                 </nav>
                 ${hintsHtml()}
@@ -249,6 +255,7 @@ export function createMenus(ctx) {
     const ACTIONS = {
         start: startTour, resume, denah: openDenah, main: openMain, custom: openCustom, back,
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
+        rooms: () => { if (self.onRoomList) self.onRoomList(); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -312,7 +319,7 @@ export function createMenus(ctx) {
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'Escape' || e.repeat) return;
         const m = currentModal();
-        if (m === 'custom' || m === 'waktu') return;                  // panel kustomisasi / panel waktu menangani Esc sendiri
+        if (SELF_ESC.has(m)) return;                                  // panel yang menangani Esc sendiri
         if (performance.now() - pauseAt < M.ESC_DEBOUNCE * 1000) return;   // Esc yang barusan melepas pointer lock
         if (screen === 'settings' || screen === 'credits') { back(); return; }
         if (m === 'denah') { exitDenah(); return; }
@@ -352,11 +359,17 @@ export function createMenus(ctx) {
     }
 
     // Awal: menu utama, atau langsung tur tanpa penghalang bila ?uji (alat headless).
-    function start() {
+    // Step 4 (F2): deep link ?room=03 → langsung tur di depan pintu kamar itu (penghalang "klik untuk melanjutkan").
+    function start({ room = null } = {}) {
+        if (room && denah.doorPose(room)) {
+            if (test) { enterPlay(); show(null); player.setPose(denah.doorPose(room)); tours++; return; }
+            pickRoom(room);
+            return;
+        }
         if (test) { enterPlay(); show(null); } else { mode = 'orbit'; show('menu'); }
     }
 
-    return {
+    const self = {
         start, frame, act, show, openPause, openMain, openDenah, exitDenah, pickRoom, startTour, resume, back,
         onCustomClosed, syncSettings,
         setTestMode(v) { test = !!v; updateBlocker(); },
@@ -369,5 +382,9 @@ export function createMenus(ctx) {
         get lightProbe() { return mode === 'denah' ? denah.lightFocus : camera; },
         get orbitAngle() { return orbitAngle; },
         denah, root, blocker,
+        // Step 4 (F2): dipasang roomCard
+        onRoomClick: null,
+        onRoomList: null,
     };
+    return self;
 }

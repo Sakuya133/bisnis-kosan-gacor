@@ -128,3 +128,124 @@ umum: luminans rata-rata turun 4,8 %, hanya di sudut. Berkas cahaya sore dari je
 - **Draw call:** AO menambah 7–9 per frame (scene sekali + pass AO/denoise/komposit, OutputPass, overlay, FXAA).
 - **Waktu render GPU:** naik ±0,1–1,0 ms di GPU ini.
 - **fps headless:** selisihnya umumnya masih di dalam derau ±3 fps. Penurunan jelas hanya di kamar-01 Tinggi (56,7 → 47,0).
+
+## Fase F2 — Harga, ketersediaan, booking WhatsApp — PASS
+
+### Data (`js/data/rooms_info.json` + `js/data/roomStore.js`)
+
+- Skema per kamar mengikuti spesifikasi:
+  - `number`, `floor`, `type`, `price_month`, `price_week|null`, `deposit`;
+  - `status` (tersedia/dipesan/terisi), `available_from` (YYYY-MM-DD), `size_m2`, `facilities`, `notes`;
+  - plus `contact {owner_name, wa_number}`.
+- Dimuat dengan `fetch` paralel dengan model. Validasi skema berlaku untuk berkas bawaan, impor JSON (F3), dan
+  formulir pemilik (F3; mode `strict` = harga wajib > 0).
+- **Tanpa data karangan:**
+  - Harga, deposit, ukuran, tanggal = `null`, tampil sebagai `[ISI HARGA]`, `[ISI DEPOSIT]`, `[ISI UKURAN]`, `[ISI TANGGAL]`.
+  - Kontak = `[ISI NAMA PEMILIK]` / `62XXXXXXXXXX`.
+  - Harga contoh Step 2 (Rp1,2–1,8 juta di `rooms_info.js`) dihapus.
+  - Fasilitas **diturunkan dari model 3D**, `export/rooms.json` + `export/layouts.json`:
+    - KM dalam, jenis toilet, shower, kasur, lemari, meja & kursi, nakas/rak;
+    - AC hanya untuk tipe yang modelnya punya unit AC (Twin, Double, Single Plus; **Single tidak**).
+    - Fasilitas yang tidak terlihat di model (Wi-Fi, listrik, air, parkir) tidak ditulis.
+  - Semua masuk `docs/TODO_DATA.md`.
+- **Override pemilik** (F3): disimpan di localStorage `kos.rooms.v1` **per field**. Field yang tidak diubah tetap
+  mengikuti berkas JSON bila tim memperbaruinya. Semua akses localStorage memakai try/catch; diuji dengan `setItem`
+  yang melempar error, perubahan tetap berlaku di sesi itu.
+
+### WhatsApp
+
+- `normalizeWaNumber()` mengikuti format click-to-chat (`https://wa.me/<nomor>?text=…`): nomor internasional lengkap,
+  hanya digit, tanpa `+`/`0` di depan.
+- Contoh normalisasi:
+
+  | Masukan | Hasil |
+  |---|---|
+  | `08xx`, `+62 8xx-xxx`, `62 8xx` | `628…` |
+  | `0062…` | `62…` |
+  | `8xx` (tanpa 0) | `628…` |
+  | `+62 08xx` (salah ketik umum) | `628…` |
+  | placeholder `62XXXXXXXXXX`, panjang di luar 10–15 digit (E.164) | `null` |
+
+  Diuji dengan 16 kasus.
+- **Pesan:**
+  - Templatenya di `CONFIG.BOOKING.TEMPLATE`: `Halo [owner_name], saya tertarik dengan Kamar [nomor] (Rp[harga]/bulan) mulai [tanggal]. Nama saya [nama].`
+  - Kamar terisi memakai `WAITLIST_TEMPLATE`.
+  - Teks di-encode dengan `encodeURIComponent` dan dibuka di tab baru (`window.open(…, '_blank', 'noopener')`).
+- **Tombol booking nonaktif** selama nomor pemilik masih placeholder, dengan keterangan cara mengisinya. Jadi tidak ada
+  pesan yang terkirim ke nomor karangan.
+
+### Kartu kamar (`js/ui/roomCard.js`)
+
+| Tempat | Perilaku |
+|---|---|
+| Tur | Kartu ringkas di kiri bawah saat masuk kamar, **sekali per kamar per tur**, berisi harga, badge status, dan tanggal tersedia. `B` membuka kartu detail, `X` menutup. Kiri atas dipakai kartu profil cahaya Step 3. |
+| Kartu detail (modal) | Isi: harga/bulan (+/minggu bila ada), lantai, ukuran, deposit, tanggal tersedia, chip fasilitas, catatan, dan profil cahaya Step 3. Form booking: nama + tanggal mulai (bawaan = tanggal tersedia atau hari ini). Status `terisi` → tombol jadi **"Tanya daftar tunggu"**. Ada tombol **"Bagikan kamar ini"** dan "Masuk tur di depan pintu" (bila dibuka dari denah/daftar). Esc menutup dan kembali ke layar sebelumnya. |
+| Denah 3D | **Hover:** tooltip berisi status, harga, tanggal, dan profil cahaya. **Klik:** kartu detail. Dulu klik langsung memasukkan tur; langkah itu kini tombol di kartu, dan uji Step 2 disesuaikan. |
+| Menu utama & jeda | **"Daftar Kamar"**: tabel 8 kamar. Klik judul Harga/Status untuk mengurutkan naik/turun (placeholder selalu di bawah). Klik baris membuka detail. |
+| Plat pintu | Strip bawah berwarna status: hijau tersedia, kuning dipesan, merah terisi. Kanvas plat digambar ulang saat data berubah (`texture.needsUpdate`), tanpa material/program baru. |
+
+| Kartu di tur | Kartu detail + booking |
+|---|---|
+| ![](img/f2_kartu_tur.png) | ![](img/f2_detail.png) |
+
+| Daftar Kamar (urut status) | Tooltip denah | Plat pintu 03 "terisi" |
+|---|---|---|
+| ![](img/f2_daftar.png) | ![](img/f2_denah.png) | ![](img/f2_plat.png) |
+
+Status dipesan/terisi di screenshot hanya **contoh sesi uji**; data repo tetap "tersedia" semua.
+
+### Deep link & tautan bagikan
+
+- `?room=03` (atau `?room=3`) → setelah dimuat, langsung tur di depan pintu kamar 03.
+  - Di luar mode uji muncul penghalang "klik untuk melanjutkan", karena pointer lock butuh gesture.
+- `?time=16:30` (atau `16.30`) → jam diatur sebelum gedung dirakit.
+- Nilai yang salah diabaikan, mis. kamar 09 atau jam 25:00.
+- "Bagikan kamar ini" membuat `…/?room=03&time=<jam sekarang>`:
+  - disalin lewat Clipboard API;
+  - tanpa konteks aman (mis. dibuka via IP LAN tanpa HTTPS): teks dipilih + `execCommand('copy')`, dan link tetap
+    ditampilkan untuk disalin manual.
+- Diverifikasi end-to-end dengan URL `?uji&room=03&time=16:30`: jam 16:30, pemain tepat di pose pintu 03 (jarak 0,000).
+
+### Uji
+
+- **`test.html`** (uji unit murni, **20/20**) — 8 uji baru di `js/data/__tests__.js`:
+  - normalisasi WA;
+  - `wa.me` + encoding;
+  - template pesan;
+  - validasi kamar (14 kasus);
+  - validasi berkas/kontak;
+  - format placeholder;
+  - deep link;
+  - store (override per field, ekspor→impor, impor salah ditolak utuh, reset).
+- **Grup `booking`** di selftest (10 uji):
+  1. uji unit;
+  2. skema berkas bawaan;
+  3. warna strip plat dibaca dari piksel kanvas (program shader tetap);
+  4. kartu sekali per kamar per tur;
+  5. `B` → detail, Esc kembali ke tur tanpa menu jeda;
+  6. booking: tombol mati untuk placeholder, URL `wa.me/6281234567890?text=…` dan isi pesan persis, nama wajib, daftar
+     tunggu, isi form bertahan saat data berubah;
+  7. bagikan;
+  8. Daftar Kamar: urutan naik/turun/status, Esc bertahap detail → daftar → jeda;
+  9. denah → detail → "Masuk tur" di depan pintu 02;
+  10. deep link `?room=07` + localStorage rusak.
+  - `window.open` diganti tiruan selama uji, jadi tidak ada tab WhatsApp yang dibuka.
+- **Uji Step 2 yang disesuaikan:**
+  - tooltip denah kini harus memuat status + harga (placeholder atau angka), bukan "Rp 1.650.000";
+  - klik kamar 07 → kartu → "Masuk tur";
+  - urutan tombol menu mengabaikan tombol Step 4.
+
+**Hasil:**
+- selftest **196/196**;
+- `test.html` **20/20**;
+- console 0 error.
+
+### Performa (Sedang, 12:00)
+
+| Pose | F1 | F2 |
+|---|---|---|
+| koridor-spawn | 55,3 fps · 292 dc | 54,1 fps · 292 dc |
+| kamar-01 | 51,2 fps · 195 dc | 51,2 fps · 195 dc |
+| denah-lt1 | 53,7 fps · 414 dc | 53,9 fps · 414 dc |
+
+F2 tidak menambah objek 3D: draw call dan segitiga identik. Strip status hanya mengubah isi kanvas plat yang sudah ada.

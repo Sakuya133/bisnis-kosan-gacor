@@ -446,3 +446,71 @@ body[data-mode="denah"] #time-hud { top: 64px; }
 .lc-jumps { flex-wrap: nowrap; }
 .lc-jumps button { flex: 1 1 auto; padding: 4px 5px; white-space: nowrap; }
 .lc-jumps .tp-lbl { white-space: nowrap; }
+
+/* ---------------------------------------------------------------- Step 4 (F2): kartu kamar, daftar kamar, booking */
+.rc-badge {
+	display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 800;
+	vertical-align: 2px; color: #0d1117; background: var(--st, #888);
+}
+#room-card, .rm-card, .rl-card {
+	box-sizing: border-box; background: #101216; color: #fff; font-size: 13.5px;
+	border: 1px solid rgba(255, 255, 255, 0.12); border-top: 3px solid var(--primary-color); border-radius: 10px;
+	box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+#room-card button, .rm-card button, .rl-card button {
+	font: inherit; font-size: 12.5px; color: #fff; padding: 5px 10px; cursor: pointer;
+	background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px;
+}
+#room-card button:hover, .rm-card button:hover, .rl-card button:hover { background: rgba(255, 255, 255, 0.15); }
+.rm-card button.primary, .rl-card button.primary { border-color: var(--primary-color); color: var(--primary-color); font-weight: 700; }
+.rm-card button:disabled { opacity: 0.45; cursor: not-allowed; }
+#room-card kbd, .rm-card kbd { font: 600 10.5px ui-monospace, Menlo, Consolas, monospace; padding: 0 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+.rc-head { display: flex; align-items: center; gap: 2px; }
+.rc-title { font-size: 15px; font-weight: 800; color: var(--primary-color); }
+.rc-x { margin-left: auto; padding: 0 8px !important; font-size: 16px !important; line-height: 1.4; }
+.rc-price, .rm-price { color: var(--primary-color); font-weight: 800; font-size: 17px; margin: 4px 0 2px; }
+.rc-price span, .rm-price span { font-weight: 400; font-size: 12px; color: #fff; opacity: 0.8; }
+.rm-price .rm-week { margin-left: 4px; }
+.rc-row { opacity: 0.85; font-size: 12.5px; }
+.rc-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.rc-foot { font-size: 11px; opacity: 0.6; }
+
+/* kiri bawah: kiri atas = kartu profil cahaya, kanan = jam + panel debug + popup info perabot */
+#room-card { position: fixed; left: 12px; bottom: 12px; z-index: 250; width: min(320px, 92vw); padding: 10px 12px; }
+#room-card[hidden], #room-modal[hidden], #room-list[hidden] { display: none; }
+.ui-menu #room-card { display: none; }
+
+#room-modal, #room-list { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.6); }
+#room-list { z-index: 425; }
+#room-modal { z-index: 430; }
+.rm-card { width: min(520px, 94vw); max-height: 92vh; overflow-y: auto; padding: 14px 16px 12px; }
+.rm-title { font-size: 18px; font-weight: 800; color: var(--primary-color); }
+.rm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; margin: 8px 0; }
+.rm-grid span { display: block; font-size: 11px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.5px; }
+.rm-fac { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0; }
+.rm-fac span { padding: 2px 8px; border-radius: 10px; font-size: 12px; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.12); }
+.rm-notes { opacity: 0.85; font-size: 12.5px; margin: 4px 0; }
+.rm-card .dt-light { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.rm-book { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+.rm-sub { grid-column: 1 / -1; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--primary-color); }
+.rm-book label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; opacity: 0.9; }
+.rm-book input { font: inherit; font-size: 14px; color: #fff; background: #22262c; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 5px; padding: 6px 8px; color-scheme: dark; }
+.rm-book button[type="submit"] { grid-column: 1 / -1; padding: 9px 12px; font-size: 14px; }
+.rm-msg { grid-column: 1 / -1; font-size: 11.5px; opacity: 0.7; }
+.rm-msg.err { color: #ff8a8a; opacity: 1; }
+.rm-msg.ok { color: #7be3a4; opacity: 1; }
+.rm-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; justify-content: flex-end; }
+.rm-share { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; }
+.rm-share[hidden] { display: none; }
+.rm-share input { font: 12px ui-monospace, Menlo, Consolas, monospace; color: #fff; background: #22262c; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 5px; padding: 5px 6px; }
+
+.rl-card { width: min(720px, 96vw); max-height: 90vh; overflow-y: auto; padding: 14px 16px 12px; }
+.rl-hint { font-size: 11.5px; opacity: 0.65; margin: 2px 0 8px; }
+.rl-card table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rl-card th { text-align: left; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.5px; opacity: 0.75; padding: 6px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.18); white-space: nowrap; }
+.rl-card th[data-sort] { cursor: pointer; color: var(--primary-color); opacity: 1; }
+.rl-card td { padding: 7px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.07); }
+.rl-card tr[data-room] { cursor: pointer; }
+.rl-card tr[data-room]:hover td { background: rgba(255, 255, 255, 0.06); }
+.rl-card .rc-badge { margin-left: 0; }
+#denah-tip .rc-badge { font-size: 10.5px; }

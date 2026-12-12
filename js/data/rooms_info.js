@@ -1,11 +1,11 @@
-// Info kamar untuk Denah 3D (hover) — Fase I.
-// Tipe kamar mengikuti export/rooms.json (lantai 2 = salinan lantai 1, kamar k+4 di atas kamar k).
-// HARGA ADALAH CONTOH untuk demo virtual tour: ganti dengan harga sewa sebenarnya sebelum dipakai.
+// Info tipe kamar untuk tooltip Denah 3D bila data kamar (Step 4 F2: js/data/rooms_info.json + roomStore.js) tidak
+// dimuat, mis. FEATURES.booking = false. Tipe mengikuti export/rooms.json (lantai 2 = salinan lantai 1).
+// Step 4: harga contoh Fase I DIHAPUS (aturan: jangan mengarang harga). Harga & status hanya dari rooms_info.json.
 export const ROOM_TYPES = {
-    Single: { label: 'Single', harga: 1200000, kasur: '1 kasur single' },
-    SinglePlus: { label: 'Single Plus', harga: 1400000, kasur: '1 kasur single + meja & lemari besar' },
-    Double: { label: 'Double', harga: 1650000, kasur: 'kasur untuk 2 orang' },
-    Twin: { label: 'Twin', harga: 1800000, kasur: '2 kasur single' },
+    Single: { label: 'Single', kasur: '1 kasur single' },
+    SinglePlus: { label: 'Single Plus', kasur: '1 kasur single + meja & lemari besar' },
+    Double: { label: 'Double', kasur: 'kasur untuk 2 orang' },
+    Twin: { label: 'Twin', kasur: '2 kasur single' },
 };
 
 export const ROOMS_INFO = {
@@ -19,15 +19,9 @@ export const ROOMS_INFO = {
     '08': { tipe: 'SinglePlus', catatan: 'Lantai 2, paling dekat tangga' },
 };
 
-export const FASILITAS_UMUM = ['KM dalam', 'AC', 'lemari', 'meja belajar', 'listrik token'];
-
-export function formatRupiah(n) {
-    return 'Rp ' + Math.round(n).toLocaleString('id-ID');
-}
-
 export function roomInfo(number) {
     const r = ROOMS_INFO[number];
     if (!r) return null;
-    const t = ROOM_TYPES[r.tipe] || { label: r.tipe, harga: 0, kasur: '' };
-    return { number, tipe: r.tipe, label: t.label, harga: r.harga || t.harga, kasur: t.kasur, catatan: r.catatan || '' };
+    const t = ROOM_TYPES[r.tipe] || { label: r.tipe, kasur: '' };
+    return { number, tipe: r.tipe, label: t.label, kasur: t.kasur, catatan: r.catatan || '' };
 }
