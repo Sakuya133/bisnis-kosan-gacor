@@ -12,6 +12,7 @@ import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
 
 import { assembleKos, fillAllRooms, planFor, buildRoom } from './world/assembleKos.js';
+import { buildSurroundings } from './world/surroundings.js';
 import { applyMaterials } from './world/materials.js';
 import { setMaxAnisotropy } from './world/textures.js';
 import { addProps } from './world/props.js';
@@ -166,6 +167,13 @@ const status = (s) => loading.stage(s);
     try {
         status('Merakit kamar & memuat model…');
         world = await assembleKos(scene);
+        // Lingkungan sekitar (rumah tetangga, jalan, trotoar): visual saja, dipasang ke scene (bukan world.root)
+        // supaya tidak ikut mergeWorld / zona / collision.
+        const tSurr = performance.now();
+        world.surroundings = buildSurroundings(world);
+        scene.add(world.surroundings);
+        const sst = world.surroundings.userData.stats;
+        if (sst) console.log(`[main] Lingkungan sekitar: ${sst.houses} rumah, ${sst.triangles} segitiga, ${sst.meshes} mesh, ${(performance.now() - tSurr).toFixed(1)} ms.`);
         status('Memasang material…');
         setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);

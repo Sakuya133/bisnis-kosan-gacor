@@ -243,6 +243,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
     function enter(f = floor) {
         if (active) return;
         active = true;
+        if (world.surroundings) world.surroundings.scale.y = CONFIG.SURROUNDINGS.DENAH_SCALE_Y;   // di bawah bidang potong
         saved = { fov: camera.fov, near: camera.near, film: camera.filmOffset, hemi: hemi.intensity };
         zones.setEnabled(false);                      // semua kamar & perabot tampil
         renderer.clippingPlanes = [plane];
@@ -263,6 +264,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
     function exit() {
         if (!active) return;
         active = false;
+        if (world.surroundings) world.surroundings.scale.y = 1;
         controls.enabled = false;
         renderer.clippingPlanes = [];
         plane.constant = 1e6;

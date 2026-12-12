@@ -230,6 +230,44 @@ export const CONFIG = {
     },
     BLOB_SHADOW: { SIZE: 1.0, OPACITY: 0.45, MAX_HEIGHT: 3.0, LIFT: 0.012 },
 
+    // ---------------------------------------------------------------- lingkungan sekitar (js/world/surroundings.js)
+    // Hanya visual (tanpa collider): semuanya di luar batas halaman. Arah: selatan = +Z (sisi gerbang), utara = -Z.
+    // Posisi dihitung dari kotak ext_ground (sudah diskala ARCH.SCALE), jadi tidak ada koordinat yang ditulis tangan.
+    SURROUNDINGS: {
+        ENABLED: true,
+        SEED: 2026,                // seed ukuran/warna rumah (deterministik)
+        GAP: 3.0,                  // celah tepi tanah kos -> rumah tetangga samping & belakang (m)
+        SETBACK: 2.0,              // halaman depan rumah samping: muka depan mundur dari tepi jalan (m)
+        GROUND_Y: -0.08,           // tanah luas sedikit di bawah ext_ground (y = -0,02) supaya tidak z-fighting
+        GROUND_HALF: 120,          // setengah sisi tanah luas (m)
+        GROUND_COLOR: 0x6F7A5A,
+        ROAD: { WIDTH: 6, COLOR: 0x4A4A4C, MARK_COLOR: 0xEDEDE8, DASH: 2, DASH_GAP: 2, MARK_W: 0.15, MARK_HALF: 60 },
+        SIDEWALK: { WIDTH: 1.5, HEIGHT: 0.12, COLOR: 0xB9B5AC, YARD: 1.5 },   // YARD: halaman depan rumah seberang jalan
+        // Jumlah rumah & kedalaman (m) per baris. Muka depan (pintu + jendela) selalu +Z lokal rumah.
+        //   seberang : di seberang jalan, menghadap jalan (ke utara, ke arah kos)
+        //   barat/timur : tetangga samping, sejajar kos, menghadap jalan (ke selatan, arah yang sama dengan kos)
+        //   belakang : di belakang kos, MEMBELAKANGI kos, menghadap jalan belakang (jalannya tidak digambar)
+        ROWS: {
+            seberang: { count: 4, D: [7, 10] },
+            barat:    { count: 3, D: [10, 15] },
+            timur:    { count: 3, D: [10, 15] },
+            belakang: { count: 7, D: [8, 11] },
+        },
+        HOUSE: {
+            W: [6, 9],             // lebar muka (m), diacak dalam rentang
+            FLOOR_H: 3.2, ROOF_H: 1.6, OVERHANG: 0.4,
+            TWO_FLOOR_CHANCE: 0.4,
+            SPACING: 1.5,          // celah antar-rumah dalam satu baris
+        },
+        WALL_COLORS: [0xE8DCC8, 0xD9C7A8, 0xCFD8DC, 0xE3B7A0],
+        ROOF_COLORS: [0x9A4B3B, 0x7A4A3A, 0x5E5A57],
+        DOOR_COLOR: 0x6B4A32,
+        WINDOW_COLOR: 0x5C7A8C,
+        // Denah 3D memotong semua yang lebih tinggi dari DENAH.CUT_ABOVE (2,6 m). Rumah dipendekkan selama Denah aktif
+        // supaya tidak jadi kotak bolong tanpa atap: tinggi maks 2 lantai + atap = 8 m, 8 x 0,3 = 2,4 m < 2,6 m.
+        DENAH_SCALE_Y: 0.3,
+    },
+
     // ---------------------------------------------------------------- properti kecil (props.js)
     PROPS: {
         SWITCH: { HEIGHT: 1.2, GAP: 0.12, W: 0.08, H: 0.12, D: 0.02 },  // saklar di sisi gagang pintu kamar
