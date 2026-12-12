@@ -1,3 +1,4 @@
+import { DefaultLoadingManager } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const _gltfLoader = new GLTFLoader();
@@ -21,8 +22,17 @@ export async function loadGLB(url) {
     return original.clone(true);
 }
 
+// fetch tidak lewat LoadingManager → didaftarkan manual supaya layar muat ikut menghitungnya (Fase I)
 export async function loadJSON(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Gagal memuat JSON: ${url} (HTTP ${res.status})`);
-    return res.json();
+    DefaultLoadingManager.itemStart(url);
+    try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Gagal memuat JSON: ${url} (HTTP ${res.status})`);
+        return await res.json();
+    } catch (e) {
+        DefaultLoadingManager.itemError(url);
+        throw e;
+    } finally {
+        DefaultLoadingManager.itemEnd(url);
+    }
 }

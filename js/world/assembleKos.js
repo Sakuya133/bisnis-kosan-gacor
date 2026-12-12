@@ -1,36 +1,49 @@
 import * as THREE from 'three';
 import { loadGLB, loadJSON } from './kitLoader.js';
+import { buildFurnitureCollider } from './colliders.js';
+import { createAsset, preloadAssets, catalogDims, ASSET_SOURCES } from './assetCatalog.js';
+import { planRoom, evaluateLayout } from './layoutPlanner.js';
+import { roomFeatures } from './roomFeatures.js';
+import { upperFloorDefs, buildUpperFloor } from './floors.js';
+import { buildStairs } from './stairs.js';
+import { CONFIG } from '../config.js';
 
 const EXPORT = './export';
 
-const VARIATION = false;
+// Fase C: arsitektur diskala (S, 1, S) terhadap titik asal dunia supaya ruangan lebih lega
+// (kamar 3×4 → 4,05×5,4 m, koridor 1,0 → 1,35 m, pintu 0,85 → 1,15 m). Tinggi tidak berubah.
+// Perabot TIDAK diskala; posisinya (x·S, y, z·S). Pintu berputar di sumbu Y; skala XZ yang seragam
+// komutatif dengan rotasi Y, jadi daun pintu tidak terdistorsi (shear) saat membuka.
+const S = CONFIG.ARCH.SCALE;
 
-const BED_MAIN_CONFLICTS = ['slot_bed_L', 'slot_bed_R', 'slot_nightstand', 'slot_headpanel'];
+// Mesh "benda" (pivot node di pusat benda) yang ikut pindah tapi tidak ikut melebar:
+// pohon & tanaman (kalau diskala jadi gepeng) dan pelat nomor pintu (angkanya jadi lebar).
+const KEEP_PROPORTION_RE = /^(ext_tree_crown|ext_tree_trunk|ext_plant_\d+|door_room_plate)$/;
+
+function scaleArch(group) {
+    group.scale.set(S, 1, S);
+    group.userData.archScale = S;
+    group.traverse((o) => {
+        if (o !== group && o.name && KEEP_PROPORTION_RE.test(o.name)) o.scale.set(o.scale.x / S, o.scale.y, o.scale.z / S);
+    });
+}
+
+// Muka ujung atap KM (ext_roof_bath_*, x −3,0..−1,5) sebidang dengan dinding barat kamar (x −1,5): z-fighting
+// berupa garis merah di dinding kamar. Atap dipendekkan ROOF_INSET dari sisi kamar (BLENDER_ISSUES #6).
+const ROOF_INSET = 0.01;
+function fixBathRoofs(exterior) {
+    exterior.traverse((o) => {
+        if (!o.isMesh || !/^ext_roof_bath_\d+$/.test(o.name)) return;
+        if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+        const w = o.geometry.boundingBox.max.x - o.geometry.boundingBox.min.x;  // lebar lokal (kit)
+        const k = (w - ROOF_INSET / S) / w;
+        o.scale.x *= k;
+        o.position.x -= (w * (1 - k)) / 2;      // sisi barat tetap, sisi kamar mundur
+    });
+}
 
 const deg2rad = (d) => (d * Math.PI) / 180;
-
-function mulberry32(seed) {
-    let a = seed >>> 0;
-    return function () {
-        a |= 0; a = (a + 0x6D2B79F5) | 0;
-        let t = Math.imul(a ^ (a >>> 15), 1 | a);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-}
-
-function pickVariant(slotName, slotDef, rng, chosenSlots) {
-
-    if (slotName === 'slot_bed_main' && BED_MAIN_CONFLICTS.some((s) => chosenSlots.has(s))) return null;
-    if (BED_MAIN_CONFLICTS.includes(slotName) && chosenSlots.has('slot_bed_main')) return null;
-
-    const candidates = (slotDef.accepts || []).filter((a) => {
-
-        return true;
-    });
-    if (candidates.length === 0) return null;
-    return candidates[Math.floor(rng() * candidates.length)];
-}
+const LC = CONFIG.LAYOUT;
 
 export async function assembleKos(scene) {
     const [rooms, layouts, slotsArr] = await Promise.all([
@@ -47,26 +60,35 @@ export async function assembleKos(scene) {
 
     const corridor = await loadGLB(`${EXPORT}/corridor.glb`);
     corridor.name = 'corridor';
+    scaleArch(corridor);
     root.add(corridor);
 
     const exterior = await loadGLB(`${EXPORT}/exterior.glb`);
     exterior.name = 'exterior';
+    scaleArch(exterior);
+    fixBathRoofs(exterior);
     root.add(exterior);
 
+    // Fase E: kamar lantai 2 (05–08) dibuat dari kamar lantai 1 (posisi +FLOORS.HEIGHT, seed +SEED_OFFSET)
+    const floor1 = rooms.map((r) => ({ ...r, floor: 1 }));
+    const allRooms = [...floor1, ...upperFloorDefs(floor1)];
+
     const roomGroups = [];
-    for (const r of rooms) {
+    for (const r of allRooms) {
         const g = new THREE.Group();
         g.name = `room_${r.number}`;
-        g.position.set(r.offset[0], r.offset[1], r.offset[2]);
-        g.userData = { roomNumber: r.number, preset: r.room_preset, bathPreset: r.bath_preset, seed: r.seed };
+        g.position.set(r.offset[0] * S, r.offset[1], r.offset[2] * S);   // z = −4·k·S
+        g.userData = { roomNumber: r.number, preset: r.room_preset, bathPreset: r.bath_preset, seed: r.seed, floor: r.floor };
 
         const shell = await loadGLB(`${EXPORT}/shell_room.glb`);
         shell.name = `shell_${r.number}`;
+        scaleArch(shell);
         g.add(shell);
 
         if (r.has_exit) {
             const extras = await loadGLB(`${EXPORT}/r01_extras.glb`);
             extras.name = `r01_extras_${r.number}`;
+            scaleArch(extras);
             g.add(extras);
         }
 
@@ -78,6 +100,7 @@ export async function assembleKos(scene) {
             if (o.name === 'door_room_plate') o.userData.roomNumber = r.number;
 
             if (o.name && o.name.startsWith('light_')) o.userData.roomNumber = r.number;
+            o.userData.floor = r.floor;
         });
 
         const slotContainer = new THREE.Group();
@@ -89,159 +112,111 @@ export async function assembleKos(scene) {
         roomGroups.push({ def: r, group: g, slotContainer });
     }
 
+    // menara tangga + lantai 2 (koridor balkon, pengisi celah, atap naik, batas utara)
+    root.updateMatrixWorld(true);
+    const corrFloor = corridor.getObjectByName('corr_floor');
+    const corrBox = new THREE.Box3().setFromObject(corrFloor);
+    const wallN = roomGroups[0].group.getObjectByName('room_wall_N');
+    const topY = (CONFIG.FLOORS.COUNT - 1) * CONFIG.FLOORS.HEIGHT + new THREE.Box3().setFromObject(wallN).max.y + CONFIG.STAIRS.ROOF_ABOVE;
+    const corrTop = new THREE.Box3().setFromObject(corridor.getObjectByName('corr_ceiling')).max.y;
+    const stairs = buildStairs(null, corrBox, { topY, corrTop });
+    root.add(stairs.group);
+    const corridor2 = await loadGLB(`${EXPORT}/corridor.glb`);
+    scaleArch(corridor2);
+    const upper = buildUpperFloor({ root, roomGroups }, corridor, corridor2, exterior, stairs);
+
     const world = {
-        root, rooms, layouts, slots, roomGroups,
+        root, rooms: allRooms, layouts, slots, roomGroups,
+        floorHeight: CONFIG.FLOORS.HEIGHT, stairs, upper,
+        archScale: S,
         doors: [], lights: [], switches: [], spawn: null, spawnLookDir: null,
-        VARIATION,
+        brokenColliders: new Map(),   // col_* bawaan perabot yang rusak (nama → ukuran), untuk laporan
+        layoutMode: LC.MODE,
     };
 
-    await fillAllRooms(world, 0);
-
+    // Pintu & lampu dikumpulkan dulu: fitur kamar untuk planner membaca pintu (ayunan, bukaan).
     scene.updateMatrixWorld(true);
     collectRefs(world);
+    await fillAllRooms(world, 0);
+    scene.updateMatrixWorld(true);
 
     return world;
 }
 
-const MODEL_OVERRIDES = {
-    chair: './assets/bedroom/chair.glb',
-    desk: './assets/bedroom/desk.glb',
-    bed_single: './assets/bedroom/single_bed.glb',
-    bed_double: './assets/bedroom/double_bed.glb',
-    nightstand: './assets/bedroom/nightstand1.glb',
-    wardrobe_2door: './assets/bedroom/wardrobe2.glb', 
-    wardrobe_tall: './assets/bedroom/wardrobe_thin.glb',
-    wardrobe_sliding: './assets/bedroom/wardrobe2.glb',
-    shelf_floating: './assets/bedroom/shelf.glb',
-    wall_shelf: './assets/bedroom/shelf.glb',
-    ac_split: './assets/bedroom/air_conditioner.glb',
+// ------------------------------------------------------------------ isi kamar (Fase D)
+// Mode 'procedural': planner SA (layoutPlanner.js) per kamar; hard ≠ 0 setelah retry → fallback preset.
+// Mode 'preset': slot dari layouts.json (posisi slot × ARCH.SCALE). Perlengkapan KM selalu dari slot.
+const ROOM_ASSETS = Object.keys(ASSET_SOURCES).filter((n) => CONFIG.FURNITURE[n] && !/^(toilet|gentong|bak_|shower|bath_mat)/.test(n));
 
-    toilet_duduk: './assets/bathroom/toilet.glb',
-    toilet_jongkok: './assets/bathroom/toilet_squat.glb',
-    gentong: './assets/bathroom/baskom.glb',
-    bak_putih: './assets/bathroom/baskom.glb',
-    shower_column: './assets/bathroom/shower1.glb',
-    shower_glass: './assets/bathroom/shower2.glb',
-};
+function presetEntries(world, rg, dims, part) {
+    const r = rg.def;
+    const preset = world.layouts[part === 'bath' ? r.bath_preset : r.room_preset] || {};
+    const out = [];
+    for (const [slotName, asset] of Object.entries(preset)) {
+        const slot = world.slots.get(slotName);
+        if (!slot || !ASSET_SOURCES[asset]) { console.warn(`[assembleKos] slot/aset tak dikenal: ${slotName} → ${asset}`); continue; }
+        const mountY = (CONFIG.FURNITURE[asset] || {}).mountY;
+        out.push({ asset, slotName, x: slot.pos[0] * S, y: mountY !== undefined ? mountY : slot.pos[1], z: slot.pos[2] * S, rot: slot.rot_y_deg || 0 });
+    }
+    // kursi preset: menghadap meja, di depan meja (slot kit mengarahkan kursi menjauhi meja)
+    const desk = out.find((e) => e.asset === 'desk'), chair = out.find((e) => e.asset === 'chair');
+    if (desk && chair && dims.desk && dims.chair) {
+        const a = deg2rad(desk.rot), f = [Math.sin(a), Math.cos(a)];
+        const dist = dims.desk.d + dims.chair.d - LC.CHAIR_TUCK;   // origin kursi = sisi belakangnya
+        chair.x = desk.x + f[0] * dist; chair.z = desk.z + f[1] * dist; chair.rot = (desk.rot + 180) % 360;
+    }
+    return out;
+}
 
-const texturedAssets = [
-    'chair', 'desk', 'bed_single', 'bed_double',
-    'nightstand', 'wardrobe_2door', 'wardrobe_tall',
-    'wardrobe_sliding', 'shelf_floating', 'wall_shelf',
-    'ac_split', 'toilet_duduk', 'toilet_jongkok',
-    'gentong', //'bak_putih', 
-    'shower_column', 'shower_glass'
-];
+function presetPlan(world, rg, dims, extra = {}) {
+    const entries = presetEntries(world, rg, dims, 'room');
+    const plan = evaluateLayout(rg.features, dims, entries, { type: rg.def.room_preset, preset: true, ...extra });
+    plan.items.forEach((it, i) => { it.y = entries[i].y; it.slotName = entries[i].slotName; });
+    return plan;
+}
+
+async function addFurniture(world, rg, asset, x, y, z, rotDeg, slotName = null) {
+    const obj = await createAsset(asset, rg.def.number);
+    obj.position.set(x, y, z);
+    obj.rotation.y = deg2rad(rotDeg);
+    obj.userData.slotName = slotName;
+    rg.slotContainer.add(obj);
+    obj.updateMatrixWorld(true);
+    const col = buildFurnitureCollider(obj, asset, world.brokenColliders);
+    if (col) { col.userData.roomNumber = rg.def.number; col.userData.interactRoot = obj; }
+    return obj;
+}
+
+// Rencanakan satu kamar (tanpa membangun 3D). seed: undefined → seed kamar + bump.
+export function planFor(world, rg, dims, seedBump = 0, seedOverride) {
+    if (!rg.features) rg.features = roomFeatures(world, rg);
+    if (world.layoutMode === 'preset') return presetPlan(world, rg, dims);
+    const seed = seedOverride !== undefined ? seedOverride >>> 0 : (rg.def.seed + seedBump * LC.SEED_BUMP) >>> 0;
+    const plan = planRoom(rg.features, dims, seed);
+    if (plan.valid) return plan;
+    console.warn(`[assembleKos] kamar ${rg.def.number}: planner gagal (hard ${plan.terms.hard.toFixed(3)}, seed ${seed}) → preset`);
+    return presetPlan(world, rg, dims, { fallback: true, failedSeed: seed, failedTerms: plan.terms });
+}
+
+export async function buildRoom(world, rg, plan) {
+    for (let i = rg.slotContainer.children.length - 1; i >= 0; i--) rg.slotContainer.remove(rg.slotContainer.children[i]);
+    rg.plan = plan;
+    for (const it of plan.items) await addFurniture(world, rg, it.asset, it.x, it.y, it.z, it.rot, it.slotName || null);
+    const dims = world.dims;
+    for (const e of presetEntries(world, rg, dims, 'bath')) await addFurniture(world, rg, e.asset, e.x, e.y, e.z, e.rot, e.slotName);
+}
 
 export async function fillAllRooms(world, seedBump = 0) {
+    if (!world.dims) {
+        const bathAssets = Object.values(world.layouts).filter((v) => typeof v === 'object').flatMap((v) => Object.values(v));
+        await preloadAssets([...ROOM_ASSETS, ...bathAssets.filter((a) => ASSET_SOURCES[a])]);
+        world.dims = await catalogDims([...ROOM_ASSETS, ...bathAssets.filter((a) => ASSET_SOURCES[a])]);
+    }
     for (const rg of world.roomGroups) {
-
-        disposeChildren(rg.slotContainer);
-
-        const r = rg.def;
-        const preset = { ...(world.layouts[r.room_preset] || {}), ...(world.layouts[r.bath_preset] || {}) };
-        const rng = mulberry32((r.seed + seedBump * 1000) >>> 0);
-
-        const chosen = new Map();
-        const chosenSet = new Set();
-        const slotNames = Object.keys(preset);
-
-        if (world.VARIATION) {
-            for (const slotName of slotNames) {
-                const slotDef = world.slots.get(slotName);
-                if (!slotDef) continue;
-                const asset = pickVariant(slotName, slotDef, rng, chosenSet);
-                if (asset) { chosen.set(slotName, asset); chosenSet.add(slotName); }
-            }
-        } else {
-            for (const slotName of slotNames) { chosen.set(slotName, preset[slotName]); }
-        }
-
-        for (const [slotName, assetName] of chosen) {
-            const slotDef = world.slots.get(slotName);
-            if (!slotDef) { console.warn(`[assembleKos] slot tak dikenal: ${slotName}`); continue; }
-            //const raw = await loadGLB(`${EXPORT}/catalog/${assetName}.glb`);
-
-            const modelPath = MODEL_OVERRIDES[assetName] || `${EXPORT}/catalog/${assetName}.glb`;
-            const raw = await loadGLB(modelPath);
-
-            const cx = visualCenterX(raw);
-            if (Math.abs(cx) > 0.5) {
-                raw.position.x = -cx;
-                if (!warnedParked.has(assetName)) {
-                    warnedParked.add(assetName);
-                    console.warn(`[assembleKos] aset terparkir dikoreksi (X -= ${cx.toFixed(2)} m): ${assetName}`);
-                }
-            }
-
-            const asset = new THREE.Group();
-            asset.add(raw);
-            asset.scale.setScalar(0.8);
-            asset.position.set(
-                slotDef.pos[0] 
-                + ( assetName === 'desk' ? 0.3 : 
-                    assetName === 'chair' ? 0.2 : 
-                    assetName === 'bed_single' ? -0.7 : 
-                    assetName === 'bed_double' ? -0.5 : 
-                    assetName === 'nightstand' ? -0.2 : 
-                    assetName === 'wall_shelf' ? -0.1 : 
-                    assetName === 'wardrobe_sliding' ? 0.3 : 
-                    assetName === 'wardrobe_2door' ? 0.3 : 
-                    assetName === 'wardrobe_tall' ? 0.2 : 
-                    assetName === 'gentong' ? 0.4 : 
-                    assetName === 'bak_putih' ? 0.4 : 
-                    assetName === 'toilet_jongkok' ? 0.3 : 
-                    assetName === 'toilet_duduk' ? 0.4 : 0), 
-                slotDef.pos[1] + 
-                    (assetName === 'shower_column' ? 1.4 :
-                    assetName === 'shower_glass' ? 1.9 :  0), 
-                slotDef.pos[2] + 
-                    (assetName === 'desk' ? 0.3 : 
-                    assetName === 'shower_glass' ? 0.1 :
-                    assetName === 'chair' ? 0.2 : 0));
-            asset.rotation.y = deg2rad(slotDef.rot_y_deg || 0)
-                + (assetName === 'chair' ? Math.PI : 0);
-
-
-            let dims = null;
-
-            const preserveTexture = texturedAssets.includes(assetName);
-
-            raw.traverse((o) => {
-                o.userData.roomNumber = r.number;
-
-                if (o.isMesh && texturedAssets.includes(assetName)) {
-                    o.userData.preserveMaterials = true;
-                }
-
-                if (o.userData && o.userData.category && o.userData.w !== undefined) {
-                    dims = { w: o.userData.w, d: o.userData.d, h: o.userData.h };
-                }
-            });
-            asset.userData.isFurniture = true;
-            asset.userData.assetName = assetName;
-            asset.userData.slotName = slotName;
-            asset.userData.roomNumber = r.number;
-            asset.userData.dims = dims;
-            rg.slotContainer.add(asset);
-        }
+        const plan = planFor(world, rg, world.dims, seedBump);
+        await buildRoom(world, rg, plan);
     }
 }
-
-const _vcBox = new THREE.Box3();
-const _vcTmp = new THREE.Box3();
-function visualCenterX(root) {
-    root.updateMatrixWorld(true);
-    _vcBox.makeEmpty();
-    let has = false;
-    root.traverse((o) => {
-        if (o.isMesh && !(o.name && o.name.startsWith('col_'))) {
-            _vcTmp.setFromObject(o); _vcBox.union(_vcTmp); has = true;
-        }
-    });
-    return has ? (_vcBox.min.x + _vcBox.max.x) / 2 : 0;
-}
-const warnedParked = new Set();
 
 function collectRefs(world) {
     world.doors = [];
@@ -292,61 +267,3 @@ function collectRefs(world) {
 }
 
 const DOOR_FALLBACK_DEG = { door_room: 90, door_bath: 90, door_exit: -90 };
-
-const STRUCTURAL_RE = /^(room|bath|corr)_(floor|ceiling)$/;
-export function isStaticCollider(name) {
-    if (!name) return false;
-    if (name.startsWith('col_door')) return false;
-
-    if (name.startsWith('ext_') || name.startsWith('col_ext')) return false;
-    if (name.startsWith('col_')) return true;
-    if (STRUCTURAL_RE.test(name)) return true;
-    if (name.startsWith('corr_wall') || name.startsWith('corr_end')) return true;
-    return false;
-}
-
-const _gbox = new THREE.Box3();
-const _gsize = new THREE.Vector3();
-const OVERSIZE_M = 8;
-const warnedOversize = new Set();
-const isFurnitureCollider = (name) =>
-    name.startsWith('col_') && !/^col_(room|bath|r01|door|ext|corr)/.test(name);
-
-export function collectStaticColliderMeshes(world) {
-    const out = [];
-    world.root.updateMatrixWorld(true);
-    world.root.traverse((o) => {
-        if (!o.isMesh || !isStaticCollider(o.name)) return;
-        if (isFurnitureCollider(o.name)) {
-            let g = o.geometry, tmp = false;
-            if (g.index !== null) { g = g.toNonIndexed(); tmp = true; }
-            _gbox.setFromBufferAttribute(g.getAttribute('position')).applyMatrix4(o.matrixWorld);
-            if (tmp) g.dispose();
-            _gbox.getSize(_gsize);
-            if (Math.max(_gsize.x, _gsize.y, _gsize.z) > OVERSIZE_M) {
-                if (!warnedOversize.has(o.name)) {
-                    warnedOversize.add(o.name);
-                    console.warn(`[collision] collider perabot raksasa dilewati (data export rusak): ${o.name} ` +
-                        `${_gsize.x.toFixed(1)}×${_gsize.y.toFixed(1)}×${_gsize.z.toFixed(1)} m`);
-                }
-                return;
-            }
-        }
-        out.push(o);
-    });
-    return out;
-}
-
-export function collectInteractables(world) {
-    const roots = [];
-    world.root.traverse((o) => {
-        if (o.userData && (o.userData.isDoor || o.userData.isFurniture || o.userData.isSwitch)) roots.push(o);
-    });
-    return roots;
-}
-
-function disposeChildren(group) {
-    for (let i = group.children.length - 1; i >= 0; i--) {
-        group.remove(group.children[i]);
-    }
-}

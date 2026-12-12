@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { requestLightRefresh } from './lighting.js';
+import { visualBoxIn } from './colliders.js';
+import { kelvinColor } from '../lighting/kelvin.js';
+
+const PR = CONFIG.PROPS;
+const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
 
 function numberPlateTexture(num) {
     const c = document.createElement('canvas');
@@ -28,7 +35,7 @@ function addDoorPlates(world) {
         const num = o.userData.roomNumber || '00';
         const tex = numberPlateTexture(num);
         const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.1 });
-        const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.105), mat);
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(PR.PLATE.W, PR.PLATE.H), mat);
 
         plane.rotation.y = Math.PI / 2;
         plane.position.set(0.02, 0, 0);
@@ -52,8 +59,10 @@ function addCeilingLamps(world) {
         fixture.add(disk);
 
         const bulbMat = new THREE.MeshStandardMaterial({
-            color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: L.on ? 1.4 : 0.0, roughness: 1,
+            color: 0xfff4d6, emissiveIntensity: L.on ? BULB_ON : 0.0, roughness: 1,
         });
+        kelvinColor((CONFIG.LIGHTING.POINT[L.kind] || CONFIG.LIGHTING.POINT.room).kelvin, bulbMat.emissive,
+            { desaturate: CONFIG.LIGHTING.LAMP_WHITE_BALANCE });     // L4: 2700–3000 K
         const bulb = new THREE.Mesh(bulbGeo, bulbMat);
         bulb.position.y = -0.05;
         fixture.add(bulb);
@@ -65,8 +74,48 @@ function addCeilingLamps(world) {
     }
 }
 
+// Saklar di dinding bagian dalam, di sisi GAGANG pintu kamar (ujung daun yang jauh dari engsel), sejauh GAP dari
+// tepi daun. Posisi diturunkan dari bbox daun pintu, jadi ikut ARCH.SCALE dan tidak jatuh di lubang pintu
+// (Step 1: saklar tetap di (1,47; 1,1; 1,3), tepat di dalam bukaan pintu).
+const _box = new THREE.Box3();
+const _hinge = new THREE.Vector3();
+const _center = new THREE.Vector3();
+export function switchPoseFor(rg) {
+    let door = null;
+    rg.group.traverse((o) => { if (!door && o.name === 'door_room') door = o; });
+    if (!door) return null;
+    rg.group.updateMatrixWorld(true);
+    visualBoxIn(door, rg.group, _box);             // daun tertutup, di ruang lokal grup kamar
+    if (_box.isEmpty()) return null;
+    _hinge.setFromMatrixPosition(door.matrixWorld);
+    rg.group.worldToLocal(_hinge);
+    _box.getCenter(_center);
+    const sx = _box.max.x - _box.min.x, sz = _box.max.z - _box.min.z;
+    const alongZ = sz >= sx;                        // sumbu dinding = sumbu panjang daun
+    const SW = PR.SWITCH;
+    const pos = new THREE.Vector3(0, SW.HEIGHT, 0);
+    let rotY;
+    if (alongZ) {
+        const latch = Math.abs(_box.min.z - _hinge.z) > Math.abs(_box.max.z - _hinge.z) ? _box.min.z : _box.max.z;
+        const dir = Math.sign(latch - _hinge.z) || -1;
+        pos.z = latch + dir * (SW.GAP + SW.W / 2);
+        const inward = Math.sign(0 - _hinge.x) || -1; // pusat kamar = titik asal grup
+        pos.x = _hinge.x + inward * (SW.D / 2 + 0.002);
+        rotY = inward < 0 ? -Math.PI / 2 : Math.PI / 2;
+    } else {
+        const latch = Math.abs(_box.min.x - _hinge.x) > Math.abs(_box.max.x - _hinge.x) ? _box.min.x : _box.max.x;
+        const dir = Math.sign(latch - _hinge.x) || -1;
+        pos.x = latch + dir * (SW.GAP + SW.W / 2);
+        const inward = Math.sign(0 - _hinge.z) || -1;
+        pos.z = _hinge.z + inward * (SW.D / 2 + 0.002);
+        rotY = inward < 0 ? Math.PI : 0;
+    }
+    return { pos, rotY };
+}
+
 function addWallSwitches(world) {
-    const geo = new THREE.BoxGeometry(0.08, 0.12, 0.02);
+    const SW = PR.SWITCH;
+    const geo = new THREE.BoxGeometry(SW.W, SW.H, SW.D);
     const mat = new THREE.MeshStandardMaterial({ color: 0xF0F0F0, roughness: 0.6 });
 
     world.switches = [];
@@ -75,29 +124,40 @@ function addWallSwitches(world) {
 
         const roomLights = world.lights.filter((l) => l.roomNumber === num && (l.kind === 'room' || l.kind === 'bath'));
         if (roomLights.length === 0) continue;
+        const pose = switchPoseFor(rg);
+        if (!pose) { console.warn(`[props] pintu kamar ${num} tidak ditemukan; saklar dilewati`); continue; }
 
         const sw = new THREE.Mesh(geo, mat.clone());
-
-        sw.position.set(1.47, 1.1, 1.3);
-        sw.rotation.y = -Math.PI / 2;
+        sw.position.copy(pose.pos);
+        sw.rotation.y = pose.rotY;
         sw.name = `switch_${num}`;
         sw.userData.isSwitch = true;
         sw.userData.roomNumber = num;
         rg.group.add(sw);
 
-        const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true };
+        // override (L4): null = ikut lampu otomatis malam; true/false = dipaksa saklar sampai pergantian siang/malam
+        const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true, override: null };
         sw.userData.switchRef = entry;
         world.switches.push(entry);
     }
 }
 
-export function toggleSwitch(entry) {
-    entry.on = !entry.on;
-    for (const L of entry.lights) {
-        L.on = entry.on;
-        if (L.pointLight) L.pointLight.visible = entry.on;
-        if (L.bulbMat) L.bulbMat.emissiveIntensity = entry.on ? 1.4 : 0.0;
-    }
+// Satu pintu untuk status lampu (saklar E dan lampu otomatis malam L4). Jumlah PointLight tidak berubah: lampu logis
+// mati → pool memasang lampu lain / intensitas 0 di frame berikutnya.
+export function setLampOn(L, on) {
+    L.on = !!on;
+    if (L.pointLight && !L.on) L.pointLight.intensity = 0;
+    if (L.bulbMat) L.bulbMat.emissiveIntensity = L.on ? BULB_ON : 0.0;
+}
 
+export function setSwitchState(entry, on) {
+    entry.on = !!on;
+    for (const L of entry.lights) setLampOn(L, entry.on);
     entry.mesh.material.color.set(entry.on ? 0xF0F0F0 : 0x9aa0a6);
+    requestLightRefresh();
+}
+
+export function toggleSwitch(entry) {
+    setSwitchState(entry, !entry.on);
+    entry.override = entry.on;          // L4: menimpa lampu otomatis sampai pergantian siang ↔ malam berikutnya
 }

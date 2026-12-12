@@ -1,9 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <title>Bisnis Kosan Gacor</title>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <link rel="icon" href="data:,">
     <link type="text/css" rel="stylesheet" href="style.css">
     <script>
         (function () {
@@ -20,27 +21,23 @@
             window.addEventListener('unhandledrejection', function (e) {
                 show('Promise gagal: ' + (e && e.reason && (e.reason.message || e.reason) || 'tidak diketahui'));
             });
-            window.__setStatus = function (s) { var p = document.querySelector('.loading-progress'); if (p) p.textContent = s; };
+            window.__setStatus = function (s) { var t = document.querySelector('.loading-text'); if (t) t.textContent = s; };
         })();
     </script>
 </head>
 <body>
     <div id="loading-screen">
         <div class="loading-container">
-            <div class="loader"></div>
-            <div class="loading-text">Loading Game...</div>
-            <div class="loading-progress">0%</div>
+            <div class="loading-title">Bisnis Kosan Gacor</div>
+            <div class="loading-sub">Virtual tour kos 2 lantai · 8 kamar</div>
+            <div class="loading-bar"><div class="loading-fill"></div></div>
+            <div class="loading-progress">0 berkas</div>
+            <div class="loading-file"></div>
+            <div class="loading-text">Memuat…</div>
         </div>
     </div>
     <div id="ui-wrapper">
         <div id="stats-container"></div>
-        <div id="info">
-            <b>Virtual Tour Kos</b><br/>
-            WASD / panah — jalan · Shift — lari · mouse — lihat<br/>
-            E — buka pintu / info perabot / saklar lampu<br/>
-            V — first/third person · R — acak ulang isi kamar · G — sembunyikan UI<br/>
-            Klik — kunci kursor &amp; lempar bola
-        </div>
     </div>
     <div id="container"></div>
 
@@ -48,7 +45,8 @@
         {
             "imports": {
                 "three": "./vendor/three/three.module.js",
-                "three/addons/": "./vendor/three/addons/"
+                "three/addons/": "./vendor/three/addons/",
+                "suncalc": "./vendor/suncalc/suncalc.js"
             }
         }
     </script>

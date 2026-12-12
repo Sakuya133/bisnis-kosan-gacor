@@ -1,10 +1,20 @@
 import * as THREE from 'three';
+import { floorTileTexture, woodPlankTexture, graniteTexture, plasterTexture, archVariant } from './textures.js';
+
+// Permukaan arsitektur (sudah diskala (S,1,S)) memakai varian tekstur dengan repeat terkompensasi:
+// lantai/plafon (S,S), dinding (S,1). Lihat textures.js.
+const floorMap = (tex) => archVariant(tex, 'floor');
+const wallMap = () => archVariant(plasterTexture(), 'wall');
 
 const ROOM_WALL_TINTS = {
     '01': 0xF3ECE0,
     '02': 0xF6EDE4,
     '03': 0xF2F2EF,
     '04': 0xEFE8DC,
+    '05': 0xF1EDE6,
+    '06': 0xF5EBE1,
+    '07': 0xEEF0EC,
+    '08': 0xF2EADF,
 };
 
 const _cache = new Map();
@@ -13,33 +23,44 @@ function mat(key, factory) {
     return _cache.get(key);
 }
 
+// Fase F: permukaan polos & kasar (roughness ≥ 0,8, tanpa logam) memakai MeshLambertMaterial: difus saja, jauh lebih
+// murah per fragmen daripada PBR, dan pada roughness setinggi itu kilapnya memang hampir tidak terlihat.
+const lambert = (p) => new THREE.MeshLambertMaterial(p);
+
 const M = {
-    wallDefault: () => mat('wallDefault', () => new THREE.MeshStandardMaterial({ color: 0xF2ECE2, roughness: 0.95, metalness: 0, side: THREE.DoubleSide })),
-    wallMaroon: () => mat('wallMaroon', () => new THREE.MeshStandardMaterial({ color: 0x6B3A35, roughness: 0.9, side: THREE.DoubleSide })),
-    ceiling: () => mat('ceiling', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 1, side: THREE.DoubleSide })),
-    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xDADDE0, roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
-    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xA0623A, roughness: 0.7, side: THREE.DoubleSide })),
-    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0x3A3B3D, roughness: 0.5, side: THREE.DoubleSide })),
+    wallDefault: () => mat('wallDefault', () => lambert({ color: 0xF2ECE2, map: wallMap(), side: THREE.DoubleSide })),
+    wallMaroon: () => mat('wallMaroon', () => lambert({ color: 0x6B3A35, map: wallMap(), side: THREE.DoubleSide })),
+    ceiling: () => mat('ceiling', () => lambert({ color: 0xF7F7F5, side: THREE.DoubleSide })),
+    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(floorTileTexture()), roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
+    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(woodPlankTexture()), roughness: 0.7, side: THREE.DoubleSide })),
+    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(graniteTexture()), roughness: 0.5, side: THREE.DoubleSide })),
     granite: () => mat('granite', () => new THREE.MeshStandardMaterial({ color: 0x6E6A66, roughness: 0.6 })),
     tile: () => mat('tile', () => new THREE.MeshStandardMaterial({ color: 0xF4F4F2, roughness: 0.4 })),
     wood: () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0xC9A27E, roughness: 0.7 })),
     woodDark: () => mat('woodDark', () => new THREE.MeshStandardMaterial({ color: 0x8A5A38, roughness: 0.65 })),
-    fabric: () => mat('fabric', () => new THREE.MeshStandardMaterial({ color: 0xEDEDED, roughness: 1 })),
-    curtain: () => mat('curtain', () => new THREE.MeshStandardMaterial({ color: 0xC9A88A, roughness: 1, side: THREE.DoubleSide })),
+    fabric: () => mat('fabric', () => lambert({ color: 0xEDEDED })),
+    curtain: () => mat('curtain', () => lambert({ color: 0xC9A88A, side: THREE.DoubleSide })),
     ceramic: () => mat('ceramic', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 0.25 })),
+    // baskom.glb = cangkang tipis (material aslinya doubleSided): tanpa DoubleSide bagian dalamnya hilang
+    ceramicDouble: () => mat('ceramicDouble', () => new THREE.MeshStandardMaterial({ color: 0xF7F7F5, roughness: 0.25, side: THREE.DoubleSide })),
     metal: () => mat('metal', () => new THREE.MeshStandardMaterial({ color: 0xB8BCC0, roughness: 0.3, metalness: 0.8 })),
     metalDark: () => mat('metalDark', () => new THREE.MeshStandardMaterial({ color: 0x2E2F31, roughness: 0.5, metalness: 0.6 })),
     mirror: () => mat('mirror', () => new THREE.MeshStandardMaterial({ color: 0xAEC2CE, roughness: 0.05, metalness: 0.9 })),
     ac: () => mat('ac', () => new THREE.MeshStandardMaterial({ color: 0xF4F4F4, roughness: 0.6 })),
-    plant: () => mat('plant', () => new THREE.MeshStandardMaterial({ color: 0x4F7A3A, roughness: 0.9, side: THREE.DoubleSide })),
-    ground: () => mat('ground', () => new THREE.MeshStandardMaterial({ color: 0x7C7266, roughness: 1 })),
-    gravel: () => mat('gravel', () => new THREE.MeshStandardMaterial({ color: 0x9A948A, roughness: 1 })),
-    roof: () => mat('roof', () => new THREE.MeshStandardMaterial({ color: 0x9A4B3B, roughness: 0.8, side: THREE.DoubleSide })),
+    plant: () => mat('plant', () => lambert({ color: 0x4F7A3A, side: THREE.DoubleSide })),
+    ground: () => mat('ground', () => lambert({ color: 0x7C7266 })),
+    gravel: () => mat('gravel', () => lambert({ color: 0x9A948A })),
+    roof: () => mat('roof', () => lambert({ color: 0x9A4B3B, side: THREE.DoubleSide })),
     steel: () => mat('steel', () => new THREE.MeshStandardMaterial({ color: 0x9AA0A6, roughness: 0.4, metalness: 0.7 })),
     glass: () => mat('glass', () => new THREE.MeshStandardMaterial({ color: 0xBFD4DE, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide })),
-    neutral: () => mat('neutral', () => new THREE.MeshStandardMaterial({ color: 0xBEBEBE, roughness: 0.8, side: THREE.DoubleSide })),
+    neutral: () => mat('neutral', () => lambert({ color: 0xBEBEBE, side: THREE.DoubleSide })),
     door: () => mat('door', () => new THREE.MeshStandardMaterial({ color: 0xF5F5F2, roughness: 0.6, side: THREE.DoubleSide })),
 };
+
+// Material dasar bersama (mis. 'wallDefault') — JANGAN diubah; clone() dulu untuk pemakaian per kamar (Fase H).
+export function getMaterial(key) {
+    return M[key] ? M[key]() : null;
+}
 
 const _loggedUnknown = new Set();
 
@@ -58,7 +79,7 @@ function pickMaterial(name, roomNumber) {
     if (/wall/i.test(name)) {
         if (roomNumber && ROOM_WALL_TINTS[roomNumber]) {
             const key = `wallRoom_${roomNumber}`;
-            return mat(key, () => new THREE.MeshStandardMaterial({ color: ROOM_WALL_TINTS[roomNumber], roughness: 0.95, side: THREE.DoubleSide }));
+            return mat(key, () => lambert({ color: ROOM_WALL_TINTS[roomNumber], map: wallMap(), side: THREE.DoubleSide }));
         }
         return M.wallDefault();
     }
@@ -106,7 +127,8 @@ export function applyMaterials(root) {
         if (o.userData.preserveMaterials) return;
 
         const roomNumber = o.userData?.roomNumber;
-        const m = pickMaterial(o.name, roomNumber);
+        const key = o.userData.materialKey;                       // dipaksa oleh katalog aset (mis. bak_putih)
+        const m = key && M[key] ? M[key]() : pickMaterial(o.name, roomNumber);
         if (m) {
             o.material = m;
             o.castShadow = true;

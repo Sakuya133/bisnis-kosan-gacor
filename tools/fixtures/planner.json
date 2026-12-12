@@ -1,0 +1,609 @@
+{
+ "generated": "2026-12-11T16:11:31.720Z",
+ "archScale": 1.35,
+ "catalog": {
+  "bed_single": {
+   "w": 1.1072224855422974,
+   "h": 0.7953043669462204,
+   "d": 1.9471442103385925
+  },
+  "bed_double": {
+   "w": 1.7195664167404174,
+   "h": 0.8517713129520416,
+   "d": 2.0633039265871047
+  },
+  "nightstand": {
+   "w": 0.4447991371154785,
+   "h": 0.4855724096298218,
+   "d": 0.2965331792831421
+  },
+  "wardrobe_2door": {
+   "w": 1.118313330411911,
+   "h": 1.6275272995233536,
+   "d": 0.7305367410182952
+  },
+  "wardrobe_sliding": {
+   "w": 1.1840964674949646,
+   "h": 1.7232641994953155,
+   "d": 0.7735094904899598
+  },
+  "wardrobe_tall": {
+   "w": 0.6776921659708023,
+   "h": 2.039744836091995,
+   "d": 0.6770215779542923
+  },
+  "desk": {
+   "w": 1.3732117533683776,
+   "h": 0.7199999690055847,
+   "d": 0.5500001907348633
+  },
+  "chair": {
+   "w": 0.5276859104633331,
+   "h": 0.8760368227958679,
+   "d": 0.5892810821533203
+  },
+  "wall_shelf": {
+   "w": 0.75,
+   "h": 0.75,
+   "d": 0.15000000596046448,
+   "mountY": 1.45
+  },
+  "shelf_floating": {
+   "w": 0.6000000000000001,
+   "h": 0.6000000000000001,
+   "d": 0.12000000476837158,
+   "mountY": 1.2
+  },
+  "ac_split": {
+   "w": 0.8149730712175369,
+   "h": 0.27757376432418823,
+   "d": 0.16222268901765347,
+   "mountY": 3.2
+  },
+  "headboard_panel": {
+   "w": 2.799999952316284,
+   "h": 1.600000023841858,
+   "d": 0.07000000029802322,
+   "mountY": 0.07
+  },
+  "toilet_duduk": {
+   "w": 0.3590002506971359,
+   "h": 0.9203093647956848,
+   "d": 0.6749999970197678
+  },
+  "gentong": {
+   "w": 0.6084668397903442,
+   "h": 0.5531516790390014,
+   "d": 0.6084668040275574
+  },
+  "shower_column": {
+   "w": 0.3985615521669388,
+   "h": 1.3470156788825989,
+   "d": 0.4080793410539627,
+   "mountY": 0.9
+  },
+  "bath_mat": {
+   "w": 0.6000000238418579,
+   "h": 0.009999999776482582,
+   "d": 0.4000000059604645
+  },
+  "toilet_jongkok": {
+   "w": 0.5000001192092896,
+   "h": 0.032223157584667206,
+   "d": 0.6000001132488251
+  },
+  "bak_putih": {
+   "w": 0.659172409772873,
+   "h": 0.5992476522922516,
+   "d": 0.6591723710298538
+  },
+  "shower_glass": {
+   "w": 0.19999998807907104,
+   "h": 1.3387411832809448,
+   "d": 0.4740000069141388,
+   "mountY": 0.75
+  }
+ },
+ "rooms": [
+  {
+   "number": "01",
+   "seed": 3745,
+   "features": {
+    "number": "01",
+    "bounds": {
+     "minX": -2.01,
+     "maxX": 2.01,
+     "minZ": -2.685,
+     "maxZ": 2.685
+    },
+    "zones": [
+     {
+      "kind": "door_clear",
+      "label": "depan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.31,
+      "minZ": 1.35,
+      "maxZ": 2.295,
+      "y0": 0,
+      "y1": 2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": 1.3,
+      "maxZ": 2.345,
+      "y0": 0,
+      "y1": 2.8,
+      "tallOnly": false
+     },
+     {
+      "kind": "door_swing",
+      "label": "ayunan pintu room",
+      "minX": 0.8275,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5745,
+      "y0": 0,
+      "y1": 2.2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu room",
+      "minX": 1.71,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5475,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "door_clear",
+      "label": "depan pintu exit",
+      "minX": -1.8562,
+      "maxX": -0.7087,
+      "minZ": 1.985,
+      "maxZ": 2.685,
+      "y0": 0,
+      "y1": 2.1,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu exit",
+      "minX": -1.9063,
+      "maxX": -0.6587,
+      "minZ": 2.385,
+      "maxZ": 2.685,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "window",
+      "label": "zona jendela",
+      "minX": -2.01,
+      "maxX": -1.51,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": true
+     },
+     {
+      "kind": "window_opening",
+      "label": "bukaan jendela",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 2.5,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "window",
+      "label": "zona jendela",
+      "minX": 0.2025,
+      "maxX": 1.5525,
+      "minZ": 2.185,
+      "maxZ": 2.685,
+      "y0": 0,
+      "y1": 3.05,
+      "tallOnly": true
+     },
+     {
+      "kind": "window_opening",
+      "label": "bukaan jendela",
+      "minX": 0.2025,
+      "maxX": 1.5525,
+      "minZ": 2.385,
+      "maxZ": 2.685,
+      "y0": 0.85,
+      "y1": 3.05,
+      "tallOnly": false
+     },
+     {
+      "kind": "obstacle",
+      "label": "gorden",
+      "minX": 0,
+      "maxX": 1.755,
+      "minZ": 2.538,
+      "maxZ": 2.592,
+      "y0": 0.05,
+      "y1": 3.05,
+      "tallOnly": false
+     },
+     {
+      "kind": "obstacle",
+      "label": "saklar",
+      "minX": 1.91,
+      "maxX": 2.01,
+      "minZ": 1.07,
+      "maxZ": 1.31,
+      "y0": 1.08,
+      "y1": 1.32,
+      "tallOnly": false
+     }
+    ],
+    "entry": [
+     1.56,
+     1.9237
+    ],
+    "accessFixed": [
+     {
+      "label": "pintu KM",
+      "pts": [
+       [
+        -1.56,
+        1.8225
+       ]
+      ]
+     },
+     {
+      "label": "pintu keluar",
+      "pts": [
+       [
+        -1.2825,
+        2.235
+       ]
+      ]
+     }
+    ],
+    "acWall": "E",
+    "acRef": 2.685
+   }
+  },
+  {
+   "number": "02",
+   "seed": 6089,
+   "features": {
+    "number": "02",
+    "bounds": {
+     "minX": -2.01,
+     "maxX": 2.01,
+     "minZ": -2.685,
+     "maxZ": 2.685
+    },
+    "zones": [
+     {
+      "kind": "door_clear",
+      "label": "depan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.31,
+      "minZ": 1.35,
+      "maxZ": 2.295,
+      "y0": 0,
+      "y1": 2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": 1.3,
+      "maxZ": 2.345,
+      "y0": 0,
+      "y1": 2.8,
+      "tallOnly": false
+     },
+     {
+      "kind": "door_swing",
+      "label": "ayunan pintu room",
+      "minX": 0.8275,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5745,
+      "y0": 0,
+      "y1": 2.2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu room",
+      "minX": 1.71,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5475,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "window",
+      "label": "zona jendela",
+      "minX": -2.01,
+      "maxX": -1.51,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": true
+     },
+     {
+      "kind": "window_opening",
+      "label": "bukaan jendela",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 2.5,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "obstacle",
+      "label": "saklar",
+      "minX": 1.91,
+      "maxX": 2.01,
+      "minZ": 1.07,
+      "maxZ": 1.31,
+      "y0": 1.08,
+      "y1": 1.32,
+      "tallOnly": false
+     }
+    ],
+    "entry": [
+     1.56,
+     1.9237
+    ],
+    "accessFixed": [
+     {
+      "label": "pintu KM",
+      "pts": [
+       [
+        -1.56,
+        1.8225
+       ]
+      ]
+     }
+    ],
+    "acWall": "E",
+    "acRef": 2.685
+   }
+  },
+  {
+   "number": "03",
+   "seed": 1191,
+   "features": {
+    "number": "03",
+    "bounds": {
+     "minX": -2.01,
+     "maxX": 2.01,
+     "minZ": -2.685,
+     "maxZ": 2.685
+    },
+    "zones": [
+     {
+      "kind": "door_clear",
+      "label": "depan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.31,
+      "minZ": 1.35,
+      "maxZ": 2.295,
+      "y0": 0,
+      "y1": 2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": 1.3,
+      "maxZ": 2.345,
+      "y0": 0,
+      "y1": 2.8,
+      "tallOnly": false
+     },
+     {
+      "kind": "door_swing",
+      "label": "ayunan pintu room",
+      "minX": 0.8275,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5745,
+      "y0": 0,
+      "y1": 2.2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu room",
+      "minX": 1.71,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5475,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "window",
+      "label": "zona jendela",
+      "minX": -2.01,
+      "maxX": -1.51,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": true
+     },
+     {
+      "kind": "window_opening",
+      "label": "bukaan jendela",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 2.5,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "obstacle",
+      "label": "saklar",
+      "minX": 1.91,
+      "maxX": 2.01,
+      "minZ": 1.07,
+      "maxZ": 1.31,
+      "y0": 1.08,
+      "y1": 1.32,
+      "tallOnly": false
+     }
+    ],
+    "entry": [
+     1.56,
+     1.9237
+    ],
+    "accessFixed": [
+     {
+      "label": "pintu KM",
+      "pts": [
+       [
+        -1.56,
+        1.8225
+       ]
+      ]
+     }
+    ],
+    "acWall": "E",
+    "acRef": 2.685
+   }
+  },
+  {
+   "number": "04",
+   "seed": 3173,
+   "features": {
+    "number": "04",
+    "bounds": {
+     "minX": -2.01,
+     "maxX": 2.01,
+     "minZ": -2.685,
+     "maxZ": 2.685
+    },
+    "zones": [
+     {
+      "kind": "door_clear",
+      "label": "depan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.31,
+      "minZ": 1.35,
+      "maxZ": 2.295,
+      "y0": 0,
+      "y1": 2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu bath",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": 1.3,
+      "maxZ": 2.345,
+      "y0": 0,
+      "y1": 2.8,
+      "tallOnly": false
+     },
+     {
+      "kind": "door_swing",
+      "label": "ayunan pintu room",
+      "minX": 0.8275,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5745,
+      "y0": 0,
+      "y1": 2.2,
+      "tallOnly": false
+     },
+     {
+      "kind": "opening",
+      "label": "bukaan pintu room",
+      "minX": 1.71,
+      "maxX": 2.01,
+      "minZ": 1.3,
+      "maxZ": 2.5475,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "window",
+      "label": "zona jendela",
+      "minX": -2.01,
+      "maxX": -1.51,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 0,
+      "y1": 2.9,
+      "tallOnly": true
+     },
+     {
+      "kind": "window_opening",
+      "label": "bukaan jendela",
+      "minX": -2.01,
+      "maxX": -1.71,
+      "minZ": -1.9575,
+      "maxZ": -0.7425,
+      "y0": 2.5,
+      "y1": 2.9,
+      "tallOnly": false
+     },
+     {
+      "kind": "obstacle",
+      "label": "saklar",
+      "minX": 1.91,
+      "maxX": 2.01,
+      "minZ": 1.07,
+      "maxZ": 1.31,
+      "y0": 1.08,
+      "y1": 1.32,
+      "tallOnly": false
+     }
+    ],
+    "entry": [
+     1.56,
+     1.9237
+    ],
+    "accessFixed": [
+     {
+      "label": "pintu KM",
+      "pts": [
+       [
+        -1.56,
+        1.8225
+       ]
+      ]
+     }
+    ],
+    "acWall": "E",
+    "acRef": 2.685
+   }
+  }
+ ]
+}
