@@ -1403,7 +1403,30 @@ async function testMenus(kos) {
     return out;
 }
 
+// Step 3 (L1): uji murni sistem waktu (js/lighting/__tests__.js, juga di test.html) + jam di halaman yang berjalan
+async function testTime(kos) {
+    const { runTimeTests } = await import('../lighting/__tests__.js');
+    const out = runTimeTests();
+    const t = kos.time;
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    t.set({ minutes: 600, speed: 10, paused: false });
+    const m0 = t.minutes;
+    const ev0 = t.events;
+    await new Promise((r) => setTimeout(r, 1000));
+    const adv = t.minutes - m0;                       // 10×: ±10 menit game per detik nyata
+    const evs = t.events - ev0;
+    t.set({ speed: 0 });
+    const m1 = t.minutes;
+    await new Promise((r) => setTimeout(r, 300));
+    const still = t.minutes === m1;
+    t.set(saved);
+    out.push({ name: 'Jam di halaman berjalan: 10× ≈ 10 menit game per detik, 0× berhenti, event timechange terkirim',
+        pass: adv > 7 && adv < 13 && still && evs >= 10, detail: `+${adv.toFixed(2)} menit dalam 1 s, ${evs} event, 0× diam ${still}` });
+    return out;
+}
+
 export const TESTS = {
+    waktu: (kos) => testTime(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

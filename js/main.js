@@ -32,6 +32,7 @@ import { createCustomPanel } from './ui/customPanel.js';
 import { currentModal } from './ui/uiState.js';
 import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
+import { createTimeOfDay } from './lighting/timeOfDay.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -40,6 +41,8 @@ const clock = new THREE.Clock();
 const scene = setupScene();
 const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
+// Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur, menu utama, dan denah; berhenti di menu jeda.
+const time = createTimeOfDay();
 let colliderView = null;
 let layoutOverlay = null;
 let quality = null;
@@ -54,7 +57,7 @@ const _head = new THREE.Vector3();
 const kos = {
     ready: false,
     archScale: CONFIG.ARCH.SCALE,
-    renderer, scene, camera, probe,
+    renderer, scene, camera, probe, time,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
     player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
@@ -263,6 +266,9 @@ function animate() {
     const deltaTime = rawDelta / STEPS_PER_FRAME;
     const octrees = collision ? collision.octrees() : [];
     const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama, denah
+
+    // jam dunia: dt nyata (dibatasi 0,25 s supaya tab yang lama tidak aktif tidak melompat berjam-jam)
+    if (!menus || menus.mode !== 'play' || menus.simulate) time.advance(Math.min(frameDelta, 0.25));
 
     let t = performance.now();
     if (simulate) {

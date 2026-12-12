@@ -201,6 +201,26 @@ export const CONFIG = {
         MAX_POINT_LIGHTS: 4,
         POOL_INTERVAL: 0.25,       // s
         OTHER_FLOOR_PENALTY: 50,   // m tambahan untuk lampu di lantai lain (cahaya titik tidak terhalang pelat)
+
+        // ---- Step 3 (L1): lokasi, zona waktu, orientasi gedung
+        LAT: -7.2575,              // Surabaya
+        LON: 112.7521,
+        TZ_OFFSET_MIN: 420,        // WIB = UTC+7; jam lokal → Date: Date.UTC(y, m, d, jam − 7, menit)
+        TZ_LABEL: 'WIB',
+        // Konvensi scene: utara = −Z (Blender +Y), timur = +X, atas = +Y.
+        // BUILDING_ROTATION_DEG = azimut kompas (searah jarum jam dari utara) yang ditunjuk sumbu −Z scene.
+        // 0 = asumsi saat ini (−Z menunjuk utara); isi dengan orientasi kos asli bila sudah diketahui.
+        BUILDING_ROTATION_DEG: 0,
+        TIME: {
+            DEFAULT_MINUTES: 420,  // 07:00
+            SPEEDS: [0, 1, 10],    // 1× = 1 jam game per REAL_SECONDS_PER_GAME_HOUR detik nyata
+            DEFAULT_SPEED: 1,
+            REAL_SECONDS_PER_GAME_HOUR: 60,
+            STEP_MINUTES: 30,      // [ / ] mundur / maju
+            EVENT_MIN_DELTA: 0.25, // menit: 'timechange' dikirim bila jam bergeser ≥ ini (atau saat set/ganti tanggal)
+            PRESETS: { pagi: 420, siang: 720, sore: 990, malam: 1200 },   // 07:00 · 12:00 · 16:30 · 20:00
+            DATES: { juni: [6, 21], desember: [12, 21] },                 // [bulan, tanggal] untuk banding musim
+        },
     },
 
     // ---------------------------------------------------------------- performa (Fase F)

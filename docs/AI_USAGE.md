@@ -97,3 +97,10 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   merancang L3. Hasilnya: hanya jendela barat dan roster KM yang benar-benar "ditempel" di dinding utuh; jendela
   koridor, bovenlight, dan jendela kamar 01 sudah berlubang; kotak `col_*` menutupi semua jendela. Ini menentukan
   bagaimana penyebar bayangan dibuat.
+- **Fase L1**:
+  - AI mengunduh SunCalc v2.1.4 ke folder kosong terpisah, membaca seluruh kodenya, lalu menyalinnya ke `vendor/`
+    beserta lisensi dan sha256.
+  - Dari kode itu AI menemukan bahwa v2 berbeda dari v1 di tiga hal: satuan, titik nol azimuth, dan ketinggian
+    apparent vs geometris. Karena itu adapter juga menurunkan ketinggian geometris, supaya uji "sunrise ≈ −0,83°"
+    bermakna.
+  - Jalur v1 diuji dengan tiruan v1 yang dibangun dari v2, karena tidak ada salinan v1 di repo.

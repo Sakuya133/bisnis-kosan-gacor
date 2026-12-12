@@ -23,6 +23,7 @@ export const CREDITS = {
         { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, OrbitControls (di-vendor di vendor/three/)' },
         { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
+        { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },
     ],
 
     referensi: [

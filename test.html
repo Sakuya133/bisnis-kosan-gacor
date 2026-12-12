@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8" />
+    <title>Uji sistem waktu — Step 3 (L1)</title>
+    <link rel="icon" href="data:,">
+    <style>
+        body { font: 14px/1.45 system-ui, sans-serif; background: #12151a; color: #e8eaed; margin: 0; padding: 24px 32px; }
+        h1 { font-size: 20px; margin: 0 0 4px; }
+        .sub { color: #9aa3ad; margin-bottom: 16px; }
+        #sum { font-weight: 600; margin: 12px 0; }
+        table { border-collapse: collapse; width: 100%; max-width: 1200px; }
+        th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid #2a3038; }
+        th { color: #9aa3ad; font-weight: 600; }
+        .ok { color: #39d27a; font-weight: 700; } .no { color: #ff5d5d; font-weight: 700; }
+        td.d { color: #b8c0c8; font-size: 12.5px; }
+    </style>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./vendor/three/three.module.js",
+                "three/addons/": "./vendor/three/addons/",
+                "suncalc": "./vendor/suncalc/suncalc.js"
+            }
+        }
+    </script>
+</head>
+<body>
+    <h1>Uji sistem waktu (Step 3 · Fase L1)</h1>
+    <div class="sub">js/lighting/__tests__.js — SunCalc (vendor/suncalc) + adapter js/lighting/timeOfDay.js, lokasi dari CONFIG.LIGHTING</div>
+    <div id="sum">Menjalankan…</div>
+    <table><thead><tr><th>Hasil</th><th>Uji</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
+    <script type="module">
+        import { runTimeTests } from './js/lighting/__tests__.js';
+        const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+        const t0 = performance.now();
+        const res = runTimeTests();
+        const ms = performance.now() - t0;
+        const passed = res.filter((r) => r.pass).length;
+        window.__testResults = { passed, total: res.length, ms, results: res };
+        document.getElementById('sum').innerHTML = `<span class="${passed === res.length ? 'ok' : 'no'}">${passed}/${res.length} lolos</span> dalam ${ms.toFixed(0)} ms`;
+        document.getElementById('rows').innerHTML = res.map((r) =>
+            `<tr><td class="${r.pass ? 'ok' : 'no'}">${r.pass ? 'LOLOS' : 'GAGAL'}</td><td>${esc(r.name)}</td><td class="d">${esc(r.detail)}</td></tr>`).join('');
+    </script>
+</body>
+</html>
