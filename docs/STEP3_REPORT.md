@@ -668,3 +668,86 @@ L5.
   gedung sebenarnya diputar, ubah angka itu dan hasil akan menyesuaikan.
 - **Penghalang.** Hanya geometri gedung + tanah. Pohon/bangunan tetangga di luar model tidak ada. Tirai dan kaca
   tidak mengurangi "kena sinar".
+
+## Fase L7 — UI waktu & integrasi (`js/ui/timeUI.js`) — PASS
+
+- **HUD jam (pojok kanan atas).**
+  - Isinya: jam WIB, ikon matahari (siang) / bulan (matahari ≤ 0°), tanggal, dan kecepatan (`0×`/`1×`/`10×`/`jeda`).
+  - DOM hanya diperbarui saat menit tampil berubah.
+  - Klik atau `T` membuka panel waktu.
+  - Panel debug lil-gui digeser ke bawah jam.
+- **Panel waktu (`T`):**
+  - slider 00:00–24:00 (tiap menit);
+  - lompat **Pagi 07:00 · Siang 12:00 · Sore 16:30 · Malam 20:00**;
+  - kecepatan **0× / 1× / 10×** dan **Jeda/Lanjut**;
+  - tanggal **Hari ini · 21 Juni · 21 Desember**;
+  - info ketinggian matahari, jam terbit, dan jam terbenam.
+
+  Di mode tur panel ini modal (`waktu`): pointer lock dilepas, gerak pemain berhenti, `T`/`Esc` menutup lalu kursor
+  dikunci lagi. Menu jeda tidak ikut terbuka. Lompat jam memanggil `settle()` (env map, exposure, bayangan, lampu
+  langsung sesuai), sedangkan menyeret slider membiarkan adaptasi mata berjalan.
+- **Pintasan `[` / `]`:** −30 / +30 menit di tur (juga saat panel terbuka) dan di denah. Tidak aktif di menu utama.
+- **Kartu "Profil Cahaya Kamar 0X"** (kiri atas, karena kanan atas dipakai jam + panel debug dan kanan bawah dipakai
+  popup info perabot):
+  - Muncul sekali per kamar per tur saat pemain masuk kamar.
+  - Isinya: label Pagi/Siang/Sore, jam sinar langsung + total jam, 4 bar indeks terang (07:00/12:00/16:30/20:00,
+    diwarnai per label), teks rekomendasi, dan "Indeks relatif hasil render, bukan lux."
+  - Tombol **Lihat jam 07:00 / 12:00 / 16:30 / 20:00** langsung melompatkan waktu. Saat kursor terkunci, tombolnya
+    dipetakan ke `1`–`4`; `X` menutup kartu.
+  - Pengukur terang berjalan saat kartu muncul (4 frame); bar menampilkan "…" sampai hasilnya ada.
+  - Kartu tidak muncul otomatis di mode alat uji (`?uji`) supaya angka perf tidak terganggu.
+- **Denah 3D:**
+  - bilah waktu di bawah tengah (slider, 4 tombol jam, pilihan tanggal);
+  - tooltip hover kamar diberi ringkasan profil cahaya (label, jam sinar langsung, 4 bar kecil);
+  - kamar yang belum diukur diukur on-demand, lalu tooltip digambar ulang (`denah.refreshTip`). Pengukur tidak
+    terpengaruh bidang potong denah (uji L6).
+- **Pengaturan → "Pencahayaan & waktu"** (disimpan di localStorage):
+  - berkas cahaya on/off;
+  - pantulan langit (env map) on/off, lewat intensitas 0 tanpa kompilasi ulang;
+  - kualitas bayangan Ikut preset / 1024 / 2048 (`shadows.setMapOverride`; denah tetap 2048);
+  - kecepatan waktu awal 0× / 1× / 10×.
+
+  Preset Rendah mematikan berkas cahaya, env map, dan isi cahaya jendela; kotak centang dikunci dengan catatan.
+- **Kredit:** SunCalc (BSD-2), langit Preetham (three `Sky`), Kelvin Tanner Helland, dan referensi Step 3
+  (discourse 48043/62402/66430, Discover three.js, Building Sunlight Simulator, SunForm, RadVR, three-bvh-csg sebagai
+  alternatif yang tidak dipakai). Petunjuk kontrol ditambah `T`, `[ / ]`, `1–4`.
+
+Gambar:
+
+- `docs/img/l7_kartu_profil_kamar06.jpg`
+- `docs/img/l7_panel_waktu.jpg`
+- `docs/img/l7_denah_profil.jpg`
+- `docs/img/l7_pengaturan.jpg`
+
+### Uji (grup selftest `waktuUI`, 8 uji, semuanya lewat DOM/tombol keyboard)
+
+1. HUD: posisi kanan atas, jam/WIB/tanggal/kecepatan, ikon bulan malam hari.
+2. Panel: slider → 14:05, 4 tombol lompat, 3 kecepatan, jeda/lanjut, 3 tanggal; `T` dan `Esc` menutup tanpa menu jeda.
+3. `[ / ]` di tur, di panel, dan di denah; tidak di menu utama.
+4. Kartu kamar 03:
+   - judul, 4 bar berangka, rekomendasi;
+   - tombol `2` → 12:00, tombol 20:00;
+   - keluar kamar → sembunyi; masuk lagi tidak muncul; tur baru muncul; `X` menutup.
+5. Denah: slider, tombol, tanggal; hover kamar 02 → "Sore · Sinar langsung 11:30–17:36 · 6,2 jam" + 4 bar.
+6. Pengaturan:
+   - berkas cahaya dan env map on/off;
+   - kualitas bayangan 2048 → peta 2048, kembali ke 1024;
+   - kecepatan 10× tersimpan;
+   - preset Rendah mematikan semuanya.
+7. Kredit dan petunjuk kontrol.
+8. Tanpa lampu/program shader baru (65 → 65).
+
+**Selftest total 175/175**, console 0 error; `test.html` 12/12.
+
+### Perf L7 (Sedang) — fps / draw call / render ms
+
+UI berupa DOM, jadi draw call dan waktu render tidak berubah.
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn | 47,1 / 283 / 1,3 | 55,3 / 284 / 1,2 | 55,6 / 284 / 1,2 | 55,6 / 285 / 1,2 |
+| kamar-01 | 49,7 / 183 / 1,0 | 55,1 / 186 / 0,9 | 55,0 / 186 / 0,9 | 55,8 / 185 / 0,9 |
+| denah-lt1 | 50,5 / 405 / 1,5 | 54,0 / 406 / 1,6 | 53,7 / 406 / 1,5 | 55,0 / 407 / 1,6 |
+
+Pose pertama (koridor 07:00) selalu sedikit lebih rendah di setiap fase karena masih pemanasan setelah konteks WebGL
+pulih di Chrome headless. Waktu render GPU (1,2–1,3 ms) sama dengan pose lain.

@@ -394,8 +394,9 @@ export function createShadowSystem({ renderer, scene, sun, world, zones, sky, qu
         fits++;
     }
 
+    let mapOverride = 0;                 // L7 Pengaturan "kualitas bayangan": 0 = ikut preset
     function applyMapSize(mode) {
-        const want = mode === 'denah' && quality.preset.shadows ? S.DENAH_MAP : quality.preset.shadowMapSize;
+        const want = mode === 'denah' && quality.preset.shadows ? S.DENAH_MAP : (mapOverride || quality.preset.shadowMapSize);
         if (sun.shadow.mapSize.x !== want) {
             sun.shadow.mapSize.set(want, want);
             if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
@@ -442,5 +443,7 @@ export function createShadowSystem({ renderer, scene, sun, world, zones, sky, qu
         get region() { return region; },
         update,
         refit() { lastKey = ''; },
+        setMapOverride(size) { mapOverride = [1024, 2048].includes(+size) ? +size : 0; mapMode = ''; requestShadowUpdate(); },
+        get mapOverride() { return mapOverride; },
     };
 }

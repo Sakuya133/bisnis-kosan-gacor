@@ -11,6 +11,11 @@ const DEFAULTS = {
     sensitivity: 1.0,
     headBob: true,
     showFps: false,
+    // Step 3 (L7): pencahayaan
+    shafts: true,                               // berkas cahaya matahari (preset Rendah selalu mati)
+    envMap: true,                               // pantulan langit / env map (preset Rendah selalu mati)
+    shadowMap: 0,                               // ukuran peta bayangan: 0 = ikut preset, 1024, 2048
+    timeSpeed: CONFIG.LIGHTING.TIME.DEFAULT_SPEED,   // kecepatan waktu saat mulai: 0 / 1 / 10
 };
 
 let _s = null;

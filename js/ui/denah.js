@@ -170,8 +170,9 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
               `<div class="dt-price">${formatRupiah(info.harga)} <span>/ bulan</span></div>` +
               `<div class="dt-row">${info.kasur}</div>` +
               (info.catatan ? `<div class="dt-row">${info.catatan}</div>` : '') +
+              (api.tipExtra ? api.tipExtra(r.rg.def.number) : '') +
               `<div class="dt-foot">Klik untuk masuk tur di pintu kamar ini</div>`
-            : `<div class="dt-title">Kamar ${r.rg.def.number}</div>`;
+            : `<div class="dt-title">Kamar ${r.rg.def.number}</div>` + (api.tipExtra ? api.tipExtra(r.rg.def.number) : '');
         tip.hidden = false;
         if (clientX !== undefined) placeTip(clientX, clientY);
         renderer.domElement.style.cursor = 'pointer';
@@ -336,6 +337,9 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
     const api = {
         enter, exit, update, setFloor, pick, doorPose, warmup,
         onBack: null,
+        // Step 3 L7: HTML tambahan di tooltip kamar (profil cahaya); refreshTip() menggambar ulang tooltip yang terbuka
+        tipExtra: null,
+        refreshTip() { if (active && hovered) setHover(hovered); },
         hover(clientX, clientY) { onMove({ clientX, clientY, buttons: 0 }); return hovered ? hovered.rg.def.number : null; },
         get active() { return active; },
         get floor() { return floor; },

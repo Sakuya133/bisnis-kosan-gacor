@@ -160,3 +160,10 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     sehingga pengukuran memakai program layar (dibuktikan uji: jumlah program tetap).
   - Kalibrasi ambang memakai pengukuran 8 kamar × 4 jam; exposure tetap dicoba lalu diganti adaptasi mata karena
     membuat malam berlampu lebih terang dari siang.
+- **Fase L7**:
+  - AI membangun UI waktu (HUD jam, panel `T`, `[ / ]`, kartu profil kamar, bilah waktu dan tooltip denah, Pengaturan)
+    dan menulis 8 uji yang menekan tombol/klik DOM seperti pemain.
+  - Tata letak diperiksa lewat tangkapan layar. Dari situ ditemukan tumpang tindih dengan panel debug lil-gui di
+    kanan atas, lalu kartu dipindah ke kiri, panel waktu ke tengah, dan tombol jam dibuat satu baris.
+  - Interaksi `Esc` antara panel waktu dan menu jeda dicek dari kode `menus.js` sebelum ditulis, supaya `Esc` tidak
+    membuka menu jeda di atas panel.

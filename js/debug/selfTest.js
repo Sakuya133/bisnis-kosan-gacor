@@ -2089,6 +2089,166 @@ function getSunDirOf(t, date, minutes) {
 }
 function toggleSwitchEntry(sw) { toggleSwitch(sw); }
 
+// Step 3 (L7): UI waktu & integrasi — HUD jam, panel waktu (T), [ / ], kartu profil cahaya di tur, denah (bilah waktu +
+// profil di tooltip), Pengaturan pencahayaan, kredit. Semua lewat DOM/tombol keyboard seperti pemain.
+async function testTimeUI(kos) {
+    const out = [];
+    const ui = kos.timeUI, t = kos.time, sys = kos.lightingSys, menus = kos.menus, r = kos.renderer, scene = kos.scene;
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    const savedSettings = { ...getSettings() };
+    if (menus.mode !== 'play') menus.startTour();
+    if (menus.screen) menus.resume();
+    t.set({ date: { y: 2026, m: 12, d: 21 }, minutes: 600, speed: 0 });
+    await nextFrames(3);
+    const prog0 = r.info.programs.length, lights0 = JSON.stringify(countLights(scene));
+    const q = (root, sel) => root.querySelector(sel);
+    const click = (el) => el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    // 1. HUD jam
+    const hud = ui.hud;
+    const day = { vis: !hud.hidden, time: q(hud, '.th-time').textContent, zone: q(hud, '.th-zone').textContent, date: q(hud, '.th-date').textContent, night: hud.classList.contains('night'), speed: q(hud, '.th-speed').textContent };
+    t.set({ minutes: 1260 }); await nextFrames(2);
+    const night = { time: q(hud, '.th-time').textContent, night: hud.classList.contains('night'), svg: !!q(hud, '.th-icon svg') };
+    t.set({ minutes: 600 }); await nextFrames(2);
+    const rect = hud.getBoundingClientRect();
+    out.push({ name: 'HUD jam pojok kanan atas: jam WIB, ikon matahari/bulan, tanggal, kecepatan',
+        pass: day.vis && day.time === '10:00' && day.zone === 'WIB' && day.date === '21 Desember 2026' && !day.night && night.time === '21:00' && night.night && night.svg
+            && rect.right > window.innerWidth - 40 && rect.top < 40 && day.speed === '0×',
+        detail: `${day.time} ${day.zone} · ${day.date} · ${day.speed} · malam: ${night.time} ikon bulan ${night.night}; posisi kanan ${Math.round(window.innerWidth - rect.right)} px, atas ${Math.round(rect.top)} px` });
+
+    // 2. panel waktu (T): slider, lompat, kecepatan, jeda, tanggal; T/Esc menutup tanpa membuka menu jeda
+    pressKey('KeyT'); await nextFrames(2);
+    const opened = ui.panelOpen && !ui.panel.hidden && currentModal() === 'waktu';
+    const slider = q(ui.panel, '[data-tp="slider"]');
+    slider.value = '845'; slider.dispatchEvent(new Event('input', { bubbles: true })); slider.dispatchEvent(new Event('change', { bubbles: true }));
+    const afterSlide = t.minutes;
+    const jumps = [];
+    for (const b of ui.panel.querySelectorAll('[data-min]')) { click(b); jumps.push(t.minutes); }
+    const speeds = [];
+    for (const b of ui.panel.querySelectorAll('[data-speed]')) { click(b); speeds.push(t.speed); }
+    click(q(ui.panel, '[data-tp="pause"]')); const paused = t.paused;
+    click(q(ui.panel, '[data-tp="pause"]')); const resumed = !t.paused;
+    click(q(ui.panel, '[data-speed="0"]'));
+    const dates = [];
+    click(q(ui.panel, '[data-date="6-21"]')); dates.push(`${t.date.d}/${t.date.m}`);
+    click(q(ui.panel, '[data-date="12-21"]')); dates.push(`${t.date.d}/${t.date.m}`);
+    click(q(ui.panel, '[data-date="today"]')); dates.push(t.isToday ? 'hari ini' : 'salah');
+    click(q(ui.panel, '[data-date="12-21"]'));
+    pressKey('KeyT'); await nextFrames(2);
+    const closedT = !ui.panelOpen && ui.panel.hidden && currentModal() === null;
+    pressKey('KeyT'); await nextFrames(2);
+    pressKey('Escape'); await nextFrames(2);
+    const closedEsc = !ui.panelOpen && menus.screen === null && currentModal() === null;
+    out.push({ name: 'Panel waktu (T): slider 00:00–24:00, Pagi/Siang/Sore/Malam, kecepatan 0×/1×/10× + jeda, tanggal Hari ini/21 Juni/21 Desember',
+        pass: opened && afterSlide === 845 && jumps.join(',') === '420,720,990,1200' && speeds.join(',') === '0,1,10' && paused && resumed
+            && dates.join(',') === '21/6,21/12,hari ini' && closedT && closedEsc && slider.min === '0' && +slider.max >= 1439,
+        detail: `buka ${opened}; slider → ${afterSlide}; lompat ${jumps.join('/')}; kecepatan ${speeds.join('/')}; jeda ${paused}/${resumed}; tanggal ${dates.join(', ')}; tutup T ${closedT}, Esc ${closedEsc} (menu jeda ${menus.screen || 'tidak'})` });
+
+    // 3. pintasan [ / ] ±30 menit (tur, panel terbuka, denah); tidak di menu utama
+    t.set({ minutes: 600 });
+    pressKey('BracketRight'); const s1 = t.minutes;
+    pressKey('BracketLeft'); pressKey('BracketLeft'); const s2 = t.minutes;
+    pressKey('KeyT'); await nextFrames(1); pressKey('BracketRight'); const s3 = t.minutes; pressKey('KeyT'); await nextFrames(1);
+    menus.openDenah(); await nextFrames(2); pressKey('BracketRight'); const s4 = t.minutes; menus.exitDenah(); if (menus.mode !== 'play') menus.resume(); await nextFrames(2);
+    menus.openMain(); await nextFrames(1); pressKey('BracketRight'); const s5 = t.minutes; menus.startTour(); await nextFrames(3);
+    out.push({ name: 'Pintasan [ / ]: mundur/maju 30 menit di tur, di panel waktu, dan di denah (tidak di menu utama)',
+        pass: s1 === 630 && s2 === 570 && s3 === 600 && s4 === 630 && s5 === 630, detail: `10:00 → ] ${t.label(s1)} → [[ ${t.label(s2)} → panel ] ${t.label(s3)} → denah ] ${t.label(s4)} → menu utama ] ${t.label(s5)}` });
+
+    // 4. kartu profil cahaya: sekali per kamar per tur, isi = profil + tombol lompat jam (1–4)
+    ui.setAutoCard(true);
+    sys.meter.clear();
+    const zoneOf = (n) => kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+    const center = (n) => { const z = zoneOf(n); return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0, yaw: 0, pitch: 0 }; };
+    t.set({ minutes: 600 });
+    kos.setPose(center('03')); await nextFrames(3);
+    const shownTitle = ui.card.hidden ? '' : q(ui.card, '.lc-title').textContent;
+    for (let i = 0; i < 40 && !sys.meter.get('03'); i++) await nextFrames(1);
+    await nextFrames(2);
+    const bars = [...ui.card.querySelectorAll('.lp-val')].map((e) => e.textContent);
+    const copyTxt = q(ui.card, '.lp-copy') ? q(ui.card, '.lp-copy').textContent : '';
+    pressKey('Digit2'); const j2 = t.minutes;
+    click(ui.card.querySelectorAll('.lc-jumps [data-min]')[3]); const j4 = t.minutes;
+    kos.setPose({ x: 2.7, y: 0, z: -6, yaw: 0, pitch: 0 }); await nextFrames(3);
+    const hiddenOut = ui.card.hidden && ui.cardRoom === null;
+    kos.setPose(center('03')); await nextFrames(3);
+    const again = !ui.card.hidden;
+    menus.startTour(); kos.setPose(center('03')); await nextFrames(3);
+    const newTour = !ui.card.hidden && ui.cardRoom === '03';
+    pressKey('KeyX'); await nextFrames(1);
+    const closedX = ui.card.hidden;
+    out.push({ name: 'Kartu "Profil Cahaya Kamar 0X" sekali saat masuk kamar di tur: label, jam sinar, 4 bar indeks, rekomendasi, tombol lompat jam',
+        pass: shownTitle === 'Profil Cahaya Kamar 03' && bars.length === 4 && bars.every((b) => /^\d+$/.test(b)) && /^Kena matahari|^Tidak kena/.test(copyTxt)
+            && j2 === 720 && j4 === 1200 && hiddenOut && !again && newTour && closedX,
+        detail: `"${shownTitle}" bar ${bars.join('/')}; "${copyTxt.slice(0, 60)}…"; tombol 2 → ${t.label(j2)}, tombol 20:00 → ${t.label(j4)}; keluar kamar sembunyi ${hiddenOut}; masuk lagi tampil ${again}; tur baru tampil ${newTour}; X tutup ${closedX}` });
+    ui.setAutoCard(false);
+
+    // 5. denah: bilah waktu + profil di tooltip hover
+    t.set({ minutes: 600 });
+    menus.openDenah(); await nextFrames(3);
+    const bar = ui.denahBar;
+    const dsl = q(bar, '[data-dn="slider"]');
+    dsl.value = '1000'; dsl.dispatchEvent(new Event('input', { bubbles: true })); dsl.dispatchEvent(new Event('change', { bubbles: true }));
+    const dSlide = t.minutes;
+    click(bar.querySelectorAll('[data-min]')[0]); const dJump = t.minutes;
+    const sel = q(bar, '[data-dn="date"]'); sel.value = '6-21'; sel.dispatchEvent(new Event('change', { bubbles: true })); const dDate = `${t.date.d}/${t.date.m}`;
+    sel.value = '12-21'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    kos.denah.setFloor(1); await nextFrames(2);
+    const rc = zoneOf('02').getCenter(new THREE.Vector3()); rc.y = zoneOf('02').min.y + 0.5;
+    const pr = rc.clone().project(kos.camera), el = r.domElement.getBoundingClientRect();
+    const sx = (pr.x + 1) / 2 * el.width + el.left, sy = (1 - pr.y) / 2 * el.height + el.top;
+    const hov = kos.denah.hover(sx, sy);
+    for (let i = 0; i < 40 && !sys.meter.get('02'); i++) await nextFrames(1);
+    await nextFrames(2);
+    const tipBars = [...kos.denah.tip.querySelectorAll('.dt-light .lp-val')].map((e) => e.textContent);
+    const tipLabel = q(kos.denah.tip, '.dt-light .lp-label') ? q(kos.denah.tip, '.dt-light .lp-label').textContent : '';
+    const tipSun = q(kos.denah.tip, '.dt-light .lp-sun') ? q(kos.denah.tip, '.dt-light .lp-sun').textContent : '';
+    menus.exitDenah(); if (menus.mode !== 'play') menus.resume(); await nextFrames(2);
+    out.push({ name: 'Denah 3D: bilah waktu (slider, lompat, tanggal) + hover kamar menampilkan label, jam sinar langsung, 4 bar indeks terang',
+        pass: !bar.hidden && dSlide === 1000 && dJump === 420 && dDate === '21/6' && hov === '02' && tipLabel === 'Sore' && /Sinar langsung \d\d:\d\d–\d\d:\d\d/.test(tipSun) && tipBars.length === 4 && tipBars.every((b) => /^\d+$/.test(b)),
+        detail: `slider → ${t.label(dSlide)}, tombol → ${t.label(dJump)}, tanggal → ${dDate}; hover ${hov}: ${tipLabel} · ${tipSun} · bar ${tipBars.join('/')}` });
+
+    // 6. Pengaturan: berkas cahaya, env map, kualitas bayangan, kecepatan waktu awal; Rendah mengunci
+    menus.openPause(); menus.act('settings'); await nextFrames(1);
+    const root = menus.root, $s = (k) => q(root, `[data-set="${k}"]`);
+    const change = (el, v) => { if (el.type === 'checkbox') el.checked = v; else el.value = String(v); el.dispatchEvent(new Event('change', { bubbles: true })); };
+    change($s('shafts'), false); const shOff = !sys.shafts.enabled;
+    change($s('shafts'), true); const shOn = sys.shafts.enabled;
+    change($s('envMap'), false); await nextFrames(1); const envOff = !sys.sky.envActive && scene.environmentIntensity === 0;
+    change($s('envMap'), true); await nextFrames(1); const envOn = sys.sky.envActive;
+    change($s('shadowMap'), 2048); menus.resume(); kos.player.respawn(); await nextFrames(3); const map2048 = kos.lighting.sun.shadow.mapSize.x;
+    menus.openPause(); menus.act('settings'); change($s('shadowMap'), 0); menus.resume(); await nextFrames(3); const mapBack = kos.lighting.sun.shadow.mapSize.x;
+    menus.openPause(); menus.act('settings');
+    change($s('timeSpeed'), 10); const sp10 = t.speed, stored = getSettings().timeSpeed;
+    change($s('timeSpeed'), 0);
+    const progMid = r.info.programs.length;
+    const qName = kos.quality.name;
+    change($s('quality'), 'rendah'); await nextFrames(2);
+    const low = { shDis: $s('shafts').disabled && !$s('shafts').checked, envDis: $s('envMap').disabled && !$s('envMap').checked, note: !q(root, '[data-note="lighting"]').hidden,
+        shafts: sys.shafts.enabled, env: sys.sky.envActive, fill: sys.interior.fillEnabled };
+    change($s('quality'), qName); await nextFrames(2);
+    menus.resume(); await nextFrames(2);
+    out.push({ name: 'Pengaturan: berkas cahaya on/off, env map on/off, kualitas bayangan 1024/2048, kecepatan waktu awal; Rendah mematikan berkas, env map, isi jendela',
+        pass: shOff && shOn && envOff && envOn && map2048 === 2048 && mapBack === 1024 && sp10 === 10 && stored === 10 && low.shDis && low.envDis && low.note && !low.shafts && !low.env && !low.fill,
+        detail: `berkas ${shOff}/${shOn}, env ${envOff}/${envOn}, bayangan 2048 → ${map2048}, ikut preset → ${mapBack}, kecepatan → ${sp10} (tersimpan ${stored}); Rendah: berkas ${low.shafts}, env ${low.env}, isi jendela ${low.fill}, kotak terkunci ${low.shDis && low.envDis}` });
+
+    // 7. kredit & petunjuk kontrol
+    const crd = q(root, '.mn-credits').textContent, hints = q(root, '.mn-hints').textContent;
+    const must = ['SunCalc', 'BSD-2', 'Preetham', 'Tanner Helland', '66430', 'building-sunlight-simulator', 'sunform', 'RadVR', 'three-bvh-csg', '48043', '62402', 'Discover three.js'];
+    const missing = must.filter((m) => !crd.includes(m));
+    out.push({ name: 'Kredit: SunCalc (BSD-2), langit Preetham (three Sky), Kelvin Tanner Helland + referensi Step 3; petunjuk kontrol T dan [ / ]',
+        pass: missing.length === 0 && /panel waktu/.test(hints) && hints.includes('[ / ]'), detail: missing.length ? `kurang: ${missing.join(', ')}` : `${must.length} butir ada; petunjuk T & [ / ] ada` });
+
+    // 8. UI tidak menambah lampu/program (sebelum ganti preset)
+    out.push({ name: 'UI waktu tidak menambah lampu maupun program shader', pass: JSON.stringify(countLights(scene)) === lights0 && progMid === prog0,
+        detail: `lampu ${JSON.stringify(countLights(scene))}; program ${prog0} → ${progMid}` });
+
+    updateSettings({ shafts: savedSettings.shafts, envMap: savedSettings.envMap, shadowMap: savedSettings.shadowMap, timeSpeed: savedSettings.timeSpeed });
+    t.set(saved);
+    kos.player.respawn();
+    sys.settle();
+    return out;
+}
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
     langit: (kos) => testSky(kos),
@@ -2096,6 +2256,7 @@ export const TESTS = {
     interior: (kos) => testInterior(kos),
     berkas: (kos) => testShafts(kos),
     profil: (kos) => testProfile(kos),
+    waktuUI: (kos) => testTimeUI(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

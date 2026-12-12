@@ -34,6 +34,7 @@ import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
 import { createTimeOfDay } from './lighting/timeOfDay.js';
 import { createLightingSystem } from './lighting/lightingSystem.js';
+import { createTimeUI } from './ui/timeUI.js';
 import { prepareOpenings } from './lighting/openings.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
@@ -54,6 +55,7 @@ let customizer = null;
 let customPanel = null;
 let menus = null;
 let lightingSys = null;
+let timeUI = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -204,6 +206,18 @@ const status = (s) => loading.stage(s);
             renderer, scene, camera, time, lighting, world, zones, quality,
             getMode: () => (menus ? menus.mode : 'orbit'),
         });
+        // Step 3 (L7): pengaturan pencahayaan & kecepatan waktu bawaan (localStorage) → subsistem
+        const applyLightSettings = (s, only) => {
+            const has = (k) => !only || k in only;
+            if (has('shafts')) lightingSys.shafts.setEnabled(s.shafts);
+            if (has('envMap')) lightingSys.sky.setEnvEnabled(s.envMap);
+            if (has('shadowMap')) lightingSys.shadows.setMapOverride(s.shadowMap);
+            if (has('timeSpeed')) time.set({ speed: s.timeSpeed, silent: !only });
+        };
+        applyLightSettings(getSettings());
+        window.addEventListener('settings-change', (e) => applyLightSettings(e.detail.settings, e.detail.changed));
+        // L6: jam sinar langsung 8 kamar untuk tanggal hari ini (±20 ms) di balik layar muat
+        lightingSys.analysis.analyze();
         // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
         customizer = createRoomCustomizer(world);
         customPanel = createCustomPanel(customizer, {
@@ -219,8 +233,11 @@ const status = (s) => loading.stage(s);
         menus = createMenus({
             renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi: lighting.hemi,
             player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
+            lightingSys, time,
             testMode: TEST_MODE,
         });
+        // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar, bilah waktu & profil di denah
+        timeUI = createTimeUI({ time, sys: lightingSys, menus, zones, renderer, testMode: TEST_MODE });
         const warm = menus.denah.warmup();
         if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
         loading.done();
@@ -228,7 +245,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -302,6 +319,7 @@ function animate() {
     t = t2;
 
     if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
+    if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     t2 = performance.now();
     probe.mark('kamera', t2 - t);

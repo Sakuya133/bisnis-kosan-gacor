@@ -31,7 +31,7 @@ function creditsHtml() {
 }
 
 export function createMenus(ctx) {
-    const { renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi, player } = ctx;
+    const { renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi, player, lightingSys, time } = ctx;
     const M = CONFIG.MENU, C = CONFIG.CAMERA, H = CONFIG.FLOORS.HEIGHT;
 
     let mode = 'orbit';
@@ -91,6 +91,14 @@ export function createMenus(ctx) {
                     <input type="range" data-set="sensitivity" min="${M.SENS_MIN}" max="${M.SENS_MAX}" step="${M.SENS_STEP}"><output data-out="sensitivity"></output></label>
                 <label class="mn-row mn-check"><span>Head-bob (first person)</span><input type="checkbox" data-set="headBob"></label>
                 <label class="mn-row mn-check"><span>Tampilkan FPS</span><input type="checkbox" data-set="showFps"></label>
+                <div class="mn-sub">Pencahayaan &amp; waktu</div>
+                <label class="mn-row mn-check"><span>Berkas cahaya matahari</span><input type="checkbox" data-set="shafts"></label>
+                <label class="mn-row mn-check" title="env map: pantulan & cahaya sekitar dari langit"><span>Pantulan langit</span><input type="checkbox" data-set="envMap"></label>
+                <label class="mn-row"><span>Kualitas bayangan</span>
+                    <select data-set="shadowMap"><option value="0">Ikut preset</option><option value="1024">1024</option><option value="2048">2048</option></select></label>
+                <label class="mn-row"><span>Kecepatan waktu awal</span>
+                    <select data-set="timeSpeed">${CONFIG.LIGHTING.TIME.SPEEDS.map((s) => `<option value="${s}">${s === 0 ? '0× (berhenti)' : `${s}×`}</option>`).join('')}</select></label>
+                <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, dan isi cahaya jendela.</div>
                 <div class="mn-actions">
                     <button type="button" data-action="defaults">Kembalikan bawaan</button>
                     <button type="button" data-action="back" class="primary">Kembali</button>
@@ -107,7 +115,7 @@ export function createMenus(ctx) {
         <div id="blocker" hidden>
             <div class="bk-card">
                 <div class="bk-title">Klik untuk melanjutkan tur</div>
-                <div class="bk-sub">WASD jalan · mouse lihat · E interaksi · V kamera · Esc menu jeda</div>
+                <div class="bk-sub">WASD jalan · mouse lihat · E interaksi · V kamera · T waktu · Esc menu jeda</div>
             </div>
         </div>`;
     document.body.appendChild(root);
@@ -230,7 +238,8 @@ export function createMenus(ctx) {
     }
     function resetDefaults() {
         const d = SETTINGS_DEFAULTS;
-        updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps });
+        updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps,
+            shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed });
         if (quality.name !== d.quality) quality.apply(d.quality);
         syncSettings();
     }
@@ -254,6 +263,16 @@ export function createMenus(ctx) {
         $set('sensitivity').value = s.sensitivity;
         $set('headBob').checked = !!s.headBob;
         $set('showFps').checked = !!s.showFps;
+        // Step 3 (L7): pencahayaan — preset Rendah mengunci berkas cahaya & env map (mati)
+        const P = quality.preset;
+        $set('shafts').checked = !!s.shafts && P.shafts !== false;
+        $set('shafts').disabled = P.shafts === false;
+        $set('envMap').checked = !!s.envMap && P.envMap !== false;
+        $set('envMap').disabled = P.envMap === false;
+        $set('shadowMap').value = String(s.shadowMap || 0);
+        $set('shadowMap').disabled = !P.shadows;
+        $set('timeSpeed').value = String(s.timeSpeed);
+        root.querySelector('[data-note="lighting"]').hidden = P.shafts !== false;
         $out('fov').textContent = `${Math.round(s.fov)}°`;
         $out('sensitivity').textContent = `${(+s.sensitivity).toFixed(2).replace('.', ',')}×`;
         const ctxAA = !!(renderer.getContextAttributes() || {}).antialias;
@@ -269,7 +288,8 @@ export function createMenus(ctx) {
     root.addEventListener('change', (e) => {
         const k = e.target.dataset && e.target.dataset.set;
         if (k === 'quality') quality.apply(e.target.value);
-        else if (k === 'headBob' || k === 'showFps') updateSettings({ [k]: e.target.checked });
+        else if (k === 'headBob' || k === 'showFps' || k === 'shafts' || k === 'envMap') updateSettings({ [k]: e.target.checked });
+        else if (k === 'shadowMap' || k === 'timeSpeed') updateSettings({ [k]: +e.target.value });
         else return;
         syncSettings();
     });
@@ -288,7 +308,7 @@ export function createMenus(ctx) {
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'Escape' || e.repeat) return;
         const m = currentModal();
-        if (m === 'custom') return;                                   // panel kustomisasi menangani Esc sendiri
+        if (m === 'custom' || m === 'waktu') return;                  // panel kustomisasi / panel waktu menangani Esc sendiri
         if (performance.now() - pauseAt < M.ESC_DEBOUNCE * 1000) return;   // Esc yang barusan melepas pointer lock
         if (screen === 'settings' || screen === 'credits') { back(); return; }
         if (m === 'denah') { exitDenah(); return; }
