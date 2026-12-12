@@ -387,6 +387,20 @@ export const CONFIG = {
                       envMap: true, shafts: true, windowFill: true },
         },
     },
+    // ---------------------------------------------------------------- Step 4: flag fitur
+    // false = fitur tidak dibuat sama sekali (modul tidak dipasang, menu/tombolnya tidak tampil). Selain flag ini,
+    // tiap fitur yang berat juga diatur preset kualitas (QUALITY.PRESETS: ao, rainDrops, splatMax).
+    FEATURES: {
+        ao: true,            // F1 ambient occlusion (N8AO)
+        booking: true,       // F2 harga, status, kartu kamar, booking WhatsApp, deep link
+        admin: true,         // F3 mode pemilik
+        sus: true,           // F4 kuesioner SUS
+        cinematic: true,     // F5 tur sinematik + rekam video
+        splat: true,         // F6 mode foto asli (Gaussian splat)
+        weather: true,       // F7 cuaca
+        touch: true,         // F8 kontrol sentuh (HP)
+    },
+
     ZONES: {
         // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
         // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).

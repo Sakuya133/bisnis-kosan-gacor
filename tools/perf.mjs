@@ -110,10 +110,13 @@ for (const pose of POSES) {
       const fps = await new Promise((res) => { let n = 0; const t0 = performance.now();
         const f = () => { n++; const dt = performance.now() - t0; if (dt < 3000) requestAnimationFrame(f); else res(n * 1000 / dt); };
         requestAnimationFrame(f); });
+      // Step 4 (F0): frame layar = postfx.render() (scene + pass efek seperti AO); sebelum Step 4 = renderer.render
+      const pf = window.__kos && window.__kos.postfx;
+      const frameRender = () => (pf ? pf.render() : r.render(d.scene, d.camera));
       const times = [];
-      for (let i = 0; i < 30; i++) { const a = performance.now(); r.render(d.scene, d.camera); gl.finish(); times.push(performance.now() - a); }
+      for (let i = 0; i < 30; i++) { const a = performance.now(); frameRender(); gl.finish(); times.push(performance.now() - a); }
       times.sort((x, y) => x - y);
-      r.render(d.scene, d.camera);
+      frameRender();
       const info = r.info.render;
       // PointLight aktif = slot pool yang sedang menyala (intensitas > 0; Step 3 L4: siang lampu mati, jumlah slot tetap)
       let lights = 0, allLights = 0; d.scene.traverse((o) => { if (o.isLight) allLights++; if (o.isPointLight && o.visible && o.intensity > 0) lights++; });

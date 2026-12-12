@@ -36,6 +36,7 @@ import { createTimeOfDay } from './lighting/timeOfDay.js';
 import { createLightingSystem } from './lighting/lightingSystem.js';
 import { createTimeUI } from './ui/timeUI.js';
 import { prepareOpenings } from './lighting/openings.js';
+import { createPostFX } from './core/postfx.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -46,6 +47,8 @@ const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
 // Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur, menu utama, dan denah; berhenti di menu jeda.
 const time = createTimeOfDay();
+// Step 4 (F0): pipeline render layar terpusat (efek AO dipasang di F1)
+const postfx = createPostFX({ renderer, scene, camera });
 let colliderView = null;
 let layoutOverlay = null;
 let quality = null;
@@ -62,7 +65,7 @@ const _head = new THREE.Vector3();
 const kos = {
     ready: false,
     archScale: CONFIG.ARCH.SCALE,
-    renderer, scene, camera, probe, time,
+    renderer, scene, camera, probe, time, postfx,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
     player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
@@ -335,7 +338,7 @@ function animate() {
     probe.mark('interaksi', t2 - t);
     t = t2;
 
-    renderer.render(scene, camera);
+    postfx.render(rawDelta);
     t2 = performance.now();
     probe.mark('render', t2 - t);
     stats.update();

@@ -6,6 +6,7 @@ import { wallpaperTexture, sheetTexture } from '../world/textures.js';
 import { currentModal } from '../ui/uiState.js';
 import { getSunPosition, localToDate } from '../lighting/timeOfDay.js';
 import { toggleSwitch } from '../world/props.js';
+import { TESTS4 } from './selfTest4.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -2272,6 +2273,8 @@ export const TESTS = {
         ...testYard(kos, sim),
         ...testOutOfBounds(kos, sim),
     ],
+    // Step 4
+    ...TESTS4,
 };
 
 export async function runAll(kos, groups = Object.keys(TESTS)) {

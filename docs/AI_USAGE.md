@@ -179,3 +179,15 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   - Alat ukur dan laporan dikoreksi, termasuk penjelasan keliru di L7 dan catatan di laporan Step 2. Target fps yang
     tidak terbukti ditulis apa adanya, bukan dibulatkan.
   - AI juga menulis ringkasan akhir laporan (arsitektur, keputusan teknis, batasan analisis) dan bagian README.
+
+## Step 4 (fitur tambahan)
+
+- **Fase F0**:
+  - AI membaca kode Step 2/3 untuk memetakan fitur yang bisa dipakai ulang (zona, menu, preset, jam, kartu kamar, plat
+    pintu) dan menulis `docs/STEP4_PLAN.md`.
+  - Sebelum vendor, AI mengunduh paket npm ke folder terpisah dan memeriksa isinya:
+    - import N8AO (ternyata butuh `postprocessing`);
+    - lisensi (file LICENSE N8AO = CC0, berbeda dari package.json yang menulis ISC);
+    - `three.module.js` dari npm identik byte-per-byte dengan yang sudah di-vendor.
+  - AI menemukan dari kode three.js bahwa composer membuat `renderer.info` hanya berisi pass terakhir. Pipeline render
+    dan alat ukur disesuaikan supaya draw call tetap terbaca per frame.
