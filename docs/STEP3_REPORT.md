@@ -111,3 +111,98 @@ sebelum L2.
 | koridor-spawn: render ms / draw call | 1,1 / 285 | 1,0 / 285 | 1,1 / 285 | 1,0 / 285 |
 | kamar-01 | 0,8 / 186 | 0,9 / 186 | 0,8 / 186 | 0,8 / 186 |
 | denah-lt1 | 1,4 / 408 | 1,3 / 408 | 1,4 / 408 | 1,3 / 408 |
+
+## Fase L2 — Langit & cahaya luar (`js/lighting/skySystem.js`, `js/lighting/kelvin.js`) — PASS
+
+### Yang dibangun
+
+- **Langit Preetham** dari `Sky.SkyShader` (three r163, di-vendor tanpa diubah).
+  - Material dibuat di `skySystem.js` dengan tiga tambahan kecil. Polanya dicek: bila Sky.js berubah, muat gagal
+    dengan pesan jelas, tidak diam-diam salah.
+    - `skyScale` (0,55): keluaran Sky setara exposure 0,5 seperti contoh three.js, sementara scene tetap ±1.
+    - Warna langit malam: zenit biru gelap, plus pendar lampu kota di dekat cakrawala.
+    - Di bawah cakrawala: warna kabut, lalu warna tanah tersinari. Sebelumnya tepi halaman yang kosong memantulkan
+      cakrawala putih Preetham.
+  - Turbidity/rayleigh/mie diinterpolasi dari tabel `LIGHTING.SKY.TABLE` per ketinggian matahari.
+  - Shader Sky menaruh kedalaman di far plane (z = w), jadi kotak langit (2 m, mengikuti kamera) diberi
+    `renderOrder` 1e6. Ia digambar terakhir di antara objek opak, dan piksel yang tertutup gedung tidak dihitung.
+- **Satu DirectionalLight** untuk matahari dan bulan.
+  - `mix = smoothstep(−4°, +2°, matahari)`. Di atas 0,5 cahaya mengikuti matahari:
+    `I = kurva(alt) × (2·mix − 1)`, warna Kelvin 2000 K (cakrawala) → 3500 K (8°) → 5300–6100 K (siang).
+  - Di bawah 0,5 cahaya mengikuti bulan: `I = 0,32 × iluminasi × ketinggian × (1 − 2·mix)`, warna 4100 K
+    didesaturasi 60 % dan diberi rona biru.
+  - Arah berganti tepat saat intensitas 0, jadi tidak ada lompatan cahaya.
+  - Arah dijepit minimal 4° di atas cakrawala supaya bayangan tidak tak terhingga.
+  - Peta bayangan diminta ulang bila arah bergeser > 0,25° atau sumbernya berganti.
+- **HemisphereLight, kabut, latar**: kurva per ketinggian matahari.
+  - Siang (≥ 30°) = nilai Step 2 (0,55, 0xcfe2f0, 0x5a5248).
+  - Malam: hemisphere biru 0,75, ditambah cahaya bulan × iluminasi.
+  - Denah tidak lagi menyimpan/mengembalikan intensitas, tetapi menulis pengali `hemi.userData.boost`, karena
+    intensitas dasar kini berubah tiap frame.
+- **Env map**:
+  - CubeCamera 64 px merender scene langit kecil (langit tanpa cakram matahari + piringan tanah). Hasilnya
+    diproses `PMREMGenerator.fromCubemap(cube, envRT)` ke render target yang SAMA (336×256).
+  - Karena `scene.environment` tidak pernah berganti objek, tidak ada material yang dikompilasi ulang dan tidak ada
+    render target lama yang perlu di-dispose.
+  - Diperbarui bila matahari (malam: bulan) bergeser > 2° dan paling cepat 1×/s.
+  - Clipping global Denah dimatikan sementara selama render env, supaya tidak muncul varian shader baru.
+  - Pengaturan "env map mati" memakai `scene.environmentIntensity = 0`, sehingga tidak ada kompilasi ulang. Preset
+    Rendah memakai `scene.environment = null`; ganti preset memang sudah mengompilasi ulang karena status bayangan
+    berubah.
+  - Di dalam kamar intensitasnya × 0,45.
+  - Setelah `webglcontextrestored`, env map dan peta bayangan dibuat ulang.
+- **Bintang & bulan**:
+  - 1600 titik dalam koordinat ekuatorial (RNG deterministik), diputar dengan waktu sideris lokal. Rumusnya sama
+    dengan SunCalc v2 (Meeus 12.4).
+  - Bulan berupa quad dengan fase dihitung di shader: sudut zenit tepi terang = `angle − parallacticAngle` (cara dari
+    README SunCalc), ditambah earthshine tipis.
+  - Bintang dan bulan memakai trik far plane yang sama.
+  - `renderer.compile(scene, camera)` saat muat ikut mengompilasi objek yang belum terlihat, jadi tidak ada jeda
+    kompilasi saat senja pertama.
+- **Exposure + adaptasi mata**:
+  - Kurva luar 0,95 (siang) → 2,4 (malam) dan kurva dalam 1,4 (siang) → 1,15 (malam). Pengali zona: kamar 1,
+    koridor/tangga 0,45.
+  - Adaptasi eksponensial τ = 0,33 s, ±95 % dalam 1 s.
+  - Malam butuh exposure lebih tinggi karena ACES memotong input linear < ±0,01 menjadi hitam. Di dalam kamar malam
+    exposure justru turun, karena ruangan diterangi lampu.
+  - Zona berasal dari `zones.classify()` / `zones.here` (baru, tanpa mengubah culling).
+
+### Kriteria lulus: 05:00 → 21:00 di 10×
+
+Diukur di koridor dengan Chrome headless (GPU asli, 1920×1080 @ 1,25, Sedang): 96 s nyata, 4570 frame.
+
+| | frame biasa | frame dengan update env map (95×) | frame dengan render ulang bayangan (693×) |
+|---|---|---|---|
+| dt median / p95 / maks (ms) | 20,9 / 22,1 / 36,7 | 21,4 / 22,6 / 24,2 | 21,3 / 22,4 / 24,8 |
+
+- Biaya 1× update env map (render + `gl.finish`): median 0,4 ms, p90 0,6 ms.
+- Lompatan maks per frame: intensitas matahari 0,011, hemisphere 0,002, exposure 0,014. Tidak ada lompatan terlihat.
+- Frame headless dibatasi kompositor ±48 fps. Yang dibandingkan adalah selisih antar jenis frame.
+
+### Uji
+
+- **`test.html` 12/12.** Uji baru:
+  - Kelvin: 2000 K jingga (1; 0,54; 0,05), 6600 K putih, biru/merah monoton.
+  - Kurva tabel.
+  - Rotasi bintang menaruh matahari (Meeus bab 25) di arah SunCalc dengan selisih maks 0,0009°.
+- **Grup selftest `langit` (6 uji):**
+  - Jumlah lampu dan program shader tetap selama 24 jam (53 → 53 program).
+  - Siang: arah cahaya = matahari (Δ 0,000°), I 2,74.
+  - Malam purnama 23 Des 22:00: arah = bulan (alt 51,6°), I 0,32, lebih biru (b/r 1,01 vs 0,84).
+  - Kurva per menit mulus; matahari → bulan berganti saat intensitas 0,000.
+  - Env map hanya diperbarui bila > 2° dan ≥ 1 s; tekstur tetap objek yang sama.
+  - Langit digambar terakhir.
+  - Adaptasi mata ke target dalam kamar tercapai dalam 401 ms.
+- **Selftest total 137/137**, console 0 error. Jam dunia dijeda selama grup Step 2 supaya cahaya deterministik.
+
+### Perf L2 (Sedang)
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn: render ms / draw call | 1,2 / 286 | 1,2 / 287 | 1,2 / 287 | 1,2 / 288 |
+| kamar-01 | 1,0 / 187 | 1,0 / 188 | 1,0 / 188 | 1,0 / 189 |
+| denah-lt1 | 1,6 / 409 | 1,6 / 410 | 1,6 / 410 | 1,6 / 411 |
+
+- Draw call +1…+3: kotak langit, bulan (juga siang bila di atas cakrawala), dan bintang (malam).
+- Render naik 0,1–0,2 ms (shader Sky hanya di piksel langit).
+- Waktu muat tidak berubah: 2747 vs 2772 ms.

@@ -250,6 +250,8 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         camera.near = D.NEAR;
         camera.filmOffset = 0;
         camera.updateProjectionMatrix();
+        // Step 3: sistem langit menulis hemi.intensity tiap frame = dasar(waktu) × userData.boost
+        hemi.userData.boost = D.HEMI_BOOST;
         hemi.intensity = saved.hemi * D.HEMI_BOOST;
         ensureControls();
         floor = Math.max(1, Math.min(CONFIG.FLOORS.COUNT, f));
@@ -270,7 +272,8 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         camera.near = saved.near;
         camera.filmOffset = saved.film;
         camera.updateProjectionMatrix();
-        hemi.intensity = saved.hemi;
+        hemi.userData.boost = 1;
+        hemi.intensity /= D.HEMI_BOOST;
         zones.setEnabled(true);
         setHover(null);
         lastPtr = null;

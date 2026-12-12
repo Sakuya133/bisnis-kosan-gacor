@@ -33,6 +33,7 @@ import { currentModal } from './ui/uiState.js';
 import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
 import { createTimeOfDay } from './lighting/timeOfDay.js';
+import { createLightingSystem } from './lighting/lightingSystem.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -51,6 +52,7 @@ let rig = null;
 let customizer = null;
 let customPanel = null;
 let menus = null;
+let lightingSys = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -192,6 +194,12 @@ const status = (s) => loading.stage(s);
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
         });
+        // Step 3: langit, matahari/bulan, env map, exposure (sebelum warmup denah: varian shader ikut dikompilasi)
+        status('Menyiapkan langit & siklus waktu…');
+        lightingSys = createLightingSystem({
+            renderer, scene, camera, time, lighting, zones, quality,
+            getMode: () => (menus ? menus.mode : 'orbit'),
+        });
         // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
         customizer = createRoomCustomizer(world);
         customPanel = createCustomPanel(customizer, {
@@ -216,7 +224,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -298,6 +306,7 @@ function animate() {
     if (colliderView) colliderView.update(rawDelta);
     if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
     if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
+    if (lightingSys) lightingSys.update(rawDelta);
     if (quality) quality.update(frameDelta);
     if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();

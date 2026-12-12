@@ -187,4 +187,67 @@ export function runTimeTests() {
     return out;
 }
 
+// ---------------------------------------------------------------- Fase L2 (murni)
+// Koordinat ekuatorial matahari, Meeus bab 25 (teori yang sama dengan sunCoords di SunCalc v2; ΔT diabaikan,
+// pengaruhnya < 0,001° untuk matahari)
+function sunEquatorial(date) {
+    const d = date.valueOf() / 86400000 - 0.5 + 2440588 - 2451545;
+    const t = d / 36525;
+    const L0 = RAD * (280.46646 + t * (36000.76983 + t * 0.0003032));
+    const M = RAD * (357.52911 + t * (35999.05029 - t * 0.0001537));
+    const sM = Math.sin(M), cM = Math.cos(M);
+    const C = RAD * ((1.914602 - t * (0.004817 + t * 0.000014)) * sM + (0.019993 - 0.000101 * t) * 2 * sM * cM + 0.000289 * sM * (3 - 4 * sM * sM));
+    const Om = RAD * (125.04 - 1934.136 * t);
+    const Ls = L0 + C - RAD * (0.00569 + 0.00478 * Math.sin(Om));
+    const e = RAD * (23.439291 - t * (0.0130042 + t * (0.00000016 - t * 0.000000504))) + RAD * 0.00256 * Math.cos(Om);
+    return { dec: Math.asin(Math.sin(e) * Math.sin(Ls)), ra: Math.atan2(Math.cos(e) * Math.sin(Ls), Math.cos(Ls)) };
+}
+
+export async function runSkyMathTests() {
+    const { kelvinToRGB, curve, smoothstep } = await import('./kelvin.js');
+    const { equatorialToScene, localSiderealTime } = await import('./skySystem.js');
+    const out = [];
+
+    // 1. Tanner Helland: 2000 K hangat, 6600 K ≈ putih, kanal biru naik monoton terhadap suhu
+    {
+        const k2 = kelvinToRGB(2000), k35 = kelvinToRGB(3500), k66 = kelvinToRGB(6600), k10 = kelvinToRGB(10000);
+        let mono = true, prev = -1;
+        for (let K = 1500; K <= 6500; K += 100) { const c = kelvinToRGB(K); const ratio = c.b / c.r; if (ratio < prev - 1e-9) mono = false; prev = ratio; }
+        const pass = k2.r === 1 && k2.b < 0.25 && k2.g < 0.6 && k66.r > 0.98 && k66.g > 0.95 && k66.b > 0.95 && k10.b === 1 && k10.r < 0.85 && k35.g < k66.g && mono;
+        out.push({ name: 'Kelvin (Tanner Helland): 2000 K jingga, 3500 K hangat, 6600 K ≈ putih, 10000 K kebiruan; biru/merah naik monoton', pass,
+            detail: `2000 K (${[k2.r, k2.g, k2.b].map(f2).join(', ')}), 3500 K (${[k35.r, k35.g, k35.b].map(f2).join(', ')}), 6600 K (${[k66.r, k66.g, k66.b].map(f2).join(', ')}), 10000 K (${[k10.r, k10.g, k10.b].map(f2).join(', ')})` });
+    }
+
+    // 2. kurva tabel: dijepit di ujung, linear di antaranya, komponen ganda
+    {
+        const T = [[0, 1], [10, 3]], T3 = [[0, 0, 10], [10, 10, 20]];
+        const a = curve(T, -5), b = curve(T, 5), c = curve(T, 50), v = curve(T3, 2.5);
+        const pass = a === 1 && b === 2 && c === 3 && v[0] === 2.5 && v[1] === 12.5 && smoothstep(0, 1, 0.5) === 0.5 && smoothstep(1, 0, 0.25) > 0.8;
+        out.push({ name: 'Kurva tabel (dijepit, linear, multi-komponen) + smoothstep', pass, detail: `${a}, ${b}, ${c}, [${v.join(', ')}]` });
+    }
+
+    // 3. bintang: matriks ekuatorial → scene menaruh matahari (RA/Dec) di arah matahari SunCalc (geometris)
+    {
+        let maxErr = 0, n = 0;
+        const ad = createSunCalcAdapter(SunCalc);
+        for (const [y, m, d] of [[2026, 3, 20], [2026, 6, 21], [2026, 12, 21]]) {
+            for (const min of [420, 600, 720, 900, 990]) {
+                const when = localToDate(y, m, d, min, L.TZ_OFFSET_MIN);
+                const { ra, dec } = sunEquatorial(when);
+                const e = new THREE.Vector3(Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec));
+                for (const rot of [0, 37]) {
+                    const M = equatorialToScene(L.LAT * RAD, localSiderealTime(when, L.LON), rot);
+                    const v = e.clone().applyMatrix4(M);
+                    const p = ad.sun(when, L.LAT, L.LON);
+                    const ref = directionFromAltAz(p.altitude, p.azimuth, rot);
+                    maxErr = Math.max(maxErr, v.angleTo(ref) * DEG);
+                    n++;
+                }
+            }
+        }
+        out.push({ name: 'Rotasi bintang (ekuatorial → scene, waktu sideris) konsisten dengan posisi matahari SunCalc', pass: maxErr < 0.05, detail: `${n} sampel, selisih maks ${maxErr.toFixed(4)}°` });
+    }
+    return out;
+}
+
 export { makeV1Shim, detectConvention, wrap2Pi };

@@ -20,7 +20,7 @@ export const CREDITS = {
     ],
 
     pustaka: [
-        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, OrbitControls (di-vendor di vendor/three/)' },
+        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, OrbitControls, Sky (model langit Preetham), RectAreaLightUniformsLib (di-vendor di vendor/three/)' },
         { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
         { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },
@@ -39,6 +39,9 @@ export const CREDITS = {
         { topik: '[lengkapi topik]', sumber: 'Undersander 2013 — [lengkapi judul & sumber]' },
         { topik: 'Kustomisasi warna/material per objek', sumber: 'Codrops 2019, "How to Build a Color Customizer App for a 3D Model with Three.js"' },
         { topik: 'Skala arsitektur (pintu 110–140 cm)', sumber: 'World of Level Design — panduan skala' },
+        { topik: 'Langit siang (Step 3)', sumber: 'Preetham, Shirley & Smits 1999, "A Practical Analytic Model for Daylight", SIGGRAPH \'99, doi:10.1145/311535.311545; implementasi three.js examples/jsm/objects/Sky.js' },
+        { topik: 'Suhu warna cahaya (Kelvin → RGB)', sumber: 'Tanner Helland 2012, "How to Convert Temperature (K) to RGB: Algorithm and Sample Code", tannerhelland.com' },
+        { topik: 'Env map PMREM tanpa regenerasi tiap frame', sumber: 'Forum three.js: "Bad performances when animating a PMREMGenerator environment" (discourse.threejs.org/t/48043)' },
     ],
 
     ai: [

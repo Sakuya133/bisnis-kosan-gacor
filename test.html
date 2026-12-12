@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="utf-8" />
-    <title>Uji sistem waktu — Step 3 (L1)</title>
+    <title>Uji sistem waktu & langit — Step 3</title>
     <link rel="icon" href="data:,">
     <style>
         body { font: 14px/1.45 system-ui, sans-serif; background: #12151a; color: #e8eaed; margin: 0; padding: 24px 32px; }
@@ -26,15 +26,15 @@
     </script>
 </head>
 <body>
-    <h1>Uji sistem waktu (Step 3 · Fase L1)</h1>
+    <h1>Uji sistem waktu & langit (Step 3 · Fase L1–L2)</h1>
     <div class="sub">js/lighting/__tests__.js — SunCalc (vendor/suncalc) + adapter js/lighting/timeOfDay.js, lokasi dari CONFIG.LIGHTING</div>
     <div id="sum">Menjalankan…</div>
     <table><thead><tr><th>Hasil</th><th>Uji</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
     <script type="module">
-        import { runTimeTests } from './js/lighting/__tests__.js';
+        import { runTimeTests, runSkyMathTests } from './js/lighting/__tests__.js';
         const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const t0 = performance.now();
-        const res = runTimeTests();
+        const res = [...runTimeTests(), ...(await runSkyMathTests())];
         const ms = performance.now() - t0;
         const passed = res.filter((r) => r.pass).length;
         window.__testResults = { passed, total: res.length, ms, results: res };

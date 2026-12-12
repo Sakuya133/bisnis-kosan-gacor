@@ -104,3 +104,12 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     apparent vs geometris. Karena itu adapter juga menurunkan ketinggian geometris, supaya uji "sunrise ≈ −0,83°"
     bermakna.
   - Jalur v1 diuji dengan tiruan v1 yang dibangun dari v2, karena tidak ada salinan v1 di repo.
+- **Fase L2**:
+  - AI membaca shader Sky.js dan PMREMGenerator r163 sebelum merancang. Temuannya:
+    - kedalaman langit di far plane, jadi langit bisa digambar terakhir;
+    - `fromCubemap` bisa memakai ulang render target, asal panggilan pertama tanpa target;
+    - `renderer.compile` mencakup objek tak terlihat.
+  - Nilai cahaya disetel dari screenshot headless di 7 jam. Iterasi pertama terlalu gelap saat senja/malam; AI
+    menelusuri sebabnya ke kaki kurva ACES dengan menghitung keluaran tone mapping, bukan sekadar menaikkan angka.
+  - Uji rotasi bintang semula gagal 0,21°. Dari situ AI menemukan bahwa SunCalc v2 memakai rumus Meeus (bukan rumus
+    v1), lalu menyamakan rumus waktu sideris dan rumus pembanding.

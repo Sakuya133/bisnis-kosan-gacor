@@ -1405,8 +1405,8 @@ async function testMenus(kos) {
 
 // Step 3 (L1): uji murni sistem waktu (js/lighting/__tests__.js, juga di test.html) + jam di halaman yang berjalan
 async function testTime(kos) {
-    const { runTimeTests } = await import('../lighting/__tests__.js');
-    const out = runTimeTests();
+    const { runTimeTests, runSkyMathTests } = await import('../lighting/__tests__.js');
+    const out = [...runTimeTests(), ...(await runSkyMathTests())];
     const t = kos.time;
     const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
     t.set({ minutes: 600, speed: 10, paused: false });
@@ -1425,8 +1425,140 @@ async function testTime(kos) {
     return out;
 }
 
+// Step 3 (L2): langit, satu DirectionalLight matahari/bulan, env map tanpa kompilasi ulang, adaptasi mata
+const nextFrames = (n = 2) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+function countLights(scene) {
+    const c = {};
+    scene.traverse((o) => { if (o.isLight) c[o.type] = (c[o.type] || 0) + 1; });
+    return c;
+}
+async function testSky(kos) {
+    const out = [];
+    const L = CONFIG.LIGHTING;
+    const sys = kos.lightingSys, sky = sys.sky, t = kos.time, r = kos.renderer, scene = kos.scene;
+    const sun = kos.lighting.sun;
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    const DEG = 180 / Math.PI;
+    const menus = kos.menus;
+    if (menus.mode !== 'play') menus.startTour();
+    kos.player.respawn();
+    await nextFrames(3);
+
+    // 1. jumlah lampu konstan & program shader tidak bertambah selama 24 jam (tiap 30 menit, tanggal bulan purnama)
+    t.set({ date: { y: 2026, m: 12, d: 23 }, minutes: 0, speed: 0 });
+    sys.settle();
+    await nextFrames(3);
+    const lights0 = JSON.stringify(countLights(scene));
+    const prog0 = r.info.programs.length;
+    let lightsSame = true, progMax = prog0, dirCount = 0;
+    for (let m = 0; m < 1440; m += 30) {
+        t.set({ minutes: m });
+        sys.settle();
+        await nextFrames(2);
+        if (JSON.stringify(countLights(scene)) !== lights0) lightsSame = false;
+        progMax = Math.max(progMax, r.info.programs.length);
+    }
+    scene.traverse((o) => { if (o.isDirectionalLight) dirCount++; });
+    out.push({ name: 'Jumlah lampu tetap & tidak ada program shader baru selama 24 jam (48 langkah, langit/bintang/bulan/env map)',
+        pass: lightsSame && progMax === prog0 && dirCount === 1,
+        detail: `lampu ${lights0}, DirectionalLight ${dirCount}, program ${prog0} → maks ${progMax}` });
+
+    // 2. satu DirectionalLight: siang mengikuti matahari (warna ±5964 K), malam mengikuti bulan purnama (dingin)
+    t.set({ minutes: 720 }); sky.update(0);
+    const dSun = sky.lightDir.angleTo(t.sun.direction) * DEG, sunI = sun.intensity, sunCol = sun.color.clone(), noonIsSun = sky.state.isSun;
+    t.set({ minutes: 1320 }); sky.update(0);
+    const moonAlt = t.moon.altitude * DEG;
+    const dMoon = sky.lightDir.angleTo(t.moon.direction) * DEG, moonI = sun.intensity, moonCol = sun.color.clone(), nightIsSun = sky.state.isSun;
+    const warm = (c) => c.b / c.r;
+    out.push({ name: 'Satu DirectionalLight: 12:00 = matahari (arah sama, terang, hangat-putih); 22:00 malam purnama = bulan (arah bulan, redup, kebiruan)',
+        pass: noonIsSun && dSun < 0.01 && sunI > 2 && !nightIsSun && moonAlt > 10 && dMoon < 0.01 && moonI > 0.15 && moonI < 0.5 && warm(moonCol) > warm(sunCol) && moonCol.b > moonCol.r,
+        detail: `siang Δ${dSun.toFixed(3)}° I ${sunI.toFixed(2)} b/r ${warm(sunCol).toFixed(2)}; malam bulan alt ${moonAlt.toFixed(1)}° Δ${dMoon.toFixed(3)}° I ${moonI.toFixed(2)} b/r ${warm(moonCol).toFixed(2)}, iluminasi ${t.moon.fraction.toFixed(2)}` });
+
+    // 3. transisi mulus: langkah 1 menit 05:00–21:00 (setara 10× pada 6 s/jam) tanpa lompatan; ganti arah saat intensitas ≈ 0
+    {
+        let prev = null, maxI = 0, maxH = 0, maxX = 0, switchI = Infinity, switches = 0;
+        for (let m = 300; m <= 1260; m++) {
+            t.set({ minutes: m }); sky.update(0);
+            const st = sky.state;
+            const cur = { I: st.intensity, H: sky.hemiBase, X: st.exposureTarget, isSun: st.isSun };
+            if (prev) {
+                maxI = Math.max(maxI, Math.abs(cur.I - prev.I));
+                maxH = Math.max(maxH, Math.abs(cur.H - prev.H));
+                maxX = Math.max(maxX, Math.abs(cur.X - prev.X));
+                if (cur.isSun !== prev.isSun) { switches++; switchI = Math.min(switchI, Math.max(cur.I, prev.I)); }
+            }
+            prev = cur;
+        }
+        out.push({ name: 'Kurva mulus 05:00–21:00 (langkah 1 menit): tanpa lompatan intensitas/hemisphere/exposure; matahari → bulan di intensitas ≈ 0',
+            pass: maxI < 0.08 && maxH < 0.025 && maxX < 0.05 && switches >= 1 && switchI < 0.05,
+            detail: `Δ maks/menit: matahari ${maxI.toFixed(3)}, hemisphere ${maxH.toFixed(4)}, exposure ${maxX.toFixed(4)}; ${switches} pergantian, intensitas saat ganti ${switchI.toFixed(3)}` });
+    }
+
+    // 4. env map: tekstur scene.environment tidak pernah berganti; regenerasi hanya bila bergeser > 2° dan ≥ 1 s
+    {
+        t.set({ date: { y: 2026, m: 12, d: 21 }, minutes: 480 });
+        sys.settle();
+        const tex = scene.environment, n0 = sky.envUpdates;
+        await sleepMs(1100);
+        t.set({ minutes: 484 }); sky.update(0.016);                 // ±1° → belum
+        const n1 = sky.envUpdates;
+        t.set({ minutes: 496 }); sky.update(0.016);                 // ±4° & > 1 s → ya
+        const n2 = sky.envUpdates;
+        t.set({ minutes: 512 }); sky.update(0.016);                 // ±4° lagi tapi < 1 s → belum
+        const n3 = sky.envUpdates;
+        await sleepMs(1100);
+        sky.update(0.016);                                           // sekarang boleh
+        const n4 = sky.envUpdates;
+        const same = scene.environment === tex && tex === sky.envTexture && !!tex;
+        out.push({ name: 'Env map: regenerasi bila matahari bergeser > 2° dan paling cepat 1×/s; tekstur scene.environment tetap objek yang sama',
+            pass: same && n1 === n0 && n2 === n0 + 1 && n3 === n2 && n4 === n3 + 1,
+            detail: `update ${n0}→${n1}→${n2}→${n3}→${n4}, tekstur sama ${same}, biaya terakhir ${sky.lastEnvMs.toFixed(2)} ms CPU` });
+    }
+
+    // 5. langit digambar terakhir di antara objek opak, tanpa tulis kedalaman; bintang/bulan sesudahnya
+    {
+        let maxOther = -Infinity;
+        scene.traverse((o) => { if ((o.isMesh || o.isPoints) && o !== sky.sky && o !== sky.stars && o !== sky.moon && o.material && !o.material.transparent) maxOther = Math.max(maxOther, o.renderOrder); });
+        const pass = sky.sky.renderOrder > maxOther && sky.sky.material.depthWrite === false && sky.stars.renderOrder > sky.sky.renderOrder && sky.moon.renderOrder > sky.stars.renderOrder;
+        out.push({ name: 'Langit (z = far plane) digambar terakhir di antara objek opak, tanpa depthWrite; bintang & bulan sesudahnya', pass,
+            detail: `renderOrder langit ${sky.sky.renderOrder}, opak lain maks ${maxOther}` });
+    }
+
+    // 6. adaptasi mata: masuk kamar siang → exposure naik ke target dalam ±1 s; keluar → turun
+    {
+        t.set({ minutes: 600 });
+        sys.settle();
+        const rg = kos.world.roomGroups[0];
+        const floor = rg.group.getObjectByName('room_floor');
+        const c = worldBox(floor).getCenter(new THREE.Vector3());
+        kos.setPose({ x: c.x, y: c.y + 0.05, z: c.z, yaw: 0 });
+        await nextFrames(2);
+        const outT = sky.state.exposure;
+        const t0 = performance.now();
+        let reached = null;
+        while (performance.now() - t0 < 2000) {
+            await nextFrames(1);
+            const st = sky.state;
+            if (reached === null && Math.abs(st.exposure - st.exposureTarget) / st.exposureTarget < 0.05) reached = performance.now() - t0;
+            if (reached !== null) break;
+        }
+        const inside = { exp: sky.state.exposure, target: sky.state.exposureTarget, zone: kos.zones.here.kind };
+        kos.player.respawn();
+        await nextFrames(3);
+        out.push({ name: 'Adaptasi mata: masuk kamar siang → exposure naik ke target dalam ≤ 1 s',
+            pass: inside.zone === 'kamar' && inside.target > outT * 1.2 && reached !== null && reached <= 1100,
+            detail: `luar ${outT.toFixed(2)} → target dalam ${inside.target.toFixed(2)}, 95 % tercapai dalam ${reached === null ? '—' : reached.toFixed(0) + ' ms'} (zona ${inside.zone})` });
+    }
+
+    t.set(saved);
+    sys.settle();
+    return out;
+}
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
+    langit: (kos) => testSky(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),
@@ -1448,9 +1580,14 @@ export async function runAll(kos, groups = Object.keys(TESTS)) {
     const sim = makeSim(kos);
     const results = [];
     const t0 = performance.now();
+    // Step 3: jam dunia dijeda selama uji Step 2 supaya cahaya (hemisphere, exposure) deterministik
+    const clock = kos.time ? { minutes: kos.time.minutes, speed: kos.time.speed, paused: kos.time.paused, date: kos.time.date } : null;
+    if (kos.time) kos.time.set({ speed: 0 });
     for (const g of groups) {
         for (const r of await TESTS[g](kos, sim)) results.push({ group: g, ...r });
+        if (kos.time) kos.time.set({ speed: 0 });
     }
+    if (clock) kos.time.set(clock);
     closeAllDoors(kos);
     kos.player.respawn();
     return { ms: Math.round(performance.now() - t0), passed: results.filter((r) => r.pass).length, total: results.length, results };

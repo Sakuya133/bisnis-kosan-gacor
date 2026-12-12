@@ -221,6 +221,60 @@ export const CONFIG = {
             PRESETS: { pagi: 420, siang: 720, sore: 990, malam: 1200 },   // 07:00 · 12:00 · 16:30 · 20:00
             DATES: { juni: [6, 21], desember: [12, 21] },                 // [bulan, tanggal] untuk banding musim
         },
+
+        // ---- Step 3 (L2): langit, matahari/bulan, hemisphere, env map, exposure.
+        // Semua kurva memakai ketinggian GEOMETRIS matahari (°). Warna [r, g, b] dalam sRGB 0–1.
+        SKY: {
+            // [ketinggian°, turbidity, rayleigh, mieCoefficient, mieDirectionalG] (Preetham, three Sky)
+            TABLE: [
+                [-8, 9, 0.8, 0.006, 0.80],
+                [-2, 10, 2.2, 0.008, 0.86],
+                [3, 9, 2.6, 0.008, 0.85],
+                [10, 6.5, 2.0, 0.005, 0.80],
+                [25, 4.5, 1.5, 0.004, 0.78],
+                [60, 3.5, 1.2, 0.003, 0.76],
+            ],
+            SCALE: 0.55,                          // pengali keluaran shader Sky (contoh three.js memakai exposure 0,5)
+            NIGHT_ZENITH: [0.0026, 0.0042, 0.0105],   // langit malam (linear), di zenit
+            NIGHT_HORIZON: [0.0105, 0.0080, 0.0068],  // dekat cakrawala: pendar lampu kota
+            NIGHT_FROM: 2, NIGHT_FULL: -10,       // ° matahari: langit malam mulai / penuh
+            NIGHT_MOON: 0.55,                     // tambahan terang langit malam × iluminasi bulan
+        },
+        SUN_KELVIN: [[-1, 2000], [1, 2200], [4, 2600], [8, 3500], [15, 4400], [30, 5300], [50, 5800], [90, 6100]],
+        SUN_INTENSITY: [[-0.833, 0], [0, 0.12], [2, 0.45], [5, 0.95], [10, 1.5], [20, 2.1], [35, 2.45], [60, 2.7], [90, 2.8]],
+        MOON: {
+            KELVIN: 4100, DESATURATE: 0.6, TINT: [0.70, 0.82, 1.0],   // ±4100 K, didesaturasi, dingin kebiruan
+            INTENSITY: 0.32,                      // × iluminasi (fraksi) × ketinggian
+            ALT_FADE: [-1, 8],                    // ° bulan: cahaya bulan 0 → penuh
+            SIZE_DEG: 2.4,                        // diameter tampak sprite (bulan asli 0,52°, diperbesar supaya terbaca)
+        },
+        SWITCH: { MOON_BELOW: -4, SUN_ABOVE: 2 }, // ° matahari: satu DirectionalLight berpindah matahari ↔ bulan
+        LIGHT_MIN_ALT: 4,                         // ° arah cahaya dijepit minimal segini (bayangan tidak tak terhingga)
+        LIGHT_DISTANCE: 45,                       // m dari target bayangan ke DirectionalLight
+        SHADOW_MIN_DEG: 0.25,                     // ° pergeseran arah cahaya yang memicu render ulang peta bayangan
+        // Malam: tone mapping ACES memotong input linear < ±0,01 menjadi hitam, jadi malam memakai exposure lebih
+        // tinggi (luar 2,4) + hemisphere biru yang cukup kuat; lampu dalam kamar diimbangi exposure dalam ruangan ±1,15.
+        // Siang (≥ 30°) sama dengan Step 2: hemisphere 0,55, langit 0xcfe2f0, tanah 0x5a5248.
+        HEMI_INTENSITY: [[-14, 0.75], [-6, 0.72], [-2, 0.62], [2, 0.5], [8, 0.48], [20, 0.53], [45, 0.55]],
+        HEMI_NIGHT_MOON: 0.25,                    // tambahan hemisphere malam × iluminasi bulan × ketinggian bulan
+        HEMI_SKY: [[-14, 0.42, 0.47, 0.60], [-5, 0.50, 0.52, 0.66], [0, 0.70, 0.64, 0.70], [4, 0.82, 0.74, 0.70], [12, 0.80, 0.84, 0.90], [30, 0.81, 0.886, 0.94]],
+        HEMI_GROUND: [[-14, 0.16, 0.16, 0.20], [-5, 0.22, 0.20, 0.22], [2, 0.42, 0.32, 0.26], [12, 0.36, 0.33, 0.29], [30, 0.353, 0.322, 0.282]],
+        // kabut = warna cakrawala; langit di bawah cakrawala (tepi halaman) memakai warna yang sama
+        FOG: [[-14, 0.105, 0.095, 0.100], [-5, 0.20, 0.19, 0.24], [0, 0.55, 0.45, 0.42], [5, 0.74, 0.66, 0.60], [15, 0.66, 0.73, 0.80], [40, 0.624, 0.722, 0.80]],
+        ENV: {
+            SIZE: 64,                             // px per sisi CubeCamera → PMREM (336×256)
+            MIN_DEG: 2,                           // regenerasi bila matahari/bulan bergeser > ini …
+            MIN_INTERVAL: 1.0,                    // … dan paling cepat 1× per detik
+            INTENSITY: [[-12, 0.12], [-2, 0.25], [5, 0.45], [20, 0.55]],
+            INDOOR: 0.45,                         // pengali di dalam kamar (langit tidak terlihat dari semua arah)
+        },
+        STARS: { COUNT: 1600, SIZE: 2.2, SUN_VISIBLE: -4, SUN_FULL: -14, MOON_WASH: 0.5 },
+        EXPOSURE: {
+            OUTDOOR: [[-14, 2.4], [-6, 2.2], [-2, 1.7], [2, 1.25], [8, 1.05], [20, 0.97], [90, 0.95]],
+            INDOOR: [[-14, 1.15], [-6, 1.15], [-2, 1.25], [2, 1.35], [8, 1.45], [90, 1.4]],
+            FACTOR: { kamar: 1, koridor: 0.45, tangga: 0.45, luar: 0 },   // 0 = luar, 1 = dalam ruangan
+            TAU: 0.33,                            // s: adaptasi mata (±95 % dalam 1 s)
+        },
     },
 
     // ---------------------------------------------------------------- performa (Fase F)
@@ -234,11 +288,15 @@ export const CONFIG = {
         // sedang = angka spesifikasi (bayangan 1024, 4 PointLight, min(dpr, 1,25)); antialias berlaku setelah muat ulang
         PRESETS: {
             rendah: { label: 'Rendah', dprCap: 0.8, dynMin: 0.6, antialias: false, shadows: false, shadowMapSize: 512,
-                      furnitureShadows: false, pointLights: 2, outsideRadius: 8, corridorRadius: 8, cameraFar: 90 },
+                      furnitureShadows: false, pointLights: 2, outsideRadius: 8, corridorRadius: 8, cameraFar: 90,
+                      // Step 3: Rendah mematikan env map, berkas cahaya, dan isi cahaya jendela
+                      envMap: false, shafts: false, windowFill: false },
             sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
-                      furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200 },
+                      furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200,
+                      envMap: true, shafts: true, windowFill: true },
             tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
-                      furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400 },
+                      furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400,
+                      envMap: true, shafts: true, windowFill: true },
         },
     },
     ZONES: {
