@@ -82,3 +82,18 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   memperbaikinya dengan bidang potong Denah 3D. README ditulis ulang untuk game Step 2 (kontrol lengkap, struktur,
   alat uji). Daftar "masalah tersisa" memuat semua yang tidak bisa diverifikasi AI: GPU lemah, rasa kontrol dengan
   mouse sungguhan, dan data kredit/harga dari tim.
+
+## Step 3 (branch `feat/step3-lighting`)
+
+| Aspek | Keterangan |
+|---|---|
+| Alat | Asisten AI untuk coding (agen di terminal), dijalankan dari root repo di mesin pengembang |
+| Masukan manusia | Prompt "Step 3: Siklus Waktu & Pencahayaan Siang–Malam" (fase L0–L8, keputusan desain, referensi) disiapkan oleh tim |
+| Dikerjakan AI | Membaca kode & kit, mengukur geometri bukaan di kit, menulis rencana (`docs/STEP3_PLAN.md`), mengimplementasikan fase per fase, memperluas alat uji headless, mengukur performa di 4 jam, menulis laporan (`docs/STEP3_REPORT.md`) |
+| Verifikasi | Tiap fase: server lokal + Chrome headless dengan GPU asli, console 0 error, `tools/selftest.mjs`, `tools/perf.mjs --jam`, screenshot ditinjau |
+
+- **Fase L0**: AI memeriksa empat prasyarat Step 2 langsung di halaman yang berjalan (zona, pool lampu,
+  `shadowMap.autoUpdate`, ARCH_SCALE), bukan hanya dari kode. AI juga mengukur geometri jendela di kit sebelum
+  merancang L3. Hasilnya: hanya jendela barat dan roster KM yang benar-benar "ditempel" di dinding utuh; jendela
+  koridor, bovenlight, dan jendela kamar 01 sudah berlubang; kotak `col_*` menutupi semua jendela. Ini menentukan
+  bagaimana penyebar bayangan dibuat.
