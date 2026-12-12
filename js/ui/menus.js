@@ -12,6 +12,8 @@ import { createDenah } from './denah.js';
 // screen = layar menu yang terbuka: 'menu' | 'pause' | 'settings' | 'credits' | null
 // Selama layar jeda/pengaturan/kredit terbuka di mode play, simulasi (pemain, bola) berhenti.
 const PAUSE_SCREENS = new Set(['pause', 'settings', 'credits']);
+// Step 4 (F5): tombol "Rekam Tur" hanya bila browser bisa merekam kanvas
+const canRecord = () => typeof MediaRecorder === 'function' && typeof HTMLCanvasElement !== 'undefined' && !!HTMLCanvasElement.prototype.captureStream;
 // Modal yang menangani Esc sendiri: kustomisasi (H), panel waktu (L7), Step 4: kartu kamar & daftar (F2), pemilik (F3),
 // penilaian SUS (F4), tur sinematik (F5), mode foto asli (F6)
 const SELF_ESC = new Set(['custom', 'waktu', 'kamar', 'daftar', 'pemilik', 'sus', 'tur', 'foto']);
@@ -46,6 +48,7 @@ export function createMenus(ctx) {
     let blockerDismissed = false;
     let test = !!ctx.testMode;
     let tours = 0;
+    let cine = false;             // Step 4 (F5): tur sinematik berjalan (mode 'play' tanpa kendali pemain)
 
     // Step 4 (F2): klik kamar di denah → kartu detail (self.onRoomClick dari roomCard); tanpa kartu → langsung tur
     const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => (self.onRoomClick ? self.onRoomClick(n) : pickRoom(n)),
@@ -64,6 +67,8 @@ export function createMenus(ctx) {
                 <div class="mn-tag">Virtual tour kos 2 lantai · 8 kamar</div>
                 <nav class="mn-buttons">
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
+                    ${CONFIG.FEATURES.cinematic ? '<button type="button" data-action="cinematic">Tur Sinematik</button>' : ''}
+                    ${CONFIG.FEATURES.cinematic && canRecord() ? '<button type="button" data-action="record">Rekam Tur</button>' : ''}
                     <button type="button" data-action="denah">Denah 3D</button>
                     ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     ${CONFIG.FEATURES.sus ? '<button type="button" data-action="sus">Beri Penilaian</button>' : ''}
@@ -264,6 +269,8 @@ export function createMenus(ctx) {
         rooms: () => { if (self.onRoomList) self.onRoomList(); },
         owner: () => { if (self.onOwner) self.onOwner(); },
         sus: () => { if (self.onSus) self.onSus(); },
+        cinematic: () => { if (self.onCinematic) self.onCinematic({ record: false }); },
+        record: () => { if (self.onCinematic) self.onCinematic({ record: true }); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -378,8 +385,35 @@ export function createMenus(ctx) {
         if (test) { enterPlay(); show(null); } else { mode = 'orbit'; show('menu'); }
     }
 
+    // Step 4 (F5): tur sinematik memakai mode 'play' (pencahayaan interior, zona, hujan & suara dalam ruangan bekerja
+    // seperti saat berjalan) tetapi tanpa simulasi pemain; kamera digerakkan js/tour/cinematic.js.
+    // Rekam Tur mengikuti preset kualitas (Rendah: tourRecord false → tombol nonaktif dengan keterangan)
+    function syncRecordButton() {
+        const b = root.querySelector('[data-action="record"]');
+        if (!b) return;
+        const off = quality.preset.tourRecord === false;
+        b.disabled = off;
+        b.title = off ? `Rekam Tur mati di preset ${quality.preset.label}. Ganti kualitas ke Sedang/Tinggi di Pengaturan.` : 'Putar tur 75 detik sambil merekam video 1920×1080 (tur-kos.webm)';
+    }
+    syncRecordButton();
+    quality.onChange(() => syncRecordButton());
+
+    function beginCinematic() {
+        if (denah.active) { denah.exit(); closeModal('denah'); }
+        show(null);
+        parent = null;
+        mode = 'play';
+        cine = true;
+        syncBody();
+    }
+    function endCinematic() {
+        cine = false;
+        openMain();
+    }
+
     const self = {
         start, frame, act, show, openPause, openMain, openDenah, exitDenah, pickRoom, startTour, resume, back,
+        beginCinematic, endCinematic,
         onCustomClosed, syncSettings,
         setTestMode(v) { test = !!v; updateBlocker(); },
         get mode() { return mode; },
@@ -387,7 +421,8 @@ export function createMenus(ctx) {
         get parent() { return parent; },
         get tours() { return tours; },
         get testMode() { return test; },
-        get simulate() { return mode === 'play' && !PAUSE_SCREENS.has(screen); },
+        get simulate() { return mode === 'play' && !cine && !PAUSE_SCREENS.has(screen); },
+        get cinematic() { return cine; },
         get lightProbe() { return mode === 'denah' ? denah.lightFocus : camera; },
         get orbitAngle() { return orbitAngle; },
         denah, root, blocker,
@@ -396,6 +431,7 @@ export function createMenus(ctx) {
         onRoomList: null,
         onOwner: null,          // Step 4 (F3): ownerPanel
         onSus: null,            // Step 4 (F4): kuesioner SUS
+        onCinematic: null,      // Step 4 (F5): tur sinematik / rekam tur
     };
     return self;
 }

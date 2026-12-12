@@ -380,15 +380,16 @@ export const CONFIG = {
                       // Step 3: Rendah mematikan env map, berkas cahaya, dan isi cahaya jendela
                       envMap: false, shafts: false, windowFill: false,
                       // Step 4 (F1): AO 'off' | 'half' (setengah resolusi) | 'full'
-                      ao: 'off', rainDrops: 3000, wetPbr: false },
+                      // Step 4 (F5): tourRecord false = tombol Rekam Tur nonaktif (video 1080p real-time terlalu berat)
+                      ao: 'off', rainDrops: 3000, wetPbr: false, tourRecord: false },
             sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
                       furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'half', rainDrops: 7000, wetPbr: true },
+                      ao: 'half', rainDrops: 7000, wetPbr: true, tourRecord: true },
             tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
                       furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'full', rainDrops: 12000, wetPbr: true },
+                      ao: 'full', rainDrops: 12000, wetPbr: true, tourRecord: true },
         },
     },
     // ---------------------------------------------------------------- Step 4 (F1): ambient occlusion (N8AO)
@@ -405,7 +406,7 @@ export const CONFIG = {
 
     // ---------------------------------------------------------------- Step 4: flag fitur
     // false = fitur tidak dibuat sama sekali (modul tidak dipasang, menu/tombolnya tidak tampil). Selain flag ini,
-    // tiap fitur yang berat juga diatur preset kualitas (QUALITY.PRESETS: ao, rainDrops, splatMax).
+    // tiap fitur yang berat juga diatur preset kualitas (QUALITY.PRESETS: ao, rainDrops, wetPbr, tourRecord, splatMax).
     FEATURES: {
         ao: true,            // F1 ambient occlusion (N8AO)
         booking: true,       // F2 harga, status, kartu kamar, booking WhatsApp, deep link
@@ -441,6 +442,25 @@ export const CONFIG = {
     // ---------------------------------------------------------------- Step 4 (F4): penilaian SUS
     SUS: {
         STORAGE_KEY: 'kos.sus.v1',             // respons di perangkat ini (array JSON); rekap & CSV di Mode Pemilik
+    },
+
+    // ---------------------------------------------------------------- Step 4 (F5): tur sinematik + rekam video
+    // Jalur, jam, cuaca, pintu, dan caption ada di js/data/tourScript.js; posisi kamera dihitung dari objek dunia.
+    TOUR: {
+        FOV: 60,                               // lensa tur (derajat, vertikal); dikembalikan setelah tur
+        EYE: 1.55,                             // tinggi mata di atas lantai (m)
+        REC: {
+            W: 1920, H: 1080, FPS: 60,         // ukuran video dikunci; canvas.captureStream(FPS)
+            BITRATE: 12e6,                     // bit/s untuk MediaRecorder
+            FILE: 'tur-kos.webm',
+            // urutan codec yang dicoba (MediaRecorder.isTypeSupported): VP9 → VP8 → bawaan browser
+            MIME: ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'],
+            MIME_AUDIO: ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'],
+            CAPTION_PX: 40,                    // ukuran huruf caption di video 1080p
+            // true: caption, jam & kartu harga digambar sebagai overlay WebGL di atas frame (ikut terekam);
+            // false: hanya gambar 3D
+            OVERLAY: true,
+        },
     },
 
     // ---------------------------------------------------------------- Step 4 (F7): cuaca

@@ -637,3 +637,48 @@ body[data-mode="denah"] #time-hud { top: 64px; }
 .sus-table tr.sus-kos td { opacity: 0.85; }
 .sus-roles { font-size: 12px; opacity: 0.75; }
 .sus-recap details { font-size: 12.5px; margin: 6px 0; }
+
+/* ---------------------------------------------------------------- Step 4 (F5): tur sinematik + rekam */
+body.tour-on #stats-container, body.tour-on #crosshair, body.tour-on #interact-hint, body.tour-on #interact-popup,
+body.tour-on #time-hud, body.tour-on #time-panel, body.tour-on #light-card, body.tour-on #room-card, body.tour-on #perf-panel,
+body.tour-on .lil-gui.root, body.tour-on #ui-wrapper { display: none !important; }
+body.tour-on { cursor: default; background: #000; }
+#tour-ui { position: fixed; inset: 0; z-index: 320; pointer-events: none; color: #fff; }
+#tour-ui[hidden] { display: none; }
+#tour-ui .tr-top { position: absolute; top: 18px; right: 22px; display: flex; gap: 10px; align-items: center; }
+#tour-ui .tr-clock, #tour-ui .tr-rec { padding: 5px 11px; border-radius: 7px; background: rgba(0, 0, 0, 0.55); font-weight: 700; font-size: 15px; }
+#tour-ui .tr-rec { color: #ff5a5a; animation: tr-blink 1.2s steps(2, start) infinite; }
+#tour-ui .tr-rec[hidden], #tour-ui .tr-cap[hidden], #tour-ui .tr-card[hidden] { display: none; }
+@keyframes tr-blink { to { opacity: 0.35; } }
+#tour-ui .tr-cap { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); max-width: min(78vw, 1100px); padding: 10px 18px;
+    border-radius: 9px; background: rgba(0, 0, 0, 0.6); font-size: clamp(15px, 2vw, 22px); font-weight: 600; line-height: 1.35; text-align: center; }
+#tour-ui .tr-card { position: absolute; left: 22px; bottom: 120px; width: min(300px, 80vw); padding: 12px 14px 10px; border-radius: 10px;
+    background: rgba(16, 18, 22, 0.9); border-top: 4px solid var(--primary-color); }
+#tour-ui .trc-title { font-weight: 700; font-size: 16px; }
+#tour-ui .trc-price { font-weight: 800; font-size: 20px; margin: 4px 0 2px; color: var(--primary-color); }
+#tour-ui .trc-status { font-weight: 600; font-size: 13px; color: var(--st); }
+#tour-ui .tr-bar { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; gap: 10px; align-items: center;
+    padding: 6px 10px; border-radius: 9px; background: rgba(0, 0, 0, 0.55); pointer-events: auto; font-size: 13px; }
+#tour-ui .tr-prog { width: min(36vw, 420px); height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+#tour-ui .tr-fill { height: 100%; width: 0; background: var(--primary-color); }
+#tour-ui .tr-time { font-variant-numeric: tabular-nums; opacity: 0.85; min-width: 92px; text-align: center; }
+#tour-ui .tr-bar button { padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(255, 255, 255, 0.08);
+    color: #fff; font: inherit; cursor: pointer; }
+#tour-ui .tr-bar button:hover { background: rgba(255, 255, 255, 0.18); }
+#tour-ui kbd { font: 600 10.5px ui-monospace, Menlo, Consolas, monospace; padding: 0 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+#tour-ui.paused .tr-cap::after { content: ' (dijeda)'; opacity: 0.7; }
+#tour-toast { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); z-index: 460; max-width: min(640px, 92vw); padding: 9px 14px;
+    border-radius: 8px; background: rgba(16, 18, 22, 0.94); color: #fff; font-size: 13.5px; border-left: 4px solid var(--primary-color); }
+#tour-toast[hidden] { display: none; }
+/* menu utama 8 tombol (Step 4): lebih rapat di layar pendek supaya daftar kontrol tetap terlihat */
+@media (max-height: 820px) {
+	.mn-side { padding-top: 26px; }
+	.mn-brand { font-size: 28px; }
+	.mn-tag { margin-bottom: 16px; }
+	.mn-buttons { gap: 6px; }
+	.mn-buttons button { padding: 8px 14px; font-size: 15px; }
+	.mn-hints { padding-top: 12px; gap: 2px 12px; font-size: 12px; }
+}
+#tour-ui.rec-overlay .tr-cap, #tour-ui.rec-overlay .tr-card, #tour-ui.rec-overlay .tr-clock { display: none !important; }
+.mn-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mn-buttons button:disabled:hover { background: rgba(255, 255, 255, 0.07); }

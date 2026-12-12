@@ -5,7 +5,8 @@ Branch `feat/step4-features` (dari `main` setelah PR #1). Rencana: `docs/STEP4_P
 ## Cara mengukur
 
 - **Perf:** `node tools/perf.mjs --set step3 --jam 12:00 --cool 10000 --quality sedang`, Chrome headless dengan GPU
-  asli (NVIDIA AD107M), 1280×720, keadaan tunak.
+  asli (NVIDIA AD107M), 1920×1080 @ DPR 1,25 (bawaan alat; versi awal laporan ini salah menulis 1280×720), keadaan
+  tunak.
   - Draw call dan segitiga dihitung per frame layar penuh. Sejak F0 alat ini merender lewat `postfx.render()`, jadi
     pass efek (AO) ikut terhitung.
   - Seperti dicatat di Step 3 L8, fps headless tidak membuktikan target ≥ 50 fps di laptop asli. Yang dibandingkan di
@@ -620,3 +621,205 @@ Panel waktu dengan baris Cuaca: `img/f7_panel.png`.
   hemisphere global.
 - **Suara** hanya diuji secara struktur (node, jadwal guntur) di Chrome headless, di mana `AudioContext` berstatus
   `suspended` tanpa gesture asli. Belum didengar langsung di perangkat.
+
+## Fase F5 — Tur sinematik + rekam video — PASS
+
+**Menu utama → Tur Sinematik** memutar tur kamera 75 detik. **Rekam Tur** memutar tur yang sama sambil merekamnya
+ke `tur-kos.webm` (1920×1080).
+
+| | |
+|---|---|
+| ![Menu utama: Tur Sinematik & Rekam Tur](img/f5_menu.png) | ![0:02 halaman depan, 07:00](img/f5_halaman.png) |
+| ![0:22 kamar 01 + kartu harga (placeholder)](img/f5_kamar_kartu.png) | ![0:33 kamar mandi dalam](img/f5_km.png) |
+| ![0:47 jendela, jam dipercepat ke 16:30](img/f5_jendela_sore.png) | ![0:57 malam, lampu kamar menyala](img/f5_malam.png) |
+| ![1:03 hujan, 20:00](img/f5_hujan.png) | ![1:12 pandangan atas (denah)](img/f5_denah.png) |
+
+Empat frame dari **video hasil Rekam Tur**, diputar ulang dari blob `tur-kos.webm` (1920×1080, VP9, 74,9 s):
+
+![Frame video 0:16, 0:22, 0:41, 1:03](img/f5_rekam_kontak.png)
+
+### Jalur (`js/tour/cinematic.js` → `shotPoses`, waktu di `js/data/tourScript.js`)
+
+- **17 titik kamera**, semuanya dihitung dari objek dunia, bukan koordinat tetap:
+  - spawn;
+  - kotak koridor lantai 1;
+  - kusen pintu kamar 01 (diukur dalam posisi tertutup);
+  - pintu KM;
+  - jendela terbesar kamar (dari analisis bukaan Step 3);
+  - pintu keluar;
+  - `denah.center`.
+- **Urutan:** halaman → masuk → koridor → pintu → ambang → kamar → KM → jendela → pintu keluar → luar → naik →
+  denah, sesuai spesifikasi.
+- **Kurva:**
+  - posisi: `CatmullRomCurve3` centripetal;
+  - arah pandang: kurva target **terpisah** lewat 17 titik target;
+  - FOV tur 60°, dikembalikan setelahnya.
+- **Easing:** waktu → indeks titik memakai **interpolasi kubik monoton** (Fritsch–Butland).
+  - Kamera tidak pernah mundur atau melewati titik.
+  - Kamera tiba tepat pada detik di naskah.
+  - Kemiringan di awal dan akhir = 0, jadi mulai dan berhenti halus.
+  - Tidak ada jeda di tiap titik.
+- **Penghindar perabot:** perabot kamar bisa diacak (`R`, mode planner), jadi jalur tetap bisa menabrak lemari.
+  - Lima titik di tengah kamar ditandai fleksibel.
+  - Saat tur dimulai, titik yang menabrak dipindah ke tempat bebas terdekat (cincin 0,25–1,5 m).
+  - Kurva lalu disampel per 0,05 s. Sampel yang menabrak mendorong titik fleksibel di sekitarnya searah normal
+    `octree.sphereIntersect`, diulang sampai bersih.
+  - Titik baru harus di dalam kamar, tidak di dinding, dan di luar ayunan pintu kamar.
+  - Titik pintu dan ambang tidak pernah digeser. Titik pintu keluar sengaja diletakkan 0,55 m di dalam, yaitu di zona
+    bebas `DOOR_CLEARANCE` 0,7 m milik planner.
+  - Temuan: setelah uji `layout`, lemari tertabrak di 35,9 s dan 51,3 s. Dengan penghindar, jalur bersih di 7 tata
+    letak.
+- **Temuan komposisi:** pintu kamar 01 membuka ke dalam dan **menutupi jendela selatan** saat terbuka (raycast:
+  `door_room` 1,6 m di depan kamera jendela). Tur menutup pintu lagi di 25,5 s, saat kamera sudah 1,7 m dari engsel.
+
+### Peristiwa & caption
+
+| Detik | Peristiwa | Sumber data |
+|---|---|---|
+| 0–39 | 07:00, cerah | `TIME`, `WEATHER` |
+| 15,3 | pintu kamar 01 terbuka (animasi `toggleDoor`) | `DOORS` |
+| 21–29,5 | kartu harga: `Kamar 01 · Twin`, `[ISI HARGA] / bulan`, `Tersedia` | `roomStore` (placeholder F2) |
+| 20,5–29,5 | "Fasilitas: 2 kasur single, AC, lemari, meja & kursi belajar, nakas." | `facilities` kamar 01 |
+| 25,5 | pintu kamar ditutup lagi (supaya jendela terlihat) | `DOORS` |
+| 29,5 | pintu KM terbuka; caption "Kamar mandi dalam: toilet duduk, shower." | `facilities` |
+| 38,5–44 | kalimat jam sinar dari analisis Step 3 (langit cerah) | `sys.profile('01').copy.headline` |
+| 39,5–47,5 | jam dipercepat 07:00 → 16:30 (smoothstep) | `TIME` |
+| 49,8 | pintu keluar terbuka | `DOORS` |
+| 52–59 | 16:30 → 20:00; lampu kamar menyala otomatis (Step 3) | `TIME` |
+| 60 | hujan mulai (transisi cuaca 7 s) | `WEATHER` |
+| 62–75 | kamera naik ke pandangan atas; caption "Lihat semua kamar … di Denah 3D." | — |
+
+- **Caption yang tokennya kosong dilewati**, tidak ditampilkan bolong. Contoh: kamar tanpa data fasilitas.
+- Daftar data yang masih placeholder ada di `docs/TODO_DATA.md` (bagian F5).
+
+### Selama tur
+
+- **Mode:** tur memakai mode `play` menu dengan bendera `cinematic`, sehingga pencahayaan interior, zona, dan suara
+  dalam ruangan bekerja seperti saat berjalan. Bedanya:
+  - `menus.simulate = false`, jadi fisika pemain berhenti;
+  - rig kamera tidak dijalankan;
+  - zona dihitung dari posisi kamera tur;
+  - model dan bayangan blob pemain disembunyikan.
+- **Input:**
+  - modal `tur` memblok semua input lain, jadi W/E/V/T/B tidak berpengaruh;
+  - pointer lock dilepas;
+  - `Spasi` = Jeda/Lanjut, `Esc` = Lewati; keduanya juga tersedia sebagai tombol.
+- **Tampilan:** HUD jam, Stats, crosshair, panel waktu, kartu kamar/cahaya, dan lil-gui disembunyikan
+  (`body.tour-on`).
+- **Selesai:**
+  - jam, kecepatan, tanggal, cuaca (termasuk mode Acak), pintu, FOV, dan visibilitas model dipulihkan;
+  - kembali ke menu utama;
+  - **kuesioner SUS terbuka dengan intro "Tur sinematik selesai"** (`susForm.show({ reason: 'tur' })`);
+  - kuesioner tidak dibuka bila tur dilewati atau direkam.
+
+### Rekam video
+
+- **Ukuran:**
+  - `quality.lockPixelRatio(1)` mematikan resolusi dinamis dan mengunci pixel ratio;
+  - `renderer.setSize(1920, 1080, false)`;
+  - aspek 16:9; kanvas di-letterbox dengan CSS;
+  - `onWindowResize` diabaikan selama merekam.
+- **Stream:** `canvas.captureStream(60)` langsung dari kanvas WebGL, lalu `MediaRecorder`.
+  - Urutan codec: `video/webm;codecs=vp9` → `vp8` → bawaan browser (`MediaRecorder.isTypeSupported`).
+  - Bitrate 12 Mbit/s.
+  - Hasilnya diunduh sebagai `tur-kos.webm` lewat `<a download>`.
+- **Overlay:** caption, jam, dan kartu harga digambar ke kanvas 2D **hanya saat teksnya berubah**, diunggah sebagai
+  `CanvasTexture`, lalu digambar sebagai 2 quad ortografik setelah `postfx.render()`.
+  - Kanvas utama 1920×1080 (caption & kartu) diunggah ±25 kali per tur.
+  - Jam memakai kanvas kecil 360×90 yang diunggah tiap kali menit game berganti, ±780 kali. Sebagian besar terjadi
+    saat jam dipercepat.
+  - Elemen DOM yang sama disembunyikan, jadi yang tampil di layar sama dengan yang terekam.
+  - Versi pertama menyalin setiap frame ke kanvas 2D (`drawImage`). Itu menurunkan fps rekam menjadi 31,7. Overlay
+    WebGL: 45,8 fps (tabel di bawah).
+- **Audio:** suara cuaca ikut direkam lewat `createMediaStreamDestination` **hanya bila `AudioContext` berstatus
+  `running`**.
+  - Temuan uji: track dari konteks yang `suspended` tidak menghasilkan sampel, dan muxer WebM lalu menunggu audio.
+    Hasilnya video **0 byte**.
+- **Hasil rekam tur penuh** (headless, diputar ulang di `<video>`):
+  - 1920×1080, 74,9 s, VP9;
+  - 60,6 MB.
+- **WebM tanpa durasi:** WebM dari `MediaRecorder` tidak menyimpan durasi dan cue. Akibatnya lompatan pertama di
+  pemutar bisa meleset. README memuat perintah ffmpeg untuk memperbaiki (`-c copy`) atau mengubah ke MP4 H.264.
+- **Batal:** `Esc` saat merekam menghentikan rekaman tanpa mengunduh, lalu memulihkan ukuran layar.
+- **Flag & preset (aturan 5):**
+  - `FEATURES.cinematic = false` menghapus kedua tombol dan modulnya;
+  - preset **Rendah** mematikan perekaman (`QUALITY.PRESETS.rendah.tourRecord = false`): tombol Rekam Tur nonaktif
+    dengan keterangan, karena video 1080p real-time terlalu berat untuk perangkat yang memilih Rendah;
+  - Tur Sinematik tetap jalan di semua preset.
+
+### Uji
+
+- **`test.html`: 6 uji unit baru** (`js/tour/__tests__.js`), total **42/42**:
+  1. naskah 75 s dan urutan titik;
+  2. pemetaan waktu monoton, tepat di titik, kemiringan ujung ≈ 0;
+  3. jam 420 → 990 → 1200 dan hujan di akhir;
+  4. keadaan pintu dari event terakhir;
+  5. caption tidak tumpang tindih dan token kosong dilewati;
+  6. pemilihan codec VP9 → VP8 → bawaan → null.
+- **Grup `tur` di selftest** (10 uji in-game + 6 unit):
+  1. tombol menu memulai tur; modal, HUD, Stats, crosshair tersembunyi;
+  2. kamera tepat di kurva (selisih 0 m); W ditekan 20 frame → pemain bergeser 0 m;
+  3. Jeda (tombol) dan Lanjut (Spasi);
+  4. pintu beranimasi saat detiknya lewat; jam 420/990/1200; kartu harga = `formatHarga`; caption fasilitas dan KM
+     dari data; caption sinar = analisis Step 3;
+  5. hujan mulai dengan transisi;
+  6. selesai → keadaan pulih, menu utama, SUS terbuka;
+  7. Lewati (Esc) → pulih tanpa SUS;
+  8. **jalur bersih** per 0,1 s (bola 0,12 m terhadap octree statis, perabot, dan pintu) di **7 tata letak** kamar 01;
+     4 dinding batas lahan yang tak terlihat diabaikan;
+  9. **rekam**:
+     - buffer 1920×1080 dan tetap 1920×1080 setelah `resize`;
+     - pixel ratio 1;
+     - overlay digambar, tekstur diunggah 3× untuk 8 frame;
+     - video VP9 > 10 kB tersimpan sebagai `tur-kos.webm`;
+     - ukuran layar pulih;
+     - tanpa SUS;
+     - Batal membuang video;
+  10. preset Rendah: tombol Rekam Tur nonaktif dan `start({ record: true })` ditolak; kembali aktif di Sedang.
+
+**Hasil:**
+- selftest **247/247**;
+- `test.html` **42/42**;
+- console 0 error.
+
+### Performa
+
+Tur tidak menambah apa pun ke render biasa; yang ditambahkan hanya overlay DOM dan satu cabang `if` di `animate`.
+Pengukuran berselang-seling dengan commit F7 di mesin yang sama (Sedang, 12:00, rata-rata 2 putaran, fps · dc):
+
+| Pose (Sedang) | F7 (8ffe730) | F5 |
+|---|---|---|
+| koridor-spawn | 47,2 · 292 | 47,2 · 292 |
+| kamar-01 | 45,3 · 195 | 44,4 · 195 |
+| denah-lt1 | 48,8 · 414 | 48,9 · 414 |
+
+Angka absolut lebih rendah daripada tabel F7 (53,3 / 51,2 / 53,9) karena mesin sedang lebih lambat (keadaan termal).
+Karena itu F7 diukur ulang berdampingan.
+
+Selama tur (75 s real-time, 1920×1080 @ DPR 1,25, 10 s jeda setelah muat):
+
+| | fps rata-rata | p95 frame | dc halaman / koridor / kamar / jendela / luar / atas |
+|---|---|---|---|
+| Tur, Rendah | 117,1 | 10,5 ms | 200 / 199 / 91 / 43 / 124 / 193 |
+| Tur, Sedang | 49,6 | 23,9 ms | 231 / 252 / 102 / 90 / 179 / 224 |
+| Tur, Tinggi | 48,8 | 23,0 ms | 257 / 252 / 102 / 109 / 210 / 241 |
+| Rekam, Sedang, komposit 2D per frame (versi awal) | 31,7 | 48,0 ms | sama + 0 |
+| Rekam, Sedang, tanpa overlay | 45,9 | 32,6 ms | sama |
+| **Rekam, Sedang, overlay WebGL (dipakai)** | **45,8** | 32,9 ms | sama + 2 |
+
+Saat merekam, kanvas 1920×1080 @ PR 1 justru lebih kecil daripada layar 2400×1350. Biaya utamanya ada di encoder VP9
+dan salinan frame ke stream.
+
+### Batasan
+
+- **Kamar tur:** rute hanya untuk kamar 01 (`TOUR_SCRIPT.ROOM`). Kamar lain bisa dipilih, tetapi belum diuji.
+- **Perekaman real-time:**
+  - tab yang tidak terlihat atau fps rendah menghasilkan video patah-patah;
+  - frame yang lebih lambat dari `MAX_FRAME_DELTA` memperpanjang tur;
+  - fps rekam di laptop asli belum diukur.
+- **Penghindar perabot** menjaga kamera tidak menembus perabot, tetapi tidak menjamin pandangan bebas. Lemari bisa
+  saja berdiri di antara kamera dan jendela.
+- **Kualitas rasa:** komposisi shot dan tempo dinilai dari screenshot headless. Perlu ditonton tim di layar asli.
+- **Audio di video belum teruji:** di Chrome headless `AudioContext` tidak pernah `running`, jadi track audio tidak
+  pernah dipasang.
+

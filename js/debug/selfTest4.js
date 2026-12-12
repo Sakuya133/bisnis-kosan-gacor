@@ -9,6 +9,9 @@ import { validateData, shareLink, STATUS_LIST } from '../data/roomStore.js';
 import { runWeatherTests } from '../weather/__tests__.js';
 import { createWeatherAudio } from '../weather/audio.js';
 import { getSettings, updateSettings } from '../core/settings.js';
+import { runTourTests } from '../tour/__tests__.js';
+import { TOUR_SCRIPT } from '../data/tourScript.js';
+import { formatHarga } from '../data/roomStore.js';
 
 // Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
 const nextFrames = (n = 1) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
@@ -880,6 +883,240 @@ async function testWeather(kos) {
     return out;
 }
 
+// ---------------------------------------------------------------- F5: tur sinematik + rekam
+async function testTour(kos) {
+    const out = [];
+    const c = kos.cinematic;
+    if (!c) { out.push({ name: 'Tur sinematik dibuat bila FEATURES.cinematic aktif', pass: !CONFIG.FEATURES.cinematic, detail: 'tidak ada kos.cinematic' }); return out; }
+    for (const r of runTourTests()) out.push({ ...r, name: `[unit] ${r.name}` });
+    const { menus, time, camera, renderer, interaction } = kos;
+    const w = kos.weather;
+    const S = TOUR_SCRIPT;
+    const n = S.SHOTS.length;
+    const saved = { minutes: time.minutes, speed: time.speed, paused: time.paused, wTarget: w && w.target, wMode: w && w.mode, save: c.api.save };
+    const until = async (fn, max = 400) => { for (let i = 0; i < max && !fn(); i++) await nextFrames(1); return fn(); };
+    const disp = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).display : 'tidak ada'; };
+    const sus = kos.susForm;
+    const closeSus = () => { if (sus && sus.isOpen) sus.hide({ restore: false }); };
+    try {
+        // keadaan dunia sebelum tur (dipulihkan setelahnya)
+        closeAllDoors(kos);
+        time.set({ minutes: 780, speed: 1, paused: false });
+        if (w) w.set('berawan', { instant: true });
+        menus.openMain();
+        await nextFrames(2);
+
+        // 1. tombol menu → tur dimulai tanpa kendali pemain
+        const btnT = menus.root.querySelector('[data-action="cinematic"]');
+        const btnR = menus.root.querySelector('[data-action="record"]');
+        const canRec = c.recordSupported();
+        if (btnT) btnT.click();
+        await nextFrames(3);
+        const s1 = { active: c.active, modal: currentModal(), sim: menus.simulate, mode: menus.mode, ui: !c.ui.hidden, fov: camera.fov,
+            hud: disp('#time-hud'), stats: disp('#stats-container'), cross: disp('#crosshair'), speed: time.speed, paused: time.paused };
+        out.push({ name: 'Menu utama: "Tur Sinematik" (+ "Rekam Tur" bila browser bisa merekam) memulai tur; modal tur, HUD jam/Stats/crosshair disembunyikan, simulasi pemain berhenti',
+            pass: !!btnT && !!btnR === canRec && s1.active && s1.modal === 'tur' && !s1.sim && s1.mode === 'play' && s1.ui && s1.fov === CONFIG.TOUR.FOV
+                && s1.hud === 'none' && s1.stats === 'none' && s1.cross === 'none',
+            detail: `modal ${s1.modal}, simulate ${s1.sim}, HUD ${s1.hud}, Stats ${s1.stats}, fov ${s1.fov}, rekam ${canRec ? 'didukung' : 'tidak didukung'}` });
+
+        // 2. kamera mengikuti kurva; tombol gerak tidak berpengaruh
+        const feet0 = kos.player.getState().feet.clone();
+        const t0 = c.t;
+        document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
+        await nextFrames(20);
+        document.body.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
+        const { pos, look, map } = c.curves;
+        const u = map(c.t) / (n - 1);
+        const ep = pos.getPoint(u), el = look.getPoint(u);
+        const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+        const wantDir = el.clone().sub(ep).normalize();
+        const moved = kos.player.getState().feet.distanceTo(feet0);
+        out.push({ name: 'Kamera mengikuti CatmullRomCurve3 posisi + kurva target terpisah; W ditekan 20 frame → pemain tidak bergerak',
+            pass: c.t > t0 && camera.position.distanceTo(ep) < 1e-6 && dir.angleTo(wantDir) < 1e-4 && moved < 1e-6 && pos.isCatmullRomCurve3 && look.isCatmullRomCurve3 && pos !== look,
+            detail: `t ${t0.toFixed(2)} → ${c.t.toFixed(2)} s, selisih posisi ${camera.position.distanceTo(ep).toExponential(1)} m, pemain bergeser ${moved.toFixed(4)} m` });
+
+        // 3. Jeda (tombol) & Lanjut (Spasi)
+        c.ui.querySelector('[data-tr="pause"]').click();
+        const tp = c.t;
+        await nextFrames(10);
+        const pausedOk = c.paused && c.t === tp && /Lanjut/.test(c.ui.querySelector('[data-tr="pause"]').textContent);
+        pressKey('Space');
+        await nextFrames(6);
+        out.push({ name: 'Jeda/Lanjut: tombol Jeda menghentikan waktu tur, Spasi melanjutkan',
+            pass: pausedOk && !c.paused && c.t > tp, detail: `dijeda di ${tp.toFixed(2)} s, sesudah Spasi ${c.t.toFixed(2)} s` });
+
+        // 4. peristiwa: pintu dibuka saat detiknya lewat (animasi), jam, kartu harga & caption dari data
+        const D = c.doors;
+        c.seek(15.1);
+        const shut = D.room.target === 0;
+        await until(() => c.t > 15.45);
+        const doorOk = shut && D.room.target === 1 && (D.room.moving || D.room.t > 0);
+        c.seek(22);
+        await nextFrames(2);
+        const r = kos.roomStore ? kos.roomStore.get(S.ROOM) : null;
+        const card = c.ui.querySelector('.tr-card');
+        const cardOk = c.cardVisible && !card.hidden && (!r || card.textContent.includes(formatHarga(r.price_month)));
+        const capFac = c.caption || '';
+        const facOk = !r || (r.facilities || []).filter((f) => !/toilet|shower|^KM/i.test(f)).every((f) => capFac.includes(f));
+        c.seek(33);
+        const capKm = c.caption || '';
+        const kmOk = !r || (r.facilities || []).filter((f) => /toilet|shower/i.test(f)).every((f) => capKm.includes(f));
+        const mins = [0, 47.5, 75].map((tt) => { c.seek(tt); return Math.round(time.minutes); });
+        c.seek(40);
+        const sinar = c.caption || '';
+        out.push({ name: 'Peristiwa: pintu kamar beranimasi terbuka saat detiknya lewat; jam 07:00 → 16:30 → 20:00; kartu harga & caption fasilitas/KM dari data kamar; caption sinar dari analisis Step 3',
+            pass: doorOk && cardOk && facOk && kmOk && mins.join() === '420,990,1200' && sinar.length > 10 && sinar === (c.tokens.sinar || ''),
+            detail: `pintu ${doorOk ? 'membuka' : 'TIDAK'}; jam ${mins.join(' → ')} menit; kartu "${card.textContent.replace(/\s+/g, ' ').trim()}"; caption 22 s "${capFac}"` });
+
+        // 5. hujan di akhir: dimulai (transisi, bukan seketika) saat detiknya lewat
+        let rainOk = true, rainDetail = 'tanpa cuaca';
+        if (w) {
+            const at = S.WEATHER[S.WEATHER.length - 1][0];
+            c.seek(at - 0.2);
+            const pre = w.target;
+            await until(() => c.t > at + 0.1);
+            rainOk = pre === 'cerah' && w.target === 'hujan' && w.progress < 1;
+            rainDetail = `${pre} → ${w.target} (transisi ${(w.progress * 100).toFixed(0)} %)`;
+        }
+        out.push({ name: 'Cuaca: cerah sepanjang tur, hujan mulai di bagian akhir dengan transisi', pass: rainOk, detail: rainDetail });
+
+        // 6. selesai: keadaan dipulihkan, menu utama, kuesioner SUS (reason 'tur')
+        c.seek(S.DURATION - 0.25);
+        await until(() => !c.active, 200);
+        await nextFrames(2);
+        const susOk = !sus || (sus.isOpen && /Tur sinematik selesai/.test(sus.el.textContent));
+        const after = { minutes: Math.round(time.minutes), speed: time.speed, w: w && w.target, door: D.room.target, mode: menus.mode, screen: menus.screen, sim: menus.simulate,
+            ui: c.ui.hidden, tourOn: document.body.classList.contains('tour-on'), fin: c.state.finished };
+        closeSus();
+        out.push({ name: 'Tur selesai: jam/cuaca/pintu kembali seperti sebelum tur, kembali ke menu utama, kuesioner "Beri Penilaian" terbuka (alasan: tur)',
+            pass: !c.active && susOk && after.minutes === 780 && after.speed === 1 && (!w || after.w === 'berawan') && after.door === 0 && after.mode === 'orbit'
+                && after.screen === 'menu' && after.ui && !after.tourOn,
+            detail: `jam ${after.minutes}, kecepatan ${after.speed}, cuaca ${after.w}, pintu ${after.door}, mode ${after.mode}/${after.screen}, SUS ${susOk ? 'terbuka' : 'TIDAK'}` });
+
+        // 7. Lewati (Esc): langsung pulih, tanpa kuesioner
+        menus.openMain();
+        const m7 = time.minutes;
+        c.start();
+        await nextFrames(3);
+        c.seek(30);
+        await nextFrames(2);
+        const skipped0 = c.state.skipped;
+        pressKey('Escape');
+        await nextFrames(3);
+        const skipOk = !c.active && c.state.skipped === skipped0 + 1 && (!sus || !sus.isOpen) && menus.mode === 'orbit' && menus.screen === 'menu'
+            && Math.abs(time.minutes - m7) < 0.5 && D.bath.target === 0;
+        closeSus();
+        out.push({ name: 'Lewati (Esc): tur berhenti, keadaan dipulihkan, kembali ke menu utama tanpa kuesioner', pass: skipOk,
+            detail: `aktif ${c.active}, dilewati ${c.state.skipped}, mode ${menus.mode}/${menus.screen}, jam ${m7.toFixed(2)} → ${time.minutes.toFixed(2)}` });
+
+        // 8. jalur tidak menembus geometri (octree tabrakan, bola 0,12 m; dinding batas lahan yang tak terlihat diabaikan),
+        //    untuk tata letak saat ini + beberapa tata letak acak kamar tur (perabot bisa diacak dengan R)
+        const boundary = [];
+        kos.world.root.traverse((o) => { if (o.name && o.name.startsWith('col_ext_boundary')) boundary.push(new THREE.Box3().setFromObject(o).expandByScalar(0.2)); });
+        const sph = new THREE.Sphere(new THREE.Vector3(), 0.12);
+        const checkPath = () => {
+            const bad = [];
+            for (let tt = 0; tt <= S.DURATION + 1e-6; tt += 0.1) {
+                c.seek(tt);
+                sph.center.copy(camera.position);
+                if (boundary.some((b) => b.containsPoint(sph.center))) continue;
+                const which = kos.collision.octrees().findIndex((o) => o.sphereIntersect(sph));
+                if (which >= 0) {
+                    const names = [];
+                    kos.world.root.traverse((o) => { if (o.isMesh && o.name && o.name.startsWith('col_') && new THREE.Box3().setFromObject(o).intersectsSphere(sph)) names.push(o.name); });
+                    bad.push(`${tt.toFixed(1)} (${['statis', 'perabot', 'pintu'][which]}: ${names.slice(0, 2).join('/') || '?'})`);
+                }
+            }
+            return bad;
+        };
+        const layouts = [null, 3, 17, 29, 41, 58, 77];
+        const res8 = [];
+        let replanned = false;
+        try {
+            for (const seed of layouts) {
+                if (seed !== null && kos.replanRoom) { await kos.replanRoom(S.ROOM, seed); replanned = true; }
+                c.start();
+                const bad = checkPath();
+                res8.push({ seed, bad, moved: c.state.avoid ? c.state.avoid.moved : 0 });
+                c.skip();
+            }
+        } finally {
+            if (replanned && kos.setLayoutMode) await kos.setLayoutMode(kos.world.layoutMode);
+        }
+        const fails = res8.filter((r) => r.bad.length);
+        out.push({ name: `Jalur kamera tidak menembus dinding/perabot/pintu tertutup (per 0,1 s, bola 0,12 m) di ${res8.length} tata letak kamar ${S.ROOM}; titik tengah kamar digeser menjauhi perabot`,
+            pass: res8.length === layouts.length && fails.length === 0,
+            detail: fails.length ? fails.map((r) => `seed ${r.seed ?? 'awal'}: ${r.bad.slice(0, 4).join(', ')}`).join(' | ')
+                : `${res8.length} × ${Math.round(S.DURATION / 0.1) + 1} titik bersih; titik digeser: ${res8.map((r) => r.moved).join('/')}; ${boundary.length} dinding batas lahan diabaikan` });
+
+        // 9. rekam: 1920×1080 terkunci, komposit + MediaRecorder VP9/VP8, unduhan tur-kos.webm, ukuran pulih; Batal = dibuang
+        if (canRec) {
+            let saves = [];
+            c.api.save = (blob, name) => { saves.push({ size: blob.size, type: blob.type, name }); };
+            menus.openMain();
+            c.start({ record: true });
+            await nextFrames(3);
+            const buf = renderer.getDrawingBufferSize(new THREE.Vector2());
+            window.dispatchEvent(new Event('resize'));
+            await nextFrames(2);
+            const buf2 = renderer.getDrawingBufferSize(new THREE.Vector2());
+            c.seek(22);
+            await nextFrames(3);
+            const o = c.overlay;
+            const capA = o ? o.main.g.getImageData(960, 995, 1, 1).data[3] : 0;          // latar caption di video
+            const s9 = { rec: c.recording, buf: `${buf.x}×${buf.y}`, buf2: `${buf2.x}×${buf2.y}`, aspect: camera.aspect, pr: renderer.getPixelRatio(),
+                ov: o ? `${o.main.canvas.width}×${o.main.canvas.height}` : '—', capA, draws: o ? o.draws : 0, uploads: o ? o.uploads : 0,
+                domCap: getComputedStyle(c.ui.querySelector('.tr-cap')).display, badge: !c.ui.querySelector('.tr-rec').hidden };
+            c.seek(S.DURATION - 1.2);
+            await until(() => saves.length > 0, 400);
+            for (let i = 0; i < 60 && !saves.length; i++) await new Promise((res) => setTimeout(res, 50));
+            await nextFrames(2);
+            const v = c.state.lastVideo || {};
+            const fullBuf = renderer.getDrawingBufferSize(new THREE.Vector2());
+            const restored = Math.abs(fullBuf.x - Math.round(window.innerWidth * renderer.getPixelRatio())) <= 1 && renderer.domElement.style.position !== 'fixed'
+                && Math.abs(camera.aspect - window.innerWidth / window.innerHeight) < 1e-6 && kos.quality.lockedPixelRatio === null;
+            const susAfter = !!(sus && sus.isOpen);
+            closeSus();
+            // Batal saat merekam: video dibuang, tidak diunduh
+            const nSaves = saves.length;
+            menus.openMain();
+            c.start({ record: true });
+            await nextFrames(3);
+            await c.skip();
+            const discarded = saves.length === nSaves && c.state.lastVideo && c.state.lastVideo.discarded === true;
+            out.push({ name: 'Rekam Tur: kanvas dikunci 1920×1080 (pixel ratio 1, tahan resize), caption/jam/kartu sebagai overlay WebGL, captureStream + MediaRecorder VP9/VP8 → tur-kos.webm; ukuran layar pulih; Batal = video dibuang',
+                pass: s9.rec && s9.buf === '1920×1080' && s9.buf2 === '1920×1080' && Math.abs(s9.aspect - 16 / 9) < 1e-6 && s9.pr === 1 && s9.ov === '1920×1080'
+                    && s9.capA > 100 && s9.draws >= 6 && s9.uploads <= s9.draws && s9.domCap === 'none' && s9.badge
+                    && saves.length === 1 && saves[0].name === 'tur-kos.webm' && saves[0].size > 10000 && /^video\/webm/.test(saves[0].type) && /vp9|vp8|^video\/webm$/.test(v.mime || '')
+                    && restored && !susAfter && discarded,
+                detail: `buffer ${s9.buf} (setelah resize ${s9.buf2}); overlay ${s9.draws} frame, ${s9.uploads} unggah tekstur, alfa latar caption ${s9.capA}; video ${saves[0] ? `${saves[0].size} B, ${v.seconds} s, ${v.mime}${v.audio ? ' + audio' : ''}` : 'TIDAK ADA'}; layar ${restored ? 'pulih' : 'TIDAK pulih'}; batal ${discarded ? 'dibuang' : 'GAGAL'}` });
+            // preset Rendah (tourRecord false): tombol nonaktif, start({ record }) menolak; flag preset kembali saat ganti
+            const q0 = kos.quality.name;
+            kos.quality.apply('rendah');
+            const btn = menus.root.querySelector('[data-action="record"]');
+            const low = { disabled: btn.disabled, title: btn.title, started: c.start({ record: true }), active: c.active };
+            kos.quality.apply(q0);
+            const back = !btn.disabled;
+            out.push({ name: 'Preset kualitas: Rendah mematikan Rekam Tur (tombol nonaktif + keterangan, start ditolak); Sedang/Tinggi menyalakannya lagi',
+                pass: CONFIG.QUALITY.PRESETS.rendah.tourRecord === false && low.disabled && /Rendah/.test(low.title) && low.started === false && !low.active && back,
+                detail: `Rendah: tombol ${low.disabled ? 'nonaktif' : 'AKTIF'}, start → ${low.started}; ${q0}: tombol ${back ? 'aktif' : 'NONAKTIF'}` });
+        } else {
+            out.push({ name: 'Rekam Tur: browser tanpa MediaRecorder/captureStream → tombol disembunyikan', pass: !menus.root.querySelector('[data-action="record"]'), detail: 'tidak didukung' });
+        }
+    } finally {
+        if (c.active) await c.skip();
+        closeSus();
+        c.api.save = saved.save;
+        time.set({ minutes: saved.minutes, speed: saved.speed, paused: saved.paused });
+        if (w) { if (saved.wMode === 'acak') w.setMode('acak'); else w.set(saved.wTarget, { instant: true }); }
+        closeAllDoors(kos);
+        if (menus.mode !== 'play') menus.startTour();
+        kos.player.respawn();
+        kos.lightingSys.settle();
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
@@ -887,6 +1124,7 @@ export const TESTS4 = {
     admin: (kos) => testAdmin(kos),
     sus: (kos) => testSus(kos),
     cuaca: (kos) => testWeather(kos),
+    tur: (kos) => testTour(kos),
 };
 
 export { nextFrames };

@@ -246,3 +246,28 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
       Ketahuan dari uji netralitas, lalu diperbaiki dengan uniform per material;
     - kilat terpotong far plane (preset hanya 90–400 m). Ketahuan dari screenshot, lalu jarak gambar dihitung ulang.
   - **Suara:** suara belum didengar langsung oleh AI. Hanya struktur node dan jadwal guntur yang diuji.
+- **Fase F5 (tur sinematik + rekam)**:
+  - **Kode:** AI menulis `js/tour/cinematic.js` dan `js/data/tourScript.js`:
+    - jalur dihitung dari objek dunia;
+    - CatmullRom posisi + kurva target terpisah, pemetaan waktu kubik monoton;
+    - peristiwa (pintu, jam, cuaca, kartu harga, caption) dan Jeda/Lewati;
+    - penghindar perabot;
+    - perekaman `captureStream` + `MediaRecorder` dengan overlay WebGL.
+  - **Kode lain:** kunci pixel ratio di `quality.js`, mode tur di `menus.js`, dan sambungan di `main.js`.
+  - **Uji:** AI menulis 6 uji unit dan 10 uji in-game. Termasuk cek jalur di 7 tata letak perabot, rekam 1920×1080,
+    dan preset Rendah yang mematikan rekam.
+  - **Naskah caption:** dirancang AI. Isinya diambil dari data (`rooms_info.json`, analisis sinar Step 3), bukan
+    dikarang. Redaksinya tetap perlu dicek tim dan pemilik (TODO_DATA).
+  - **Komposisi gambar:** komposisi tiap shot dinilai AI dari screenshot headless. Hasilnya:
+    - shot halaman dipindah karena tertutup pohon;
+    - shot luar dipindah karena kamera sempat menghadap langit;
+    - ditemukan bahwa pintu kamar 01 yang terbuka menutupi jendela selatan, jadi pintu ditutup lagi di tur.
+  - **Temuan oleh uji/ukur:**
+    - lemari menghalangi jalur setelah tata letak diacak, lalu dibuat penghindar perabot;
+    - video 0 byte bila `AudioContext` belum berjalan;
+    - jam akhir 19:59 karena ambang epsilon;
+    - komposit 2D per frame memotong fps rekam 45,9 → 31,7, lalu diganti overlay WebGL.
+  - **Belum diperiksa:**
+    - video belum ditonton di layar asli. AI hanya mengecek isi frame, ukuran, durasi, dan codec di Chrome headless;
+    - jalur suara ke video **belum teruji sama sekali**, karena di headless `AudioContext` tidak pernah berjalan
+      sehingga track audio tidak dipasang.

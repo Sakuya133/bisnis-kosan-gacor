@@ -45,3 +45,18 @@ Catatan:
 
 Teks asli bahasa Inggris (Brooke 1996) sudah ada dan ditampilkan sebagai keterangan kecil. Tiga butir tambahan tentang
 kos (B1–B3) dibuat tim, bukan bagian SUS, dan tidak dihitung dalam skor SUS.
+
+## F5 — Naskah tur sinematik (`js/data/tourScript.js`)
+
+Tur tidak punya data sendiri. Semua kalimatnya diisi saat tur dimulai, dari sumber yang sudah ada:
+
+| Isi tur | Sumber | Selama belum diisi | ✓ |
+|---|---|---|---|
+| Kartu harga (21–29 s) | `price_month` & `status` kamar 01 di `rooms_info.json` (F2) | `[ISI HARGA] / bulan`, status `Tersedia`. Ikut terekam di video **Rekam Tur**, jadi rekam ulang setelah harga diisi | ☐ |
+| Caption fasilitas & kamar mandi | `facilities` kamar 01 (F2, "cek ulang dengan pemilik") | daftar dari model 3D | ☐ |
+| Caption jam sinar | analisis Step 3 (`sys.profile('01')`), selalu untuk langit cerah | — (hasil hitung, bukan klaim) | — |
+| "Kos 2 lantai dengan 8 kamar" | `CONFIG.FLOORS.COUNT` & jumlah kamar di model | — | — |
+| Redaksi caption lain | `CAPTIONS` di `tourScript.js` (dirancang AI; hanya menyebut fitur yang memang ada di aplikasi) | — | cek tim & pemilik ☐ |
+
+Kamar yang dipakai tur ada di `TOUR_SCRIPT.ROOM` (`'01'`). Bila pemilik ingin menonjolkan kamar lain, ganti nomornya
+lalu cek jalurnya: `node tools/selftest.mjs --groups tur`.

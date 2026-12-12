@@ -6,7 +6,7 @@ import { setupScene, camera, renderer, stats } from './core/sceneSetup.js';
 import {
     playerCollider, playerVelocity, playerDirection, keyStates,
     initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
-    getPlayerState, getHeadPosition, setLook, respawn, setViewMode, applyLookDelta,
+    getPlayerState, getHeadPosition, setLook, respawn, setViewMode, applyLookDelta, setModelHidden,
 } from './core/player.js';
 import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
@@ -43,6 +43,7 @@ import { createRoomCard } from './ui/roomCard.js';
 import { createOwnerPanel } from './ui/ownerPanel.js';
 import { createSusForm } from './ui/susForm.js';
 import { createWeather } from './weather/weather.js';
+import { createCinematic } from './tour/cinematic.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -78,6 +79,7 @@ let roomCard = null;
 let ownerPanel = null;
 let susForm = null;
 let weather = null;
+let cinematic = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -288,6 +290,12 @@ const status = (s) => loading.stage(s);
             weather = createWeather({ renderer, scene, camera, time, sys: lightingSys, lighting, world, zones, quality, menus, timeUI, testMode: TEST_MODE });
             console.log(`[main] Cuaca siap: ${weather.wetTargets.length} permukaan bisa basah, shader ${weather.compileMs.toFixed(0)} ms.`);
         }
+        // Step 4 (F5): tur sinematik 75 s + rekam video (menu utama: "Tur Sinematik" / "Rekam Tur")
+        if (CONFIG.FEATURES.cinematic) {
+            cinematic = createCinematic({ renderer, scene, camera, time, sys: lightingSys, world, zones, menus, weather, interaction, roomStore,
+                susForm, quality, setModelHidden, denah: menus.denah, collision, testMode: TEST_MODE });
+            menus.onCinematic = (o) => cinematic.start(o);
+        }
         const aw = ao.warmup();
         if (aw) console.log(`[main] Shader AO (render target) disiapkan: ${aw.programs} program, ${aw.ms.toFixed(0)} ms.`);
         const warm = menus.denah.warmup();
@@ -298,7 +306,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, cinematic, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -339,6 +347,7 @@ window.addEventListener('keydown', (event) => {
 });
 
 function onWindowResize() {
+    if (cinematic && cinematic.sizeLocked) return;     // merekam video: kanvas dikunci 1920×1080
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
@@ -376,13 +385,15 @@ function animate() {
     if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
     if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (roomCard) roomCard.frame();             // kartu kamar sekali per kamar per tur (Step 4 F2)
-    if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
+    const touring = !!(cinematic && cinematic.active);
+    if (rig && !touring && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
+    if (touring) cinematic.update(rawDelta);    // tur sinematik: kamera, jam, cuaca, pintu, caption (Step 4 F5)
     t2 = performance.now();
     probe.mark('kamera', t2 - t);
     t = t2;
     if (interaction) interaction.update(rawDelta);
     if (colliderView) colliderView.update(rawDelta);
-    if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
+    if (zones) { if (touring) _head.copy(camera.position); else getHeadPosition(_head); zones.update(camera.position, _head); }
     if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
     if (weather) weather.update(rawDelta);       // cuaca: transisi, hujan, kilat (sebelum hook sistem cahaya)
     if (lightingSys) lightingSys.update(rawDelta);
@@ -393,6 +404,7 @@ function animate() {
     t = t2;
 
     postfx.render(rawDelta);
+    if (cinematic && cinematic.recording) cinematic.afterRender();     // komposit video (buffer kanvas masih utuh)
     t2 = performance.now();
     probe.mark('render', t2 - t);
     stats.update();

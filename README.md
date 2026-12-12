@@ -59,6 +59,7 @@ Kredit**. Klik layar untuk mengunci kursor.
 | `B` | Di dalam kamar: **kartu detail kamar** (harga, status, fasilitas) + booking via WhatsApp + "Bagikan kamar ini" |
 | `F6` | AO nyala/mati (debug, untuk membandingkan) |
 | `Esc` | **Menu jeda**: Lanjut · Kustomisasi Kamar · Pengaturan · Denah 3D · Daftar Kamar · Menu Utama |
+| `Spasi` / `Esc` | Saat **Tur Sinematik**: jeda/lanjut · lewati (saat Rekam Tur: batal) |
 
 ### Denah 3D
 
@@ -107,6 +108,49 @@ Pilih cuaca di **panel waktu (T) → Cuaca**: Cerah, Berawan, Hujan, Badai, atau
 
 > Jam sinar dan indeks terang di profil cahaya kamar **selalu dihitung untuk langit cerah**, apa pun cuaca yang
 > sedang tampil. Angka itu adalah potensi sinar pada hari cerah.
+
+### Tur Sinematik & Rekam Tur (Step 4)
+
+**Menu utama → Tur Sinematik** memutar tur kamera otomatis selama 75 detik:
+- **Rute:** halaman depan → koridor → pintu kamar 01 → dalam kamar (kartu harga) → kamar mandi → jendela → keluar
+  lewat pintu belakang → naik ke pandangan atas seperti Denah 3D.
+- **Waktu & cuaca:** jam berjalan 07:00 → 16:30 di depan jendela, lalu 20:00 saat keluar. Hujan turun di bagian akhir.
+- **Data yang ditampilkan:** caption, harga, dan fasilitas diambil dari `js/data/rooms_info.json`. Kalimat sinar
+  matahari diambil dari analisis Step 3. Naskahnya ada di `js/data/tourScript.js`.
+- **Kontrol selama tur:**
+  - `Spasi` = Jeda / Lanjut;
+  - `Esc` = Lewati;
+  - pemain tidak bisa digerakkan;
+  - HUD dan panel performa disembunyikan.
+- **Selesai:** setelah tur selesai (bukan dilewati), jam, cuaca, dan pintu kembali seperti semula, lalu kuesioner
+  **Beri Penilaian** terbuka.
+- **Tata letak perabot:** perabot kamar bisa diacak dengan `R`. Saat tur dimulai, titik kamera di tengah kamar
+  otomatis digeser menjauhi perabot.
+
+**Menu utama → Rekam Tur** memutar tur yang sama sambil merekamnya. Tombol ini hanya muncul bila browser punya
+`MediaRecorder` dan `canvas.captureStream`.
+- **Ukuran video:** kanvas dikunci 1920×1080 (letterbox di layar). Ukuran jendela boleh berubah tanpa mengganggu video.
+- **Isi video:** caption, jam, dan kartu harga ikut terekam. Suara hujan ikut terekam bila suara cuaca sudah aktif
+  (sudah ada klik/tombol sebelumnya).
+- **Format:** VP9, atau VP8 bila VP9 tidak didukung.
+- **Hasil:** berkas `tur-kos.webm` (±45–60 MB) diunduh otomatis.
+- **Batal:** `Esc` membatalkan rekaman tanpa mengunduh apa pun.
+- **Preset Rendah:** Rekam Tur nonaktif. Ganti kualitas ke Sedang/Tinggi di Pengaturan untuk merekam.
+
+> Video direkam **real-time**: biarkan tab tetap terlihat selama 75 detik. Bila fps turun, video ikut patah-patah.
+> Tutup aplikasi berat lain sebelum merekam.
+
+WebM dari `MediaRecorder` tidak menyimpan durasi dan indeks lompat (seek), sehingga sebagian pemutar tidak bisa
+digeser. Perbaiki atau ubah ke MP4 dengan ffmpeg:
+
+```bash
+# hanya memperbaiki durasi & indeks (tanpa encode ulang, cepat)
+ffmpeg -i tur-kos.webm -c copy tur-kos-fix.webm
+# MP4 H.264 untuk PowerPoint / WhatsApp / YouTube (frame rate tetap 60, kualitas tinggi)
+ffmpeg -i tur-kos.webm -vf fps=60 -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart tur-kos.mp4
+# versi kecil untuk dikirim lewat chat (720p)
+ffmpeg -i tur-kos.webm -vf "fps=30,scale=1280:-2" -c:v libx264 -crf 23 -pix_fmt yuv420p -c:a aac -movflags +faststart tur-kos-720p.mp4
+```
 
 ### Mode Pemilik (Step 4)
 
@@ -174,7 +218,9 @@ js/
 ├── interact/                # interaction.js (E, crosshair, pintu, saklar), labels.js
 ├── ui/                      # loading, menus, denah (Denah 3D), customPanel, uiState, timeUI (jam, panel waktu, kartu cahaya)
 ├── weather/                 # Step 4 F7: cuaca (status & transisi, hujan GPU, awan, kilat, suara WebAudio)
-├── data/                    # rooms_info.js (tipe & harga kamar), credits.js, lightCopy.js (teks profil cahaya)
+├── tour/                    # Step 4 F5: cinematic.js (tur sinematik 75 s, jalur dari objek dunia, rekam video)
+├── data/                    # rooms_info.json + roomStore (kamar), credits.js, lightCopy.js (teks profil cahaya),
+│                            #   tourScript.js (naskah tur: titik, jam, cuaca, pintu, caption)
 ├── physics/physics.js       # bola
 └── debug/                   # perfProbe (F3), colliderView (F4), layoutOverlay (L), selfTest
 tools/                       # alat headless (Chrome DevTools Protocol, tanpa npm)
@@ -192,7 +238,8 @@ node tools/selftest.mjs --groups menus  # satu grup
 node tools/perf.mjs --quality sedang    # fps, render ms, draw call, segitiga per pose
 node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00   # Step 3: 3 pose × 4 jam (keadaan tunak; lihat --cool, --vsync)
 node tools/perf.mjs --set cuaca --jam 12:00 --weather hujan       # Step 4 F7: pose Step 3 + halaman depan saat hujan
-node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca (Step 4)
+node tools/selftest.mjs --groups tur    # Step 4 F5: tur sinematik + rekam (jalur di 7 tata letak, rekam 1920×1080)
+node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca, tur (Step 4)
 node tools/plan_shots.mjs out '[{"room":"02","seed":21927,"name":"x"}]'   # gambar planner
 node tools/planner_bench.mjs --seeds 200                                  # benchmark planner di Node
 ```

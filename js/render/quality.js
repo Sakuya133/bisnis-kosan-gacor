@@ -13,12 +13,13 @@ export function createQuality({ renderer, camera, sun, world }) {
     let preset = CONFIG.QUALITY.PRESETS[name];
     let scale = 1;
     let dynamic = true;
+    let locked = null;          // Step 4 (F5): pixel ratio dikunci selama merekam video (null = bebas)
     let lowT = 0, highT = 0, acc = 0, frames = 0, fps = 60;
     const listeners = [];
 
     function basePR() { return Math.min(window.devicePixelRatio || 1, preset.dprCap); }
     function applyPixelRatio() {
-        const pr = basePR() * scale;
+        const pr = locked ?? basePR() * scale;
         if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) renderer.setPixelRatio(pr);
     }
 
@@ -59,7 +60,7 @@ export function createQuality({ renderer, camera, sun, world }) {
         fps = frames / acc;
         const span = acc;
         acc = 0; frames = 0;
-        if (!dynamic) { lowT = highT = 0; return; }
+        if (!dynamic || locked !== null) { lowT = highT = 0; return; }
         if (fps < DR.LOW_FPS) { lowT += span; highT = 0; } else if (fps > DR.HIGH_FPS) { highT += span; lowT = 0; } else { lowT = highT = 0; }
         if (lowT >= DR.LOW_TIME && scale > preset.dynMin + 1e-6) {
             scale = Math.max(preset.dynMin, +(scale - DR.STEP).toFixed(3));
@@ -75,6 +76,9 @@ export function createQuality({ renderer, camera, sun, world }) {
     window.addEventListener('resize', () => applyPixelRatio());
 
     const q = {
+        // Step 4 (F5): kunci pixel ratio (mis. 1 untuk video 1920×1080); null = kembali ke preset × skala dinamis
+        lockPixelRatio(pr) { locked = pr === null || pr === undefined ? null : +pr; applyPixelRatio(); },
+        get lockedPixelRatio() { return locked; },
         get name() { return name; },
         get preset() { return preset; },
         get scale() { return scale; },
