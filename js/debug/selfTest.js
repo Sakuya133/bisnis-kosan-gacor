@@ -4,6 +4,8 @@ import { isStaticColliderMesh } from '../world/colliders.js';
 import { getSettings, updateSettings } from '../core/settings.js';
 import { wallpaperTexture, sheetTexture } from '../world/textures.js';
 import { currentModal } from '../ui/uiState.js';
+import { getSunPosition, localToDate } from '../lighting/timeOfDay.js';
+import { toggleSwitch } from '../world/props.js';
 
 // Uji deterministik di halaman (dimuat hanya oleh tools/selftest.mjs lewat import dinamis).
 // Fisika pemain disimulasikan dengan dt tetap (60 fps × STEPS_PER_FRAME substep), tanpa render,
@@ -1937,12 +1939,163 @@ async function testShafts(kos) {
     return out;
 }
 
+// Step 3 (L6): profil cahaya kamar — jam sinar langsung (raycast tiap 6 menit) + pengukur terang (indeks relatif) +
+// teks rekomendasi. Kriteria lolos: arah jendela berbeda → profil berbeda; 21 Juni ≠ 21 Desember.
+async function testProfile(kos) {
+    const out = [];
+    const L = CONFIG.LIGHTING, A = L.SUN_ANALYSIS, MT = L.METER;
+    const sys = kos.lightingSys, an = sys.analysis, meter = sys.meter, t = kos.time, r = kos.renderer, scene = kos.scene;
+    const JUN = { y: 2026, m: 6, d: 21 }, DES = { y: 2026, m: 12, d: 21 };
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    if (kos.menus.mode !== 'play') kos.menus.startTour();
+    t.set({ speed: 0 });
+
+    // 1. waktu hitung & cache per tanggal
+    an.clear();
+    const c1 = an.analyze(DES);
+    const again = an.analyze(DES);
+    const nRooms = c1.rooms.size, nSamples = c1.samples;
+    out.push({ name: 'Jam sinar langsung: 8 kamar dihitung < 300 ms (3×3 titik per kaca, 05:30–18:30 tiap 6 menit), di-cache per tanggal',
+        pass: nRooms === 8 && nSamples === Math.round((A.TO - A.FROM) / A.STEP) + 1 && c1.ms < 300 && again === c1 && an.cacheKeys().length === 1,
+        detail: `${nRooms} kamar, ${nSamples} sampel waktu, ${c1.rays} sinar, ${c1.ms.toFixed(1)} ms; panggilan kedua dari cache ${again === c1}` });
+
+    // 2. aturan lewati: matahari ≤ 0° atau di belakang jendela → tidak ada sinar
+    const viol = [];
+    for (const [n, res] of c1.rooms) {
+        res.samples.forEach((sm) => { if (sm.alt <= 0 && sm.frac > 0) viol.push(`${n} ${sm.min} alt ${sm.alt}`); });
+        for (const w of res.windows) {
+            const op = an.byRoom.get(n).find((o) => o.id === w.id);
+            for (const iv of w.intervals) for (let m = iv.from; m <= iv.to; m += A.STEP) {
+                const sm = res.samples.find((x) => x.min === m);
+                if (sm.alt <= 0 || op.normal.dot(getSunDirOf(t, DES, m)) <= 0) viol.push(`${w.id} ${m}`);
+            }
+        }
+    }
+    const west = c1.rooms.get('02').windows.find((w) => w.kind === 'jendela-barat');
+    const east = c1.rooms.get('06').windows.find((w) => w.kind === 'jendela-koridor');
+    const corr1 = ['01', '02', '03', '04'].map((n) => c1.rooms.get(n).windows.find((w) => w.kind === 'jendela-koridor'));
+    out.push({ name: 'Sampel dilewati bila matahari ≤ 0° atau sinar dari belakang jendela; jendela barat hanya siang–sore, timur hanya pagi; koridor lt 1 tertutup',
+        pass: viol.length === 0 && west.intervals.every((iv) => iv.from >= 690) && east.intervals.every((iv) => iv.to <= 720) && corr1.every((w) => w.hours === 0),
+        detail: `pelanggaran ${viol.length}${viol.length ? ' (' + viol.slice(0, 3).join(', ') + ')' : ''}; barat 02: ${west.text}; koridor 06 (timur): ${east.text}; koridor lt1 jam: ${corr1.map((w) => w.hours).join('/')}` });
+
+    // 3. kriteria: arah jendela berbeda → profil berbeda
+    const prof = (n, c) => { const x = c.rooms.get(n); return `${x.label} | ${x.text}`; };
+    const p01 = prof('01', c1), p02 = prof('02', c1), p06 = prof('06', c1);
+    out.push({ name: 'Kriteria L6: kamar dengan jendela menghadap arah berbeda menghasilkan profil berbeda (21 Des)',
+        pass: new Set([p01, p02, p06]).size === 3 && c1.rooms.get('02').main === 'sore' && c1.rooms.get('06').main === 'pagi',
+        detail: `01 (selatan+barat): ${p01} · 02 (barat): ${p02} · 06 (timur+barat): ${p06}` });
+
+    // 4. kriteria: 21 Juni ≠ 21 Desember (matahari di utara vs selatan)
+    const cJ = an.analyze(JUN);
+    const s01J = cJ.rooms.get('01').windows.find((w) => w.kind === 'jendela-selatan'), s01D = c1.rooms.get('01').windows.find((w) => w.kind === 'jendela-selatan');
+    const w02J = cJ.rooms.get('02').text, w02D = c1.rooms.get('02').text;
+    out.push({ name: 'Kriteria L6: ganti tanggal (21 Jun vs 21 Des) mengubah hasil — jendela selatan kamar 01 hanya kena sinar Desember',
+        pass: s01J.hours === 0 && s01D.hours > 4 && w02J !== w02D && prof('01', cJ) !== p01 && an.cacheKeys().length === 2,
+        detail: `selatan 01: Jun ${s01J.hours} j, Des ${s01D.hours} j (${s01D.text}); kamar 02: Jun ${w02J} vs Des ${w02D}; kamar 01: Jun "${prof('01', cJ)}" vs Des "${p01}"` });
+
+    // 5. konsisten dengan berkas cahaya L5 (uji sinar yang sama)
+    t.set({ date: DES, minutes: 990 });
+    const zoneOf = (n) => kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+    const center = (n) => { const z = zoneOf(n); return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0, yaw: 0, pitch: 0 }; };
+    kos.setPose(center('06')); await nextFrames(4); sys.settle(); await nextFrames(3);
+    const shaftIds = sys.shafts.state.shafts.map((x) => x.id);
+    const w06 = c1.rooms.get('06').windows;
+    const litAt = (w, m) => w.intervals.some((iv) => m >= iv.from && m <= iv.to);
+    const agree = w06.every((w) => litAt(w, 990) === shaftIds.includes(w.id) || (!litAt(w, 990) && !shaftIds.includes(w.id)));
+    out.push({ name: 'Berkas cahaya L5 memakai uji sinar yang sama: jendela berkas = jendela tersinari menurut analisis',
+        pass: agree && shaftIds.length > 0, detail: `kamar 06 16:30: berkas ${shaftIds.join(',') || '—'}; analisis ${w06.filter((w) => litAt(w, 990)).map((w) => w.id).join(',') || '—'}` });
+
+    // 6. pengukur terang: 4 jam, indeks 0–100, label dari ambang config, lampu otomatis; tanpa program/lampu baru
+    const prog0 = r.info.programs.length, lights0 = JSON.stringify(countLights(scene));
+    meter.clear();
+    const m02 = await meter.measure('02', { date: DES, sync: true });
+    const m06 = await meter.measure('06', { date: DES, sync: true });
+    const okVals = (m) => m.values.length === 4 && m.values.every((v, i) => v.min === MT.TIMES[i] && v.index >= 0 && v.index <= 100 && v.label === meter.labelOf(v.index));
+    const lampsOk = (m) => m.values.every((v) => (v.min === 1200 ? v.lampsOn === kos.world.lights.length : v.lampsOn === 0));
+    const fmt = (m) => m.values.map((v) => `${v.clock} ${v.index} ${v.label}`).join(' · ');
+    out.push({ name: 'Pengukur terang: render 4 arah 64×64 dari tengah kamar (1,2 m) di 07:00/12:00/16:30/20:00, lampu otomatis → indeks 0–100 + label',
+        pass: okVals(m02) && okVals(m06) && lampsOk(m02) && lampsOk(m06) && r.info.programs.length === prog0 && JSON.stringify(countLights(scene)) === lights0
+            && meter.renderTarget.width === MT.SIZE && m02.ms < 400,
+        detail: `02: ${fmt(m02)} (${m02.ms} ms); 06: ${fmt(m06)}; program ${prog0} → ${r.info.programs.length}` });
+
+    // 7. pengukuran tidak mengubah apa pun yang dilihat pemain
+    kos.player.respawn(); t.set({ date: DES, minutes: 1230 }); await nextFrames(4); sys.settle(); await nextFrames(3);
+    const sw = kos.world.switches.find((x) => x.roomNumber === '03') || kos.world.switches[0];
+    const wasOn = sw.on;
+    toggleSwitchEntry(sw); await nextFrames(2);                 // pemain mematikan/menyalakan lampu kamar 03 (override)
+    const before = { min: t.minutes, date: JSON.stringify(t.date), exp: sys.sky.state.exposure, region: sys.shadows.regionKey, sw: [sw.on, sw.override], zone: kos.zones.here.kind, lamps: sys.interior.state.lampsOn, pool: kos.lighting.pool.assigned.join(',') };
+    const eye = kos.camera.position.clone(), yaw0 = 0.3;
+    const l0 = screenLuma(kos, eye, yaw0);
+    meter.clear();
+    await meter.measure('03', { date: DES, sync: true });
+    await nextFrames(2);
+    const after = { min: t.minutes, date: JSON.stringify(t.date), exp: sys.sky.state.exposure, region: sys.shadows.regionKey, sw: [sw.on, sw.override], zone: kos.zones.here.kind, lamps: sys.interior.state.lampsOn, pool: kos.lighting.pool.assigned.join(',') };
+    const l1 = screenLuma(kos, eye, yaw0);
+    const same = before.min === after.min && before.date === after.date && Math.abs(before.exp - after.exp) < 1e-6 && before.region === after.region
+        && before.sw[0] === after.sw[0] && before.sw[1] === after.sw[1] && before.zone === after.zone && before.lamps === after.lamps && before.pool === after.pool;
+    toggleSwitchEntry(sw); if (sw.on !== wasOn) toggleSwitchEntry(sw); sw.override = null;
+    out.push({ name: 'Pengukuran tidak mengubah tampilan pemain: jam, exposure, saklar (override), lampu, zona & bayangan, pool lampu, piksel layar',
+        pass: same && Math.abs(l0.luma - l1.luma) < 0.5 && !sys.measuring && !sys.interior.measuring,
+        detail: `jam ${before.min}→${after.min}, exposure ${before.exp.toFixed(3)}→${after.exp.toFixed(3)}, saklar 03 ${before.sw}→${after.sw}, lampu ${before.lamps}→${after.lamps}, bayangan ${before.region}→${after.region}, luma layar ${l0.luma.toFixed(2)}→${l1.luma.toFixed(2)}` });
+
+    // 8. dari denah: hasil sama (tanpa bidang potong & penguat hemisphere denah), status denah kembali
+    kos.menus.openDenah(); await nextFrames(4);
+    const modeD = kos.menus.mode;
+    const clip0 = r.clippingPlanes.length, boost0 = kos.lighting.hemi.userData.boost;
+    meter.clear();
+    const m02d = await meter.measure('02', { date: DES, sync: true });
+    const clip1 = r.clippingPlanes.length, boost1 = kos.lighting.hemi.userData.boost;
+    kos.menus.exitDenah(); if (kos.menus.mode !== 'play') kos.menus.resume(); await nextFrames(3);
+    const diff = Math.max(...m02d.values.map((v, i) => Math.abs(v.index - m02.values[i].index)));
+    out.push({ name: 'Diukur dari Denah 3D: hasil sama dengan dari dalam game; bidang potong & penguat denah dikembalikan',
+        pass: modeD === 'denah' && diff <= 1 && clip0 === clip1 && clip0 > 0 && boost0 === boost1,
+        detail: `mode ${modeD}; selisih indeks maks ${diff}; bidang potong ${clip0}→${clip1}; penguat hemisphere ${boost0}→${boost1}` });
+
+    // 9. on-demand: cache per tanggal + preset; async tersebar 1 jam ukur per frame
+    const steps0 = meter.state.steps;
+    const cached = await meter.measure('02', { date: DES });
+    const stepsCached = meter.state.steps - steps0;
+    const cachedSame = cached === meter.get('02', DES);
+    meter.clear();
+    let frames = 0, counting = true;
+    const tick = () => { if (!counting) return; frames++; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    const asyncRes = await meter.measure('05', { date: DES });
+    counting = false;
+    out.push({ name: 'Pengukur on-demand: hasil di-cache per kamar/tanggal/preset; tanpa sync tersebar 1 jam ukur per frame',
+        pass: stepsCached === 0 && cachedSame && asyncRes.values.length === 4 && frames >= 4 && meter.get('05', DES) === asyncRes && meter.cacheKeys().every((k) => k.includes(kos.quality.name)),
+        detail: `cache: ${stepsCached} langkah baru; async: ${frames} frame, ${asyncRes.ms} ms kerja / ${asyncRes.wallMs} ms total; kunci ${meter.cacheKeys().join(', ')}` });
+
+    // 10. teks rekomendasi (js/data/lightCopy.js)
+    await meter.measure('02', { date: DES, sync: true });
+    const pr02 = sys.profile('02', DES), pr06 = sys.profile('06', DES);
+    const { buildLightCopy, LIGHT_COPY } = await import('../data/lightCopy.js');
+    const fake = { main: null, keys: [], label: 'Tidak kena sinar langsung', intervals: [], windows: [] };
+    const fakeMeter = { values: [{ min: 720, clock: '12:00', index: 30, label: 'Redup' }] };
+    const none = buildLightCopy(fake, fakeMeter, { periods: A.PERIODS, meterLabels: MT.LABELS });
+    out.push({ name: 'Teks rekomendasi dari jam sinar + indeks terang (aturan di js/data/lightCopy.js); keterangan "bukan lux"',
+        pass: /^Kena matahari sore \d\d:\d\d–\d\d:\d\d → siang hari cenderung lebih hangat/.test(pr02.copy.headline) && /^Kena matahari pagi/.test(pr06.copy.headline)
+            && none.headline === 'Tidak kena sinar langsung → sejuk, butuh lampu di siang hari.' && /bukan lux/.test(LIGHT_COPY.disclaimer) && pr02.copy.meterLine.split(' · ').length === 4,
+        detail: `02: "${pr02.copy.headline}" ${pr02.copy.lines.join(' ')} [${pr02.copy.meterLine}] · 06: "${pr06.copy.headline}" ${pr06.copy.lines.join(' ')} · tanpa sinar: "${none.headline}"` });
+
+    t.set(saved);
+    kos.player.respawn();
+    sys.settle();
+    return out;
+}
+
+function getSunDirOf(t, date, minutes) {
+    return getSunPosition(localToDate(date.y, date.m, date.d, minutes, t.tz), { lat: t.lat, lon: t.lon, rotationDeg: t.rotationDeg, adapter: t.adapter }).direction;
+}
+function toggleSwitchEntry(sw) { toggleSwitch(sw); }
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
     langit: (kos) => testSky(kos),
     bayangan: (kos) => testShadows(kos),
     interior: (kos) => testInterior(kos),
     berkas: (kos) => testShafts(kos),
+    profil: (kos) => testProfile(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

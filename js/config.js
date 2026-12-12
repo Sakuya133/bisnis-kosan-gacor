@@ -322,6 +322,29 @@ export const CONFIG = {
             GLOW_INSIDE: 0.15,                    // dilihat dari dalam kamar itu sendiri: hanya pantulan tipis
             GLOW_FADE: [-4, 3],                   // ° matahari: penuh di bawah, hilang di atas
         },
+        // ---- Step 3 (L6): profil cahaya kamar
+        SUN_ANALYSIS: {
+            FROM: 330, TO: 1110, STEP: 6,         // menit lokal: 05:30–18:30 tiap 6 menit
+            // periode label (menit lokal, [awal, akhir)); sebelum 06:00 ikut Pagi, sesudah 18:00 ikut Sore
+            PERIODS: [['pagi', 360, 600], ['siang', 600, 840], ['sore', 840, 1080]],
+            MIN_POINTS: 2,                        // jendela "kena sinar" bila ≥ 2 dari 9 titik sampelnya tersinari
+            MIN_RUN: 2,                           // …selama ≥ 2 sampel berturut-turut (sinar sesaat = celah model, dibuang)
+            MERGE_GAP: 1,                         // celah ≤ 1 sampel (6 menit, mis. bayangan tiang) tidak memecah interval
+            SECOND_SHARE: 0.5,                    // periode kedua ikut disebut di label bila ≥ 50 % jam periode utama
+        },
+        METER: {
+            SIZE: 64,                             // render target 64×64, 4 arah (U/T/S/B) dari tengah kamar
+            EYE: 1.2,                             // m di atas lantai kamar
+            FOV: 90,
+            TIMES: [420, 720, 990, 1200],         // 07:00, 12:00, 16:30, 20:00 (lampu sesuai otomatis)
+            // exposure saat mengukur: null = adaptasi mata di dalam kamar pada jam itu (yang dilihat pemain; sama untuk
+            // semua kamar pada jam yang sama, jadi kamar tetap bisa dibandingkan); angka = exposure tetap
+            EXPOSURE: null,
+            FULL: 0.75,                           // rata-rata luma tampil (0–1, setelah exposure + ACES) = indeks 100
+            // ambang label indeks (≥): Gelap < 25 ≤ Redup < 50 ≤ Cukup < 72 ≤ Terang. Dikalibrasi pada render ini
+            // (preset Sedang): kamar berjendela besar siang ±90, kamar lantai 1 siang ±77, malam berlampu ±57–60
+            LABELS: [[0, 'Gelap'], [25, 'Redup'], [50, 'Cukup'], [72, 'Terang']],
+        },
         // ---- Step 3 (L5): berkas cahaya geometri (lightShafts.js)
         SHAFTS: {
             REBUILD_DEG: 0.5,                     // ° pergeseran matahari yang memicu bangun ulang prisma

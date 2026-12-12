@@ -38,6 +38,7 @@ let _cameraYaw = 0;
 let _cameraPitch = 0.15;
 
 const playerGroup = new THREE.Group();
+playerGroup.name = 'pemain';            // Step 3 L6: disembunyikan saat pengukur terang merender kamar
 let playerModel = null;
 let mixer = null;
 let actions = {};

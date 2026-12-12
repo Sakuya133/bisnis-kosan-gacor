@@ -412,6 +412,10 @@ export function createSkySystem({ renderer, scene, camera, time, hemi, sun, getZ
         update,
         // paksa env map & bayangan sekarang, exposure langsung ke target (screenshot, alat ukur)
         settle() { update(0); if (envAllowed && envOn) renderEnv(); snapExposure = true; update(0); requestShadowUpdate(); },
+        // L6 pengukur terang: simpan/kembalikan adaptasi mata (exposure & faktor dalam ruangan yang dihaluskan), supaya
+        // pengukuran sesaat tidak membuat exposure pemain melompat
+        adaptState() { return { exposure, indoorSmooth }; },
+        restoreAdapt(s) { exposure = s.exposure; indoorSmooth = s.indoorSmooth; snapExposure = false; update(0); },
         setEnvEnabled(on) { envOn = !!on; if (envOn) envDirty = true; },
         setEnvAllowed,
         renderEnv,

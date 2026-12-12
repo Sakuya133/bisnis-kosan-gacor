@@ -2,18 +2,19 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { curve } from './kelvin.js';
 import { getOccluders } from './occluders.js';
+import { openingSunFraction, SUN_KINDS } from './sunAnalysis.js';
 
 // Step 3 (L5): berkas cahaya (light shaft) murah dari geometri. God rays post-processing hanya bekerja bila sumber
 // cahaya ada di layar dan mahal, jadi tidak dipakai.
 //
-// Untuk tiap jendela kamar aktif yang sedang kena sinar langsung (3×3 titik di bidang kaca diuji ke arah matahari,
-// geometri penghalang yang sama dengan L4/L6), empat sudut kaca diproyeksikan searah sinar matahari sampai mengenai
+// Untuk tiap jendela kamar aktif yang sedang kena sinar langsung (uji 3×3 titik kaca ke arah matahari dari analisis
+// L6, sunAnalysis.openingSunFraction), empat sudut kaca diproyeksikan searah sinar matahari sampai mengenai
 // lantai/dinding kamar. Prisma dari bukaan ke petak hasil proyeksi digambar sebagai 4 sisi + 2 irisan dalam
 // (bersilang), MeshBasicMaterial aditif tanpa depthWrite, tekstur gradien yang memudar menjauhi jendela dan di tepi.
 // Kecerahan per jendela = fraksi titik kaca yang tersinari (warna verteks). Opacity = f(ketinggian matahari): kuat di
 // pagi/sore, tipis di siang. Geometri dibangun ulang hanya bila arah matahari bergeser > REBUILD_DEG atau kamar aktif
 // berganti. Opsional: ±150 partikel debu melayang pelan di dalam prisma.
-const KINDS = ['jendela-selatan', 'jendela-barat', 'jendela-koridor', 'bovenlight'];
+const KINDS = SUN_KINDS;
 
 function gradientTexture() {
     const W = 64, H = 128;
@@ -134,18 +135,7 @@ export function createLightShafts({ scene, world, zones, sky, time, sun, quality
         return h && h.kind === 'kamar' ? h.number : null;
     }
 
-    function litFraction(op) {
-        let lit = 0;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
-            tmp.copy(op.center).addScaledVector(op.u, op.halfU * a * 2 / 3).addScaledVector(op.v, op.halfV * b * 2 / 3);
-            // titik di muka luar kusen (kaca tidak menghalangi), sinar ke arah matahari
-            const ax = Math.abs(op.normal.x) > 0.5 ? 'x' : 'z';
-            const s = Math.sign(op.normal[ax]);
-            tmp[ax] = (s > 0 ? op.frameBox.max[ax] : op.frameBox.min[ax]) + s * 0.01;
-            if (!occ.occluded(tmp, sunDir, 300, 1e-3)) lit++;
-        }
-        return lit / 9;
-    }
+    const litFraction = (op) => openingSunFraction(op, sunDir, occ);
 
     function build(room) {
         const t0 = performance.now();
@@ -163,7 +153,7 @@ export function createLightShafts({ scene, world, zones, sky, time, sun, quality
         };
         if (room && sky.state.isSun && sky.state.sunAlt > 0) {
             for (const op of byRoom.get(room) || []) {
-                if (op.normal.dot(sunDir) <= 0.02) continue;          // matahari di belakang jendela
+                if (op.normal.dot(sunDir) <= 0.02) continue;          // matahari (hampir) di belakang jendela
                 const f = litFraction(op);
                 if (f <= 0) continue;
                 const W = innerCorners(op, 0.02);

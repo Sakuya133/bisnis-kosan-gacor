@@ -150,3 +150,13 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
   - Kurva opacity diperiksa lewat tangkapan layar di empat jam.
   - Uji otomatis memeriksa geometri (rusuk sejajar sinar, petak di dalam kamar), aturan bangun ulang > 0,5°, dan bahwa
     toggle/preset Rendah tidak menambah lampu atau program shader.
+- **Fase L6**:
+  - AI menulis analisis jam sinar (raycast tiap 6 menit) dan pengukur terang. Pemeriksaan hasil memakai dua tanggal
+    (21 Jun/21 Des) dan tiga arah jendela, bukan satu angka.
+  - Interval "06:36–06:36" yang janggal ditelusuri dengan menjejak sinar sampai keluar gedung. Ternyata celah 28 cm
+    antara plafon dan dinding koridor; dicatat untuk tim Blender (#13) dan disaring di analisis.
+  - Untuk pengukur, AI membaca kode three.js r163 dan menemukan bahwa render target memicu varian shader baru (tanpa
+    tone mapping, linear). Ditemukan juga bahwa tanda `isXRRenderTarget` hanya mengubah dua parameter program,
+    sehingga pengukuran memakai program layar (dibuktikan uji: jumlah program tetap).
+  - Kalibrasi ambang memakai pengukuran 8 kamar × 4 jam; exposure tetap dicoba lalu diganti adaptasi mata karena
+    membuat malam berlampu lebih terang dari siang.

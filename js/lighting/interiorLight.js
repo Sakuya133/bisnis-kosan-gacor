@@ -206,8 +206,39 @@ export function createInteriorLight({ scene, world, zones, sky, time, hemi, qual
         activeRoom = undefined;                            // pasang ulang di update berikutnya
     }
 
+    // L6 pengukur terang: lampu murni otomatis selama pengukuran, tanpa menyentuh pilihan saklar pemain; status
+    // lampu & saklar dikembalikan persis sesudahnya
+    let measuring = null;
+    function beginMeasure() {
+        measuring = {
+            sw: (world.switches || []).map((sw) => [sw, sw.on, sw.override]),
+            free: freeLamps.map((L) => [L, L.on]),
+            lastAuto, transitions: st.transitions,
+        };
+    }
+    function endMeasure() {
+        const m = measuring;
+        measuring = null;
+        if (!m) return;
+        for (const [sw, on, ov] of m.sw) { if (sw.on !== on) setSwitchState(sw, on); sw.override = ov; }
+        for (const [L, on] of m.free) if (L.on !== on) setLampOn(L, on);
+        lastAuto = m.lastAuto;
+        st.transitions = m.transitions;
+        requestLightRefresh();
+        st.lampsOn = world.lights.reduce((k, L) => k + (L.on ? 1 : 0), 0);
+    }
+
     function updateLamps(sunAlt) {
         const autoOn = sunAlt < I.LAMPS_AUTO_BELOW;
+        if (measuring) {
+            for (const sw of world.switches || []) if (sw.on !== autoOn) setSwitchState(sw, autoOn);
+            let changed = false;
+            for (const L of freeLamps) if (L.on !== autoOn) { setLampOn(L, autoOn); changed = true; }
+            if (changed) requestLightRefresh();
+            st.autoOn = autoOn;
+            st.lampsOn = world.lights.reduce((k, L) => k + (L.on ? 1 : 0), 0);
+            return;
+        }
         if (lastAuto === null || autoOn !== lastAuto) {
             for (const sw of world.switches || []) sw.override = null;    // pergantian siang ↔ malam: saklar ikut otomatis lagi
             if (lastAuto !== null) st.transitions++;
@@ -299,5 +330,7 @@ export function createInteriorLight({ scene, world, zones, sky, time, hemi, qual
         settle() { update(); },
         // alat ukur (L6 pengukur terang): paksa kamar aktif tanpa memindah pemain; undefined = kembali ke zona pemain
         forceRoom(n) { forcedRoom = n; update(); },
+        beginMeasure, endMeasure,
+        get measuring() { return !!measuring; },
     };
 }

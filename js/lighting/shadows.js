@@ -300,7 +300,7 @@ export function installShadowLayerPass(renderer, layer) {
     return true;
 }
 
-export function createShadowSystem({ renderer, scene, sun, world, zones, sky, quality, getMode }) {
+export function createShadowSystem({ renderer, scene, sun, world, zones, sky, quality, getMode, getMapMode }) {
     const L = CONFIG.LIGHTING;
     const builder = createZoneCasterBuilder(world, zones);
     const sets = new Map();
@@ -408,7 +408,9 @@ export function createShadowSystem({ renderer, scene, sun, world, zones, sky, qu
     function update() {
         if (installShadowLayerPass(renderer, S.CASTER_LAYER)) { reinstalls++; requestShadowUpdate(); }
         const mode = getMode ? getMode() : 'play';
-        if (mode !== mapMode) applyMapSize(mode);
+        // ukuran peta mengikuti mode tampilan sebenarnya (pengukur terang L6 tidak memicu alokasi ulang peta)
+        const mm = getMapMode ? getMapMode() : mode;
+        if (mm !== mapMode) applyMapSize(mm);
         const { key, box } = regionFor(mode);
         const dir = sky.lightDir;
         const isSun = sky.state.isSun;

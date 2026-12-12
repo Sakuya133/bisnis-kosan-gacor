@@ -201,7 +201,8 @@ export class TimeOfDay extends EventTarget {
     }
 
     // Ubah sebagian status. date: {y,m,d} atau 'hari-ini'. minutes dibungkus ke [0, 1440).
-    set({ minutes, date, speed, paused } = {}) {
+    // silent: tanpa event 'timechange' (alat ukur L6 memindah jam sesaat lalu mengembalikannya dalam satu tugas JS)
+    set({ minutes, date, speed, paused, silent = false } = {}) {
         const s = this.state;
         let reason = 'set';
         if (date !== undefined) { s.date = date === 'hari-ini' ? todayInZone(Date.now(), this.tz) : { y: date.y, m: date.m, d: date.d }; reason = 'date'; }
@@ -209,7 +210,7 @@ export class TimeOfDay extends EventTarget {
         if (speed !== undefined && CONFIG.LIGHTING.TIME.SPEEDS.includes(speed)) { s.speed = speed; if (minutes === undefined && date === undefined) reason = 'speed'; }
         if (paused !== undefined) { s.paused = !!paused; if (minutes === undefined && date === undefined && speed === undefined) reason = 'pause'; }
         this._recompute();
-        this._emit(reason);
+        if (!silent) this._emit(reason);
         return this;
     }
 

@@ -537,3 +537,134 @@ Kamar 01 di 12:00/16:30 +2 draw call: berkas jendela selatan/barat dan debu. Wak
   (lantai, dinding, atau perabot), tetapi prisma tetap lurus. Untuk jendela kamar ukurannya cukup.
 - Karena aditif dan tanpa uji kedalaman tulis, berkas tampak sedikit lebih terang bila dilihat memanjang sejajar sinar
   (beberapa lapisan bertumpuk). Opacity disetel untuk sudut pandang dari dalam kamar.
+
+## Fase L6 — Profil cahaya kamar (`js/lighting/sunAnalysis.js`, `js/lighting/lightMeter.js`, `js/data/lightCopy.js`) — PASS
+
+### 1. Jam sinar matahari langsung
+
+Polanya seperti simulator sinar matahari gedung:
+
+- **Titik sampel.** Tiap jendela kamar (selatan, barat, koridor, bovenlight) diberi grid 3×3 titik di bidang kaca
+  (pusat sel, di muka luar kusen +1 cm, sehingga kusen/kaca jendela itu sendiri tidak menghalangi).
+- **Waktu.** Pukul 05:30–18:30 tiap 6 menit (131 sampel). Arah matahari diambil dari `getSunPosition` (SunCalc, lokasi
+  dan `BUILDING_ROTATION_DEG` dari config).
+- **Aturan lewati.** Sampel dilewati bila ketinggian semu ≤ 0° atau sinar datang dari belakang jendela
+  (normal luar · arah matahari ≤ 0).
+- **Raycast.** Ke BVH geometri visual yang sama dengan bayangan (`occluders.js`, L4). `staticOctree` tidak dipakai
+  karena collider `col_*` dinding menutupi jendela, dan Octree three.js memakai backface culling, padahal dinding kit
+  berupa bidang dua sisi. Ceruk dinding, teritis atap, pelat balkon, pagar, tangga, dan dinding koridor tetap
+  menghalangi.
+- **Aturan jendela "kena sinar".** Jendela dihitung kena sinar bila ≥ 2 dari 9 titik tersinari selama ≥ 2 sampel
+  berturut-turut. Sinar sesaat yang lolos lewat celah sambungan model dibuang (BLENDER_ISSUES #13). Kamar kena sinar
+  bila salah satu jendelanya kena sinar. Celah 1 sampel (mis. bayangan tiang) tidak memecah interval.
+- **Hasil per kamar.**
+  - interval sinar langsung (mis. "14:06–17:18") dan interval per jendela;
+  - total jam;
+  - persentase luas bukaan yang tersinari tiap sampel;
+  - jam-bukaan per periode;
+  - label **Pagi** (06–10) / **Siang** (10–14) / **Sore** (14–18), atau "Tidak kena sinar langsung". Label diambil
+    dari periode dengan jam-bukaan terbanyak; periode kedua ikut disebut bila ≥ 50 %.
+- **Kinerja.** Dihitung sekali per tanggal untuk 8 kamar, lalu di-cache: 14–27 ms, ±14.000 sinar. Batas soal 300 ms,
+  jadi tidak perlu Web Worker.
+
+| Kamar (jendela) | 21 Juni | 21 Desember |
+|---|---|---|
+| 01 (selatan + barat) | Sore · 14:06–17:18 | Siang & Sore · 05:30–05:42, 07:54–17:36 |
+| 02–04 (barat; jendela koridor lt 1 tertutup) | Sore · 14:06–17:18 (04: Siang & Sore 11:36–17:18) | Sore · 11:30–17:36 |
+| 05–08 (koridor balkon timur + barat) | Pagi · 05:42–09:36, 11:36–17:18 | Pagi · 05:30–09:24, 11:30–17:36 |
+
+Di Surabaya (7,26° LS) matahari siang Juni ada di utara dan Desember di selatan. Jendela selatan kamar 01 hanya kena
+sinar di Desember (10,1 jam), dan sudut sinar sore di jendela barat bergeser.
+
+### 2. Pengukur terang — indeks relatif hasil render, bukan lux
+
+- **Cara mengukur.** Dari tengah lantai kamar tidur, 1,2 m di atas lantai, 4 arah horizontal (FOV 90°) dirender ke
+  render target 64×64 lalu dibaca dengan `readRenderTargetPixels`.
+  - Rata-rata luma tampil (setelah exposure + ACES + sRGB) ÷ 0,75 → indeks 0–100.
+  - Label Gelap < 25 ≤ Redup < 50 ≤ Cukup < 72 ≤ Terang (`LIGHTING.METER`).
+  - Diukur di 07:00, 12:00, 16:30, 20:00 dengan lampu murni otomatis: siang 0 lampu, 20:00 27 lampu. Saklar pemain
+    tidak ikut.
+  - On-demand per kamar, di-cache per tanggal + preset.
+- **Supaya bisa dibandingkan:**
+  - exposure = adaptasi mata di dalam kamar pada jam itu, sama untuk semua kamar pada jam yang sama;
+  - perabot kamar disembunyikan supaya tata letak acak tidak mengubah profil dan kamera tidak terjebak di lemari;
+  - pintu kamar ditutup, lapisan cat tetap tampil;
+  - berkas cahaya L5 dan karakter pemain disembunyikan;
+  - bidang potong dan penguat hemisphere denah dilepas.
+- **Isolasi dari tampilan pemain.** Selama pengukuran, subsistem pencahayaan melihat "pemain di kamar n, mode main"
+  (zona, region bayangan, isi cahaya jendela, pool lampu di titik ukur) lewat tampilan zona yang `here`-nya bisa
+  ditimpa. Jam dipindah tanpa event (`time.set({ silent })`). Semuanya dikembalikan dalam tugas JS yang sama:
+  - jam, exposure dan faktor dalam ruangan (adaptasi mata);
+  - saklar beserta override pemain;
+  - lampu, region bayangan, pool lampu;
+  - visibilitas objek dan rotasi pintu.
+
+  Hasilnya, piksel layar sebelum/sesudah sama (uji).
+- **Tanpa program shader baru.** Render target three.js r163 biasanya digambar tanpa tone mapping dan dalam ruang
+  linear, sehingga setiap material butuh varian program baru (kompilasi saat pertama mengukur). Render target pengukur
+  ditandai `isXRRenderTarget` dengan `colorSpace` sRGB. Dalam r163 tanda ini hanya memengaruhi dua parameter program
+  (`toneMapping`, `outputColorSpace`), sehingga program yang dipakai sama persis dengan layar (uji: program 65 → 65).
+  Tipe float mencegah enkode sRGB ganda (`SRGB8_ALPHA8` hanya untuk UnsignedByte).
+- **Biaya.** ±11 ms per jam ukur bila sinkron (±45 ms per kamar). Tanpa `sync`, satu jam ukur per frame: 4 frame,
+  masing-masing ±11–17 ms tambahan.
+
+Hasil preset Sedang, 21 Desember (indeks):
+
+| Kamar | 07:00 | 12:00 | 16:30 | 20:00 (lampu) |
+|---|---|---|---|---|
+| 01 | 85 Terang | 92 Terang | 80 Terang | 58 Cukup |
+| 02–04 | 70 Cukup | 77 Terang | 66 Cukup | 62 Cukup |
+| 05–08 | 76 Terang | 82 Terang | 71 Cukup | 62 Cukup |
+
+Urutannya masuk akal: kamar 01 (jendela selatan besar) paling terang, lalu lantai 2 (jendela balkon), lalu lantai 1
+(jendela koridor tertutup). Ambang dikalibrasi pada render ini. Di preset Rendah (tanpa isi jendela & env map) angka
+siang lebih rendah, jadi bandingkan dalam satu preset.
+
+### 3. Teks rekomendasi (`js/data/lightCopy.js`)
+
+Aturan teks dipisah dari logika:
+
+- kalimat utama per periode dominan, dengan interval pada periode itu;
+- kalimat "Tidak kena sinar langsung" bercabang menurut indeks siang (Gelap/Redup → "butuh lampu di siang hari");
+- jendela lain yang menambah sinar di luar interval utama;
+- saran dari indeks siang/malam;
+- keterangan "Indeks relatif hasil render, bukan lux."
+
+Contoh kamar 02, 21 Des: "Kena matahari sore 11:30–17:36 → siang hari cenderung lebih hangat. Cocok untuk yang kuliah
+pagi." Kamar 06: "Kena matahari pagi 05:30–09:24 → … Jendela barat juga kena sinar 11:30–17:36."
+`lightingSystem.profile(n, tanggal)` menggabungkan ketiganya untuk UI (L7).
+
+### Uji (grup selftest `profil`, 10 uji)
+
+1. 8 kamar < 300 ms dan cache per tanggal.
+2. Aturan lewati (0 pelanggaran): jendela barat hanya ≥ 11:30, jendela timur ≤ 12:00, jendela koridor lantai 1 0 jam.
+3. **Kriteria**: profil 01/02/06 berbeda.
+4. **Kriteria**: 21 Jun ≠ 21 Des.
+5. Berkas L5 = jendela tersinari menurut analisis.
+6. Pengukur: 4 jam, indeks dan label, lampu otomatis, tanpa program/lampu baru.
+7. Tampilan pemain tidak berubah: jam, exposure, override saklar, lampu, bayangan, pool, piksel.
+8. Diukur dari Denah: hasil sama, bidang potong dan penguat kembali.
+9. Cache + mode async 4 frame.
+10. Teks rekomendasi.
+
+**Selftest total 167/167**, console 0 error; `test.html` 12/12.
+
+### Perf L6 (Sedang) — fps / draw call / render ms
+
+Pengukur hanya berjalan on-demand, analisis matahari dihitung saat pertama diminta, jadi angka per frame sama dengan
+L5.
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn | 51,1 / 283 / 1,2 | 54,0 / 284 / 1,2 | 56,5 / 284 / 1,2 | 56,1 / 285 / 1,2 |
+| kamar-01 | 51,6 / 183 / 1,0 | 56,2 / 186 / 0,9 | 56,5 / 186 / 1,0 | 55,7 / 185 / 0,9 |
+| denah-lt1 | 49,2 / 405 / 1,6 | 54,3 / 406 / 1,5 | 54,3 / 406 / 1,5 | 54,2 / 407 / 1,5 |
+
+### Batasan
+
+- **Bukan lux.** Indeks adalah rata-rata kecerahan tampil hasil render (dengan pengganti GI dari L4), hanya untuk
+  membandingkan kamar dan jam dalam satu preset.
+- **Asumsi orientasi.** Jam sinar bergantung pada `BUILDING_ROTATION_DEG` (asumsi: sumbu −Z scene = utara). Bila
+  gedung sebenarnya diputar, ubah angka itu dan hasil akan menyesuaikan.
+- **Penghalang.** Hanya geometri gedung + tanah. Pohon/bangunan tetangga di luar model tidak ada. Tirai dan kaca
+  tidak mengurangi "kena sinar".
