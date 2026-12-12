@@ -44,7 +44,8 @@ export function createMenus(ctx) {
     let test = !!ctx.testMode;
     let tours = 0;
 
-    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n) });
+    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n),
+        renderFrame: ctx.renderFrame, compileTarget: ctx.compileTarget });
     denah.onBack = () => exitDenah();
     const center = denah.center;
 
@@ -94,11 +95,12 @@ export function createMenus(ctx) {
                 <div class="mn-sub">Pencahayaan &amp; waktu</div>
                 <label class="mn-row mn-check"><span>Berkas cahaya matahari</span><input type="checkbox" data-set="shafts"></label>
                 <label class="mn-row mn-check" title="env map: pantulan & cahaya sekitar dari langit"><span>Pantulan langit</span><input type="checkbox" data-set="envMap"></label>
+                <label class="mn-row mn-check" title="bayangan halus di sudut & sela perabot (N8AO)"><span>Ambient occlusion (AO)</span><input type="checkbox" data-set="ao"></label>
                 <label class="mn-row"><span>Kualitas bayangan</span>
                     <select data-set="shadowMap"><option value="0">Ikut preset</option><option value="1024">1024</option><option value="2048">2048</option></select></label>
                 <label class="mn-row"><span>Kecepatan waktu awal</span>
                     <select data-set="timeSpeed">${CONFIG.LIGHTING.TIME.SPEEDS.map((s) => `<option value="${s}">${s === 0 ? '0× (berhenti)' : `${s}×`}</option>`).join('')}</select></label>
-                <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, dan isi cahaya jendela.</div>
+                <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, AO, dan isi cahaya jendela.</div>
                 <div class="mn-actions">
                     <button type="button" data-action="defaults">Kembalikan bawaan</button>
                     <button type="button" data-action="back" class="primary">Kembali</button>
@@ -239,7 +241,7 @@ export function createMenus(ctx) {
     function resetDefaults() {
         const d = SETTINGS_DEFAULTS;
         updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps,
-            shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed });
+            shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed, ao: d.ao });
         if (quality.name !== d.quality) quality.apply(d.quality);
         syncSettings();
     }
@@ -269,6 +271,8 @@ export function createMenus(ctx) {
         $set('shafts').disabled = P.shafts === false;
         $set('envMap').checked = !!s.envMap && P.envMap !== false;
         $set('envMap').disabled = P.envMap === false;
+        $set('ao').checked = !!s.ao && P.ao !== 'off' && CONFIG.FEATURES.ao;
+        $set('ao').disabled = P.ao === 'off' || !CONFIG.FEATURES.ao;
         $set('shadowMap').value = String(s.shadowMap || 0);
         $set('shadowMap').disabled = !P.shadows;
         $set('timeSpeed').value = String(s.timeSpeed);
@@ -288,7 +292,7 @@ export function createMenus(ctx) {
     root.addEventListener('change', (e) => {
         const k = e.target.dataset && e.target.dataset.set;
         if (k === 'quality') quality.apply(e.target.value);
-        else if (k === 'headBob' || k === 'showFps' || k === 'shafts' || k === 'envMap') updateSettings({ [k]: e.target.checked });
+        else if (k === 'headBob' || k === 'showFps' || k === 'shafts' || k === 'envMap' || k === 'ao') updateSettings({ [k]: e.target.checked });
         else if (k === 'shadowMap' || k === 'timeSpeed') updateSettings({ [k]: +e.target.value });
         else return;
         syncSettings();

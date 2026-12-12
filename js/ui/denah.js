@@ -10,7 +10,7 @@ import { roomInfo, formatRupiah } from '../data/rooms_info.js';
 // Clipping plane global menambah varian shader (NUM_CLIPPING_PLANES); warmup() mengompilasinya di balik layar muat
 // (±0,9 s sekali), sesudah itu keluar-masuk denah hanya ±3 ms. Peta bayangan TIDAK ikut terpotong (three.js
 // mematikan clipping global saat merender bayangan), jadi denah menambah cahaya hemisphere supaya isi kamar terbaca.
-export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }) {
+export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom, renderFrame = null, compileTarget = null }) {
     const D = CONFIG.DENAH;
     const H = CONFIG.FLOORS.HEIGHT;
     const C = CONFIG.CAMERA;
@@ -315,13 +315,25 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         const before = renderer.info.programs.length;
         plane.constant = 1e6;
         renderer.clippingPlanes = [plane];
-        renderer.render(scene, camera);
+        const frame = () => (renderFrame ? renderFrame() : renderer.render(scene, camera));
+        // Step 4 (F1): dengan AO, scene dirender ke render target N8AO → varian shader render-target juga disiapkan
+        const rtCompile = () => {
+            const rt = compileTarget ? compileTarget() : null;
+            if (!rt) return;
+            const prev = renderer.getRenderTarget();
+            renderer.setRenderTarget(rt);
+            renderer.compile(scene, camera);
+            renderer.setRenderTarget(prev);
+        };
+        frame();
         renderer.compile(scene, camera);
+        rtCompile();
         renderer.clippingPlanes = [];
-        renderer.render(scene, camera);
+        frame();
         // varian tanpa bidang potong untuk objek yang belum tampil (bintang/bulan siang hari, kembaran Standard L4):
         // setelah konteks WebGL pulih, compile() saat muat (lightingSystem) sudah hilang bersama semua program
         renderer.compile(scene, camera);
+        rtCompile();
         warmups++;
         return { ms: performance.now() - t0, programs: renderer.info.programs.length - before };
     }

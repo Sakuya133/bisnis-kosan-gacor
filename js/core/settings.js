@@ -16,6 +16,8 @@ const DEFAULTS = {
     envMap: true,                               // pantulan langit / env map (preset Rendah selalu mati)
     shadowMap: 0,                               // ukuran peta bayangan: 0 = ikut preset, 1024, 2048
     timeSpeed: CONFIG.LIGHTING.TIME.DEFAULT_SPEED,   // kecepatan waktu saat mulai: 0 / 1 / 10
+    // Step 4 (F1)
+    ao: true,                                   // ambient occlusion (preset Rendah selalu mati)
 };
 
 let _s = null;

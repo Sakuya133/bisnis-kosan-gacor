@@ -37,6 +37,7 @@ import { createLightingSystem } from './lighting/lightingSystem.js';
 import { createTimeUI } from './ui/timeUI.js';
 import { prepareOpenings } from './lighting/openings.js';
 import { createPostFX } from './core/postfx.js';
+import { createAO } from './render/ao.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -59,6 +60,7 @@ let customPanel = null;
 let menus = null;
 let lightingSys = null;
 let timeUI = null;
+let ao = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -162,6 +164,16 @@ function setupGUI() {
             f.add(ctrl, 'quality', opts).name('Kualitas').onChange((v) => quality.apply(v));
         }
         f.open();
+        if (ao && CONFIG.FEATURES.ao) {
+            const fa = gui.addFolder('AO (F6)');
+            const actl = { on: ao.debugOn, display: 'Combined', intensity: CONFIG.AO.INTENSITY, radius: CONFIG.AO.RADIUS };
+            fa.add(actl, 'on').name('Nyala').listen().onChange((v) => ao.setDebug(v));
+            fa.add(actl, 'display', ['Combined', 'AO', 'No AO', 'Split']).name('Tampilan').onChange((v) => ao.setDisplayMode(v));
+            fa.add(actl, 'intensity', 0, 6, 0.1).name('Intensitas').onChange((v) => { if (ao.n8ao) ao.n8ao.configuration.intensity = v; });
+            fa.add(actl, 'radius', 0.1, 2, 0.05).name('Radius (m)').onChange((v) => { if (ao.n8ao) ao.n8ao.configuration.aoRadius = v; });
+            window.addEventListener('keydown', (e) => { if (e.code === 'F6') actl.on = ao.debugOn; });
+            fa.close();
+        }
 
         const applyVis = (show) => { gui.domElement.style.display = show ? '' : 'none'; };
         applyVis(visibilitySettings.showGUI !== false);
@@ -209,6 +221,9 @@ const status = (s) => loading.stage(s);
             renderer, scene, camera, time, lighting, world, zones, quality,
             getMode: () => (menus ? menus.mode : 'orbit'),
         });
+        // Step 4 (F1): ambient occlusion lewat postfx (Rendah: mati; Sedang: setengah resolusi; Tinggi: penuh)
+        ao = createAO({ renderer, scene, camera, postfx, quality,
+            getOverlayObjects: () => [lightingSys.shafts.mesh, lightingSys.shafts.dust] });
         // Step 3 (L7): pengaturan pencahayaan & kecepatan waktu bawaan (localStorage) → subsistem
         const applyLightSettings = (s, only) => {
             const has = (k) => !only || k in only;
@@ -238,9 +253,13 @@ const status = (s) => loading.stage(s);
             player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
             lightingSys, time,
             testMode: TEST_MODE,
+            // Step 4 (F1): render layar lewat postfx; varian shader render-target AO ikut disiapkan denah
+            renderFrame: () => postfx.render(0), compileTarget: () => (ao ? ao.compileTarget() : null),
         });
         // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar, bilah waktu & profil di denah
         timeUI = createTimeUI({ time, sys: lightingSys, menus, zones, renderer, testMode: TEST_MODE });
+        const aw = ao.warmup();
+        if (aw) console.log(`[main] Shader AO (render target) disiapkan: ${aw.programs} program, ${aw.ms.toFixed(0)} ms.`);
         const warm = menus.denah.warmup();
         if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
         loading.done();
@@ -248,7 +267,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -283,6 +302,8 @@ window.addEventListener('keydown', (event) => {
     if ((event.key === 'r' || event.key === 'R') && !event.repeat) reshuffle();
     if (event.code === 'F3') { event.preventDefault(); probe.toggle(); }
     if (event.code === 'F4') { event.preventDefault(); if (colliderView) colliderView.toggle(); }
+    // Step 4 (F1): bandingkan AO nyala/mati (debug, tidak disimpan)
+    if (event.code === 'F6') { event.preventDefault(); if (ao) console.log(`[ao] ${ao.toggle() ? 'nyala' : 'mati'} (F6)`); }
     if (event.code === 'KeyL' && !event.repeat && layoutOverlay) layoutOverlay.toggle();
 });
 

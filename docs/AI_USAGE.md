@@ -191,3 +191,14 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     - `three.module.js` dari npm identik byte-per-byte dengan yang sudah di-vendor.
   - AI menemukan dari kode three.js bahwa composer membuat `renderer.info` hanya berisi pass terakhir. Pipeline render
     dan alat ukur disesuaikan supaya draw call tetap terbaca per frame.
+- **Fase F1**:
+  - AI memasang N8AO lewat `postfx` dan menulis 9 uji. Uji gamma dobel dibuat dengan mengukur luminans framebuffer,
+    bukan dari tebakan visual.
+  - Dari screenshot sebelum/sesudah, AI melihat berkas cahaya Step 3 hilang saat AO aktif. Penelusurannya:
+    - dugaan pertama (mode transparansi otomatis N8AO) dibuktikan **bukan** penyebab utama, tetapi tetap dimatikan
+      karena menelusuri seluruh scene tiap frame;
+    - penyebab sebenarnya: blending aditif yang disetel di ruang tampilan kini terjadi di ruang linear.
+  - Perbaikannya, pass overlay dengan salinan kedalaman, dua kali gagal di screenshot sebelum benar:
+    - background berwarna memaksa clear;
+    - `autoClear` aktif saat quad kedalaman digambar.
+  - Ketiganya ditemukan dari gambar, lalu dikunci dengan uji kontribusi berkas.

@@ -7,12 +7,16 @@
 // angka yang terbaca = seluruh frame. Di luar composer autoReset tetap seperti biasa (uji lama tidak berubah).
 export function createPostFX({ renderer, scene, camera }) {
     let composer = null;
-    const effects = [];          // efek terpasang: { name, enabled(), onFrame?() }
+    const effects = [];          // efek terpasang: { name, enabled(), onFrame?(), onDirect?() }
 
     function anyEffect() { return composer && effects.some((e) => e.enabled()); }
 
     function render(dt = 0) {
-        if (!anyEffect()) { renderer.render(scene, camera); return; }
+        if (!anyEffect()) {
+            for (const e of effects) if (e.onDirect) e.onDirect();
+            renderer.render(scene, camera);
+            return;
+        }
         for (const e of effects) if (e.onFrame) e.onFrame();
         renderer.info.reset();
         renderer.info.autoReset = false;

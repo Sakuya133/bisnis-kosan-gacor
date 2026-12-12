@@ -24,6 +24,8 @@ export const CREDITS = {
         { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
         { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },
+        { nama: 'N8AO 2.1.1 (N8python)', lisensi: 'CC0 1.0', ket: 'ambient occlusion layar, Step 4 F1 (vendor/n8ao/, berkas LICENSE = CC0; package.json menulis ISC)' },
+        { nama: 'three.js addon postprocessing r163', lisensi: 'MIT', ket: 'EffectComposer, Pass, ShaderPass, OutputPass, FXAAShader, CopyShader (vendor/three/addons/postprocessing & shaders)' },
     ],
 
     referensi: [

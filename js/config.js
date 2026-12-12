@@ -378,15 +378,31 @@ export const CONFIG = {
             rendah: { label: 'Rendah', dprCap: 0.8, dynMin: 0.6, antialias: false, shadows: false, shadowMapSize: 512,
                       furnitureShadows: false, pointLights: 2, outsideRadius: 8, corridorRadius: 8, cameraFar: 90,
                       // Step 3: Rendah mematikan env map, berkas cahaya, dan isi cahaya jendela
-                      envMap: false, shafts: false, windowFill: false },
+                      envMap: false, shafts: false, windowFill: false,
+                      // Step 4 (F1): AO 'off' | 'half' (setengah resolusi) | 'full'
+                      ao: 'off' },
             sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
                       furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200,
-                      envMap: true, shafts: true, windowFill: true },
+                      envMap: true, shafts: true, windowFill: true,
+                      ao: 'half' },
             tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
                       furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400,
-                      envMap: true, shafts: true, windowFill: true },
+                      envMap: true, shafts: true, windowFill: true,
+                      ao: 'full' },
         },
     },
+    // ---------------------------------------------------------------- Step 4 (F1): ambient occlusion (N8AO)
+    // Pipeline (js/render/ao.js): EffectComposer → N8AOPass (merender scene, menggantikan RenderPass) → OutputPass
+    // (tone mapping + sRGB) → FXAA. Satuan dunia meter; kamar ±4–5 m. Per preset: QUALITY.PRESETS.*.ao.
+    AO: {
+        RADIUS: 0.5,               // m: satu–dua orde di bawah ukuran kamar
+        DISTANCE_FALLOFF: 1.0,
+        INTENSITY: 2.5,
+        QUALITY_MODE: 'Medium',    // setQualityMode SEKALI saat start (ganti sampel/denoise = kompilasi ulang shader AO)
+        // README N8AO: MSAA hardware tidak bekerja dengan AO (scene dirender ke render target) → FXAA setelah OutputPass
+        FXAA: true,
+    },
+
     // ---------------------------------------------------------------- Step 4: flag fitur
     // false = fitur tidak dibuat sama sekali (modul tidak dipasang, menu/tombolnya tidak tampil). Selain flag ini,
     // tiap fitur yang berat juga diatur preset kualitas (QUALITY.PRESETS: ao, rainDrops, splatMax).
