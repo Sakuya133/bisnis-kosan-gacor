@@ -52,7 +52,7 @@ Kredit**. Klik layar untuk mengunci kursor.
 | `F3` | Panel performa: fps, draw call, segitiga, rincian CPU |
 | `F4` | Tampilan collider (octree statis + pintu) |
 | `G` | Sembunyikan/tampilkan panel debug (lil-gui) |
-| `T` / klik jam | **Panel waktu**: slider 00:00–24:00; Pagi 07:00 · Siang 12:00 · Sore 16:30 · Malam 20:00; kecepatan 0× / 1× / 10×; jeda; tanggal Hari ini · 21 Juni · 21 Desember |
+| `T` / klik jam | **Panel waktu**: slider 00:00–24:00; Pagi 07:00 · Siang 12:00 · Sore 16:30 · Malam 20:00; kecepatan 0× / 1× / 10×; jeda; tanggal Hari ini · 21 Juni · 21 Desember; **cuaca** Cerah · Berawan · Hujan · Badai · Acak |
 | `[` / `]` | Mundur / maju 30 menit |
 | `1`–`4` | Saat kartu **Profil Cahaya Kamar** tampil (muncul sekali per kamar per tur): lompat ke 07:00 / 12:00 / 16:30 / 20:00 |
 | `X` | Tutup kartu profil cahaya / kartu kamar |
@@ -93,6 +93,20 @@ tampilkan FPS, AO) disimpan di `localStorage['kos.settings.v1']`.
   `http://localhost:8000/?room=03&time=16:30`. "Bagikan kamar ini" menyalin link seperti itu.
 - Data kamar: `js/data/rooms_info.json`. Harga, nomor WhatsApp, dll. **masih placeholder**; daftarnya ada di
   `docs/TODO_DATA.md`.
+
+### Cuaca (Step 4)
+
+Pilih cuaca di **panel waktu (T) → Cuaca**: Cerah, Berawan, Hujan, Badai, atau **Acak**.
+- **Transisi:** pergantian cuaca berlangsung 7 detik.
+- **Mode Acak:** cuaca berganti sendiri mengikuti jam permainan (seed tetap, jadi urutannya selalu sama).
+- **Hujan:** hanya turun di luar dan di koridor. Tanah, atap, dan pagar menjadi basah lalu mengering perlahan setelah
+  hujan reda.
+- **Badai:** ada kilat dan guntur. Guntur terdengar tertunda sesuai jarak, yaitu jarak ÷ 343 detik.
+- **Suara:** suara hujan dan guntur baru aktif setelah klik/tombol pertama (aturan browser). Volumenya diatur di
+  **Pengaturan → Volume suara cuaca**.
+
+> Jam sinar dan indeks terang di profil cahaya kamar **selalu dihitung untuk langit cerah**, apa pun cuaca yang
+> sedang tampil. Angka itu adalah potensi sinar pada hari cerah.
 
 ### Mode Pemilik (Step 4)
 
@@ -159,6 +173,7 @@ js/
 ├── render/                  # mergeStatic, zones (culling), quality (preset), shadows
 ├── interact/                # interaction.js (E, crosshair, pintu, saklar), labels.js
 ├── ui/                      # loading, menus, denah (Denah 3D), customPanel, uiState, timeUI (jam, panel waktu, kartu cahaya)
+├── weather/                 # Step 4 F7: cuaca (status & transisi, hujan GPU, awan, kilat, suara WebAudio)
 ├── data/                    # rooms_info.js (tipe & harga kamar), credits.js, lightCopy.js (teks profil cahaya)
 ├── physics/physics.js       # bola
 └── debug/                   # perfProbe (F3), colliderView (F4), layoutOverlay (L), selfTest
@@ -176,7 +191,8 @@ node tools/selftest.mjs                 # semua uji (Step 2 + Step 3: waktu, lan
 node tools/selftest.mjs --groups menus  # satu grup
 node tools/perf.mjs --quality sedang    # fps, render ms, draw call, segitiga per pose
 node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00   # Step 3: 3 pose × 4 jam (keadaan tunak; lihat --cool, --vsync)
-node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp (Step 4)
+node tools/perf.mjs --set cuaca --jam 12:00 --weather hujan       # Step 4 F7: pose Step 3 + halaman depan saat hujan
+node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca (Step 4)
 node tools/plan_shots.mjs out '[{"room":"02","seed":21927,"name":"x"}]'   # gambar planner
 node tools/planner_bench.mjs --seeds 200                                  # benchmark planner di Node
 ```

@@ -228,3 +228,21 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     dijalankan:
     - rata-rata yang diharapkan salah hitung (80 → 78,125);
     - cara menunggu impor asinkron keliru.
+- **Fase F7 (cuaca)**:
+  - **Kode:** AI menulis seluruh modul cuaca (`js/weather/`):
+    - status & transisi, mode acak seeded;
+    - hujan GPU dengan masker atap di vertex shader;
+    - kubah awan dari noise fbm;
+    - material basah clone (dua varian preset);
+    - kilat midpoint displacement;
+    - suara WebAudio prosedural;
+    - hook ke sistem cahaya Step 3.
+  - **Uji:** AI menulis 8 uji unit dan 13 uji in-game. Termasuk uji masker hujan di GPU (render dari atas ke render
+    target) dan uji bahwa pengukur terang tidak terpengaruh cuaca.
+  - **Tuning visual:** angka seperti tutupan awan, gelapnya tanah basah, kekuatan kilatan, dan jarak gambar kilat
+    disetel AI dari screenshot headless. Penilaian rasa visual tetap perlu dicek tim di layar asli.
+  - **Temuan oleh uji:**
+    - uniform `skyScale` ternyata dipakai bersama langit layar & env map, sehingga pengukur terang berubah saat badai.
+      Ketahuan dari uji netralitas, lalu diperbaiki dengan uniform per material;
+    - kilat terpotong far plane (preset hanya 90–400 m). Ketahuan dari screenshot, lalu jarak gambar dihitung ulang.
+  - **Suara:** suara belum didengar langsung oleh AI. Hanya struktur node dan jadwal guntur yang diuji.

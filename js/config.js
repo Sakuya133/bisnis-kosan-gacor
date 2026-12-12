@@ -380,15 +380,15 @@ export const CONFIG = {
                       // Step 3: Rendah mematikan env map, berkas cahaya, dan isi cahaya jendela
                       envMap: false, shafts: false, windowFill: false,
                       // Step 4 (F1): AO 'off' | 'half' (setengah resolusi) | 'full'
-                      ao: 'off' },
+                      ao: 'off', rainDrops: 3000, wetPbr: false },
             sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
                       furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'half' },
+                      ao: 'half', rainDrops: 7000, wetPbr: true },
             tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
                       furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'full' },
+                      ao: 'full', rainDrops: 12000, wetPbr: true },
         },
     },
     // ---------------------------------------------------------------- Step 4 (F1): ambient occlusion (N8AO)
@@ -441,6 +441,51 @@ export const CONFIG = {
     // ---------------------------------------------------------------- Step 4 (F4): penilaian SUS
     SUS: {
         STORAGE_KEY: 'kos.sus.v1',             // respons di perangkat ini (array JSON); rekap & CSV di Mode Pemilik
+    },
+
+    // ---------------------------------------------------------------- Step 4 (F7): cuaca
+    // Analisis matahari & pengukur terang Step 3 (L6) TETAP mengasumsikan langit cerah: selama pengukuran, cuaca
+    // dinetralkan (lihat js/weather/weather.js).
+    WEATHER: {
+        DEFAULT: 'cerah',
+        TRANSITION_S: 7,                       // transisi antar-cuaca (spesifikasi: 5–10 s), smoothstep
+        // Pengali terhadap hasil Step 3 tiap frame (setelah sky.update): sun/hemi/fill/env = intensitas cahaya,
+        // turbidity = tambahan turbiditas langit, grey = kabut & hemisphere ke abu-abu, fog = skala jarak kabut,
+        // exposure = kompensasi adaptasi mata, cloud = tutupan kubah awan, cloudLight = kecerahan awan (mendung gelap),
+        // rain = kepadatan hujan, wet = permukaan basah, lightning = boleh ada kilat
+        STATES: {
+            cerah:   { label: 'Cerah', sun: 1,    hemi: 1,    fill: 1,    env: 1,    turbidity: 0,  grey: 0,    fog: 1,    exposure: 1,    cloud: 0, cloudLight: 1,    rain: 0,   wet: 0, lightning: 0 },
+            berawan: { label: 'Berawan', sun: 0.3,  hemi: 0.82, fill: 0.75, env: 0.8,  turbidity: 5,  grey: 0.35, fog: 0.85, exposure: 1.2,  cloud: 0.72, cloudLight: 1, rain: 0,   wet: 0, lightning: 0 },
+            hujan:   { label: 'Hujan', sun: 0.06, hemi: 0.6,  fill: 0.5,  env: 0.55, turbidity: 9,  grey: 0.65, fog: 0.45, exposure: 1.45, cloud: 0.96, cloudLight: 0.6, rain: 0.7, wet: 1, lightning: 0 },
+            badai:   { label: 'Badai', sun: 0.02, hemi: 0.45, fill: 0.4,  env: 0.4,  turbidity: 11, grey: 0.8,  fog: 0.32, exposure: 1.55, cloud: 1, cloudLight: 0.42,    rain: 1,   wet: 1, lightning: 1 },
+        },
+        // mode acak (seeded): kemendungan = noise nilai 1D yang mulus terhadap waktu permainan (hari × 1440 + menit),
+        // dibagi periode; ambang menentukan cuaca. Sore (14–18) sedikit lebih mendung (hujan sore tropis).
+        RANDOM: { SEED: 7, PERIOD_MIN: 180, THRESHOLDS: [0.42, 0.66, 0.86], AFTERNOON_BIAS: 0.12 },
+        RAIN: {
+            BOX_PLAY: [28, 18, 28],            // kotak hujan mengikuti kamera (m)
+            BOX_VIEW: [46, 26, 46],            // menu utama / denah: berpusat di gedung
+            SPEED: 9.5, LENGTH: 0.55, WIND: [0.18, 0.06], FADE_DIST: 22, OPACITY: 0.55,
+            // jejak gedung yang beratap (kamar + koridor + menara tangga): hujan tidak turun di dalamnya
+            ROOF_PAD: 0.15,
+        },
+        // kubah awan: proyeksi bidang awan (uv = arah.xz / arah.y × SCALE), tekstur noise fbm TEX×TEX yang bisa diulang
+        CLOUDS: { TEX: 256, OCTAVES: 5, PERIOD: 8, SCALE: 0.32, DRIFT: [0.004, 0.0015], BRIGHT: 1.1, STORM_DARK: 0.55 },
+        WET: {
+            // permukaan luar ruangan yang bisa basah (nama mesh); material di-clone (Lambert → Standard basah)
+            TARGETS: ['ext_ground', 'ext_gravel', 'merged_exterior_0', 'merged_exterior_1', 'merged_exterior_2', 'ext_tree_trunk'],
+            DARKEN: 0.42, ROUGHNESS: 0.22, DRY_ROUGHNESS: 0.95, ENV: 0.35, UP_S: 6, DRY_S: 30,
+            SKY_GROUND_DARKEN: 0.5,            // tanah di bawah cakrawala (shader langit) ikut gelap saat basah
+        },
+        LIGHTNING: {
+            MIN_GAP_S: 6, MAX_GAP_S: 16,       // jeda antar-kilat saat badai
+            DIST: [280, 900],                  // jarak sambaran (m): guntur tertunda jarak / 343 s
+            // camera.far per preset hanya 90–400 m: kilat digambar di jarak R ≤ 0,85 × far dengan SUDUT yang sama
+            // seperti sambaran sungguhan sejauh d dari dasar awan CLOUD_BASE m (tinggi gambar = R × CLOUD_BASE / d)
+            CLOUD_BASE: 500, FAR_FRACTION: 0.7, DEPTH: 6, ROUGH: 0.22, BRANCHES: 2, WIDTH_RAD: 0.006,
+            FLASH_HEMI: 2.5, FLASH_SKY: 0.9, FLASH_CLOUD: 2, DAY_DAMP: 0.55, DURATION_S: 0.42,
+        },
+        AUDIO: { RAIN_GAIN: 0.35, THUNDER_GAIN: 0.9, INDOOR_CUTOFF: 900, OUTDOOR_CUTOFF: 7000, SPEED_OF_SOUND: 343 },
     },
 
     ZONES: {

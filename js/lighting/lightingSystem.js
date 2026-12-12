@@ -64,17 +64,24 @@ export function createLightingSystem({ renderer, scene, camera, time, lighting, 
             interior.beginMeasure();
         },
         endMeasure() { override = null; interior.endMeasure(); },
+        // Step 4 (F7): cuaca mengalikan hasil langit cerah (afterSky) & isi cahaya jendela (afterLights) tiap frame;
+        // semua nilai itu diset ulang absolut oleh subsistem di atas, jadi pengali tidak menumpuk
+        hooks: { afterSky: null, afterLights: null },
         update(dt) {
             sky.update(dt);
+            if (sys.hooks.afterSky) sys.hooks.afterSky(dt);
             shadows.update();
             interior.update();
             shafts.update(dt);
+            if (sys.hooks.afterLights) sys.hooks.afterLights(dt);
         },
         // lompat waktu: perbarui semuanya sekarang (dipakai alat ukur & screenshot)
         settle() {
             sky.settle();
+            if (sys.hooks.afterSky) sys.hooks.afterSky(0);
             interior.settle();
             shafts.settle();
+            if (sys.hooks.afterLights) sys.hooks.afterLights(0);
             shadows.refit();
             shadows.update();
             requestShadowUpdate();

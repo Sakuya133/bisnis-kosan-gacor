@@ -6,6 +6,9 @@ import { runRoomTests } from '../data/__tests__.js';
 import { runSusTests } from '../eval/__tests__.js';
 import { fromCSV, toCSV, SUS_ITEMS } from '../eval/sus.js';
 import { validateData, shareLink, STATUS_LIST } from '../data/roomStore.js';
+import { runWeatherTests } from '../weather/__tests__.js';
+import { createWeatherAudio } from '../weather/audio.js';
+import { getSettings, updateSettings } from '../core/settings.js';
 
 // Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
 const nextFrames = (n = 1) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
@@ -639,12 +642,251 @@ async function testSus(kos) {
     return out;
 }
 
+// ---------------------------------------------------------------- F7: cuaca
+async function testWeather(kos) {
+    const out = [];
+    const w = kos.weather;
+    const W = CONFIG.WEATHER;
+    if (!w) { out.push({ name: 'Cuaca dibuat bila FEATURES.weather aktif', pass: !CONFIG.FEATURES.weather, detail: 'tidak ada kos.weather' }); return out; }
+    for (const r of runWeatherTests()) out.push({ ...r, name: `[unit] ${r.name}` });
+    const { scene, renderer, time, menus, lightingSys: sys, lighting, zones } = kos;
+    const saved = { target: w.target, mode: w.mode, minutes: time.minutes, speed: time.speed, vol: getSettings().weatherVolume };
+    const toPlay = () => { if (menus.mode !== 'play') { if (menus.mode === 'denah') menus.exitDenah(); menus.startTour(); } };
+    const pose = async (p) => { toPlay(); kos.setPose(p); await nextFrames(4); };
+    const fresh = (name) => { w.set(name, { instant: true }); w.step(2); sys.update(0); };   // step: kilatan lama selesai
+    time.set({ minutes: 720, speed: 0 });
+    const yard = { x: 2.5, y: 0, z: 5.6, yaw: Math.PI, pitch: 0.1 };
+    const corridor = { x: 2.7, y: 0, z: -8, yaw: -Math.PI / 2, pitch: 0 };
+    await pose(yard);
+    try {
+        // 1. tombol panel waktu & ikon HUD
+        const row = kos.timeUI.panel.querySelector('.tp-weather');
+        const btn = (k) => row.querySelector(`[data-weather="${k}"]`);
+        w.set('cerah', { instant: true });
+        btn('hujan').click();
+        const afterClick = { target: w.target, active: btn('hujan').classList.contains('active'), icon: !kos.timeUI.hud.querySelector('.th-weather').hidden,
+            note: !kos.timeUI.card.querySelector('.lc-weather').hidden, progress: w.progress };
+        btn('cerah').click(); w.step(W.TRANSITION_S + 0.1);
+        const iconHidden = kos.timeUI.hud.querySelector('.th-weather').hidden && kos.timeUI.card.querySelector('.lc-weather').hidden;
+        btn('acak').click();
+        const expect = w.weatherAt(time.date, time.minutes);
+        const acak = { mode: w.mode, target: w.target, expect, active: btn('acak').classList.contains('active') };
+        btn('acak').click();
+        out.push({ name: 'Panel waktu: tombol Cerah/Berawan/Hujan/Badai/Acak, tombol aktif ditandai, ikon cuaca di HUD jam & catatan "langit cerah" di kartu profil cahaya (tersembunyi saat cerah)',
+            pass: row.querySelectorAll('[data-weather]').length === 5 && afterClick.target === 'hujan' && afterClick.active && afterClick.icon && afterClick.note && afterClick.progress === 0
+                && iconHidden && acak.mode === 'acak' && acak.active && acak.target === acak.expect && w.mode === 'manual',
+            detail: `klik Hujan → ${afterClick.target}, ikon ${afterClick.icon ? 'tampil' : 'hilang'}; Acak jam ${time.minutes | 0} → ${acak.target} (harusnya ${acak.expect})` });
+
+        // 2. transisi 5–10 s (smoothstep)
+        fresh('cerah');
+        w.set('badai');
+        const sunAt = [];
+        for (let t = 0; t <= W.TRANSITION_S + 0.5; t += 0.5) { sunAt.push([t, w.params.sun, w.progress]); w.step(0.5); }
+        const mid = sunAt.find(([t]) => Math.abs(t - W.TRANSITION_S / 2) < 0.26);
+        const end = sunAt.find(([, , k]) => k >= 1);
+        out.push({ name: `Transisi cuaca ${W.TRANSITION_S} s (5–10 s): mulus & monoton, separuh jalan di tengah waktu, selesai tepat di akhir`,
+            pass: W.TRANSITION_S >= 5 && W.TRANSITION_S <= 10 && sunAt.every(([, v], i) => i === 0 || v <= sunAt[i - 1][1] + 1e-12)
+                && Math.abs(mid[1] - (1 + W.STATES.badai.sun) / 2) < 0.08 && end && end[0] >= W.TRANSITION_S - 0.5 && end[0] <= W.TRANSITION_S + 0.5,
+            detail: `matahari t=0 ${sunAt[0][1].toFixed(2)} · t=${mid[0]} ${mid[1].toFixed(2)} · selesai t=${end ? end[0] : '—'} s` });
+
+        // 3. pengali sistem cahaya (hasil Step 3 cerah × parameter cuaca, tidak menumpuk antar-frame)
+        fresh('cerah');
+        const clear = { sun: lighting.sun.intensity, hemi: lighting.hemi.intensity, turb: sys.sky.uniforms.turbidity.value, far: scene.fog.far,
+            env: scene.environmentIntensity, skyI: sys.sky.state.intensity, exp: renderer.toneMappingExposure };
+        fresh('badai');
+        sys.update(0); sys.update(0);
+        const B = W.STATES.badai;
+        const storm = { sun: lighting.sun.intensity, hemi: lighting.hemi.intensity, turb: sys.sky.uniforms.turbidity.value, far: scene.fog.far,
+            env: scene.environmentIntensity, skyI: sys.sky.state.intensity, exp: renderer.toneMappingExposure };
+        const rel = (a, b, k) => Math.abs(a - b * k) <= 1e-6 + 1e-4 * Math.abs(b * k);
+        out.push({ name: 'Badai: matahari, hemisphere, env map, intensitas untuk berkas cahaya, jarak kabut & exposure = nilai cerah × pengali; turbiditas naik (3 frame, tidak menumpuk)',
+            pass: rel(storm.sun, clear.sun, B.sun) && rel(storm.hemi, clear.hemi, B.hemi) && rel(storm.env, clear.env, B.env) && rel(storm.skyI, clear.skyI, B.sun)
+                && rel(storm.far, clear.far, B.fog) && Math.abs(storm.turb - clear.turb - B.turbidity) < 1e-6 && rel(storm.exp, clear.exp, B.exposure) && clear.sun > 0,
+            detail: `matahari ${clear.sun.toFixed(2)} → ${storm.sun.toFixed(3)} · hemi ${clear.hemi.toFixed(2)} → ${storm.hemi.toFixed(2)} · turbiditas ${clear.turb.toFixed(1)} → ${storm.turb.toFixed(1)} · kabut ${clear.far} → ${storm.far.toFixed(0)} m` });
+
+        // 4. hujan hanya di luar & koridor; tidak di kamar & denah; menu utama di sekitar gedung
+        fresh('hujan');
+        const vis = {};
+        await pose(yard); sys.update(0); vis.luar = [zones.here.kind, w.rain.mesh.visible];
+        await pose(corridor); sys.update(0); vis.koridor = [zones.here.kind, w.rain.mesh.visible];
+        await pose(roomCenter(kos, '01')); sys.update(0); vis.kamar = [zones.here.kind, w.rain.mesh.visible];
+        menus.openDenah(); await nextFrames(3); sys.update(0); vis.denah = [menus.mode, w.rain.mesh.visible];
+        menus.exitDenah(); menus.openMain(); await nextFrames(3); sys.update(0); vis.menu = [menus.mode, w.rain.mesh.visible];
+        await pose(yard);
+        out.push({ name: 'Hujan tampil di luar & koridor, tidak di kamar & denah; menu utama: hujan di sekitar gedung',
+            pass: vis.luar[0] === 'luar' && vis.luar[1] && vis.koridor[0] === 'koridor' && vis.koridor[1] && vis.kamar[0] === 'kamar' && !vis.kamar[1]
+                && vis.denah[0] === 'denah' && !vis.denah[1] && vis.menu[0] === 'orbit' && vis.menu[1],
+            detail: Object.entries(vis).map(([k, [z, v]]) => `${k} (${z}) ${v ? 'hujan' : '—'}`).join(' · ') });
+
+        // 5. masker atap DI GPU: render tetes hujan saja dari atas (kamera ortografis) ke render target, semua tetes,
+        //    kotak hujan setinggi 0–8 m (di bawah batas atap) → tidak boleh ada piksel hujan di dalam jejak gedung
+        sys.update(0);
+        const R = w.rain, U = R.uniforms, m = U.uMask.value, top = U.uMaskTop.value;
+        const keep = { amount: U.uAmount.value, center: U.uCenter.value.clone(), box: U.uBox.value.clone(), fade: U.uFade.value,
+            wind: U.uWind.value.clone(), len: U.uLen.value, color: U.uColor.value.clone(), op: U.uOpacity.value, count: R.drawCount, vis: R.mesh.visible };
+        const roof = w.roofed;
+        const cx = (roof.min.x + roof.max.x) / 2, cz = (roof.min.z + roof.max.z) / 2;
+        const half = 26, N = 208, px = (2 * half) / N;
+        U.uAmount.value = 1; U.uCenter.value.set(cx, 4, cz); U.uBox.value.set(2 * half, 8, 2 * half); U.uFade.value = 1e4;
+        U.uWind.value.set(2, 0); U.uLen.value = 1; U.uColor.value.setRGB(1, 1, 1); U.uOpacity.value = 1;
+        R.setDrawCount(R.maxDrops); R.mesh.visible = true;
+        const cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, 100);
+        cam.up.set(0, 0, -1); cam.position.set(cx, 60, cz); cam.lookAt(cx, 0, cz); cam.updateMatrixWorld(true);
+        const rt = new THREE.WebGLRenderTarget(N, N);
+        const prevRT = renderer.getRenderTarget(), prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha();
+        const buf = new Uint8Array(N * N * 4);
+        try {
+            renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear();
+            renderer.render(R.mesh, cam);
+            renderer.readRenderTargetPixels(rt, 0, 0, N, N, buf);
+        } finally {
+            renderer.setRenderTarget(prevRT); renderer.setClearColor(prevClear, prevAlpha); rt.dispose();
+            U.uAmount.value = keep.amount; U.uCenter.value.copy(keep.center); U.uBox.value.copy(keep.box); U.uFade.value = keep.fade;
+            U.uWind.value.copy(keep.wind); U.uLen.value = keep.len; U.uColor.value.copy(keep.color); U.uOpacity.value = keep.op;
+            R.setDrawCount(keep.count); R.mesh.visible = keep.vis;
+        }
+        // piksel (i, j dari bawah) → dunia: kanan = +x, atas layar = −z
+        const margin = 1.5;      // ekor tetes (angin) boleh menjorok ±1,3 m dari kepala tetes yang di luar
+        let inside = 0, outside = 0, outsideCells = 0;
+        for (let j = 0; j < N; j++) {
+            for (let i = 0; i < N; i++) {
+                const x = cx - half + (i + 0.5) * px, z = cz + half - (j + 0.5) * px;
+                const lit = buf[(j * N + i) * 4] > 40;
+                let inner = false, near = false;
+                for (let k = 0; k < 2; k++) {
+                    if (top[k] < 8) continue;
+                    if (x > m[k].x + margin && x < m[k].z - margin && z > m[k].y + margin && z < m[k].w - margin) inner = true;
+                    if (x > m[k].x - margin && x < m[k].z + margin && z > m[k].y - margin && z < m[k].w + margin) near = true;
+                }
+                if (inner && lit) inside++;
+                if (!near) { outsideCells++; if (lit) outside++; }
+            }
+        }
+        out.push({ name: 'Masker hujan di GPU (vertex shader): render tetes dari atas → 0 piksel hujan di dalam jejak kamar/koridor/tangga, hujan ada di luar; batas atap ≥ puncak gedung',
+            pass: inside === 0 && outside > outsideCells * 0.05 && top[0] >= roof.max.y && keep.count === kos.quality.preset.rainDrops,
+            detail: `piksel hujan: dalam gedung ${inside}, luar ${outside}/${outsideCells}; batas ${top[0].toFixed(1)} m ≥ ${roof.max.y.toFixed(1)} m; ${keep.count} tetes (preset ${kos.quality.name})` });
+
+        // 6. permukaan basah: clone, asli utuh, lebih gelap & licin, kembali kering (kedua varian preset)
+        const before = w.wetTargets.map((t) => ({ hex: t.dry.color.getHex(), type: t.dry.type, rough: t.dry.roughness }));
+        const P = kos.quality.preset;
+        const wasPbr = P.wetPbr;
+        let darker, lite;
+        try {
+            P.wetPbr = true; fresh('hujan');
+            darker = w.wetTargets.every((t) => t.mesh.material === t.pbr && t.pbr.isMeshStandardMaterial && t.pbr.color.r < t.base.color.r
+                && Math.abs(t.pbr.roughness - W.WET.ROUGHNESS) < 1e-6);
+            P.wetPbr = false; sys.update(0);
+            lite = w.wetTargets.every((t) => t.mesh.material === t.lite && t.lite !== t.dry && t.lite.type === t.dry.type && t.lite.color.r < t.dry.color.r);
+        } finally { P.wetPbr = wasPbr; }
+        fresh('cerah');
+        const dry = w.wetTargets.every((t) => t.mesh.material === t.dry);
+        const untouched = w.wetTargets.every((t, i) => t.dry.color.getHex() === before[i].hex && t.dry.type === before[i].type && t.dry.roughness === before[i].rough);
+        out.push({ name: `Permukaan basah (${w.wetTargets.length} mesh luar): material clone (Sedang/Tinggi: Standard gelap & roughness ${W.WET.ROUGHNESS}; Rendah: clone lebih gelap), material asli tidak berubah, cerah → kering`,
+            pass: w.wetTargets.length >= 4 && darker && lite && dry && untouched,
+            detail: `${w.wetTargets.map((t) => `${t.name} ${t.dry.type.replace('Mesh', '').replace('Material', '')}`).join(', ')} · PBR ${darker} · Rendah ${lite} · kering ${dry} · asli utuh ${untouched}` });
+        out.push({ name: 'Basah naik cepat saat hujan, kering perlahan setelah cerah (tidak langsung kering)',
+            pass: (() => { w.set('hujan', { instant: true }); w.set('cerah'); w.step(W.TRANSITION_S + 0.5); const a = w.wetness; w.step(W.WET.DRY_S); const b = w.wetness; w.step(W.WET.DRY_S * 6); return a > 0.5 && b < a && b > 0.05 && w.wetness === 0; })(),
+            detail: `kering τ = ${W.WET.DRY_S} s, basah τ = ${W.WET.UP_S} s` });
+
+        // 7. kilat: tanpa lampu tambahan, tanpa program shader baru, tanpa update peta bayangan, di dalam far plane
+        w.setPaused(true);
+        fresh('badai');
+        await pose(yard);
+        w.step(2); sys.update(0);
+        kos.postfx.render();
+        const lights0 = countLights(scene), prog0 = renderer.info.programs.length;
+        const shadow0 = kos.shadowRequests();
+        const hemi0 = lighting.hemi.intensity;
+        const s1 = w.strike({ distance: 686, azimuth: 0.4 });
+        w.step(0.02); sys.update(0);
+        const hemiFlash = lighting.hemi.intensity;
+        const bolt = w.bolt.mesh;
+        const pos = bolt.geometry.attributes.position, nv = bolt.geometry.drawRange.count;
+        const camInv = kos.camera.matrixWorldInverse, q = new THREE.Vector3();
+        let maxDepth = 0;
+        for (let i = 0; i < nv; i++) { q.fromBufferAttribute(pos, i).applyMatrix4(camInv); maxDepth = Math.max(maxDepth, -q.z); }
+        const visibleDuring = bolt.visible && bolt.material.opacity > 0.5;
+        kos.postfx.render();
+        await nextFrames(3);
+        w.step(1); sys.update(0);
+        w.setPaused(false);
+        kos.postfx.render();
+        const lights1 = countLights(scene), prog1 = renderer.info.programs.length, shadow1 = kos.shadowRequests();
+        out.push({ name: 'Kilat (midpoint displacement): tanpa lampu tambahan, tanpa shader baru, tanpa update peta bayangan; hemisphere berkedip; pita di dalam far plane',
+            pass: JSON.stringify(lights0) === JSON.stringify(lights1) && prog0 === prog1 && shadow1 === shadow0 && hemiFlash > hemi0 * 1.5
+                && visibleDuring && !bolt.visible && maxDepth > 1 && maxDepth < kos.camera.far && s1.points === 2 ** W.LIGHTNING.DEPTH + 1,
+            detail: `lampu ${JSON.stringify(lights1)} · program ${prog0}→${prog1} · update bayangan ${shadow0}→${shadow1} · hemi ×${(hemiFlash / hemi0).toFixed(2)} · kedalaman maks ${maxDepth.toFixed(0)} m < far ${kos.camera.far}` });
+        out.push({ name: 'Guntur dijadwalkan jarak / 343 s setelah kilat (686 m → 2 s); kilat digambar dengan sudut sambaran sungguhan',
+            pass: Math.abs(s1.thunderDelay - 2) < 1e-9 && s1.distance === 686 && s1.renderDistance <= kos.camera.far && Math.abs(s1.angleDeg - Math.atan(W.LIGHTNING.CLOUD_BASE / 686) * 180 / Math.PI) < 0.1,
+            detail: `tunda ${s1.thunderDelay.toFixed(3)} s · digambar ${s1.renderDistance} m, sudut ${s1.angleDeg}°` });
+
+        // 8. semua cuaca: jumlah lampu & program shader tetap (material basah & objek cuaca sudah dikompilasi saat muat)
+        const progs = [];
+        const lightsAll = [];
+        for (const k of ['cerah', 'berawan', 'hujan', 'badai', 'cerah']) {
+            fresh(k);
+            for (const p of [yard, corridor]) { await pose(p); kos.postfx.render(); }
+            progs.push(renderer.info.programs.length);
+            lightsAll.push(JSON.stringify(countLights(scene)));
+        }
+        out.push({ name: 'Ganti cuaca tidak menambah lampu maupun program shader (tanpa kompilasi saat bermain)',
+            pass: progs.every((x) => x === progs[0]) && lightsAll.every((x) => x === lightsAll[0]),
+            detail: `program: ${progs.join(' → ')} · lampu ${lightsAll[0]}` });
+
+        // 9. pengukur terang L6: cuaca dinetralkan (analisis mengasumsikan langit cerah)
+        fresh('cerah');
+        const mc = sys.meter.measureOnce('01', 600);
+        fresh('badai');
+        const mb = sys.meter.measureOnce('01', 600);
+        sys.update(0);
+        const restored = w.rain.mesh.visible && w.wetTargets.every((t) => t.mesh.material === t.pbr);
+        out.push({ name: 'Pengukur terang (L6) saat badai = saat cerah: cuaca dinetralkan selama pengukuran, lalu kembali',
+            pass: Math.abs(mc.luma - mb.luma) < 1e-6 && mc.index === mb.index && restored,
+            detail: `kamar 01 10:00 cerah ${mc.luma} / badai ${mb.luma} (indeks ${mb.index}); setelahnya hujan & basah kembali ${restored}` });
+
+        // 10. suara: AudioContext baru dibuat setelah gesture, guntur tertunda, slider volume
+        const au = createWeatherAudio({ A: W.AUDIO });
+        const beforeGesture = au.ctx === null;
+        window.dispatchEvent(new PointerEvent('pointerdown'));
+        const ctx = au.ctx;
+        let audioOk = false, detail = 'AudioContext tidak tersedia';
+        if (ctx) {
+            au.update({ rain: 1, indoor: true, volume: 0.5 });
+            const th = au.thunder(343);
+            audioOk = th.delay === 1 && Math.abs(th.at - (ctx.currentTime + 1)) < 0.1 && !!au.nodes.rain && au.state.created;
+            detail = `sebelum gesture: ${beforeGesture ? 'belum ada' : 'ADA'} · sesudah: ${ctx.state} · guntur 343 m mulai +${(th.at - ctx.currentTime).toFixed(2)} s`;
+            ctx.close();
+        }
+        out.push({ name: 'Suara hujan/guntur WebAudio: AudioContext dibuat setelah gesture pertama, guntur dijadwalkan +jarak/343 s',
+            pass: beforeGesture && audioOk, detail });
+        const slider = document.querySelector('[data-set="weatherVolume"]');
+        let volOk = false;
+        if (slider) {
+            slider.value = '25'; slider.dispatchEvent(new Event('input', { bubbles: true }));
+            volOk = getSettings().weatherVolume === 25;
+        }
+        out.push({ name: 'Pengaturan: slider "Volume suara cuaca" tersimpan di settings', pass: volOk,
+            detail: slider ? `nilai ${getSettings().weatherVolume}` : 'slider tidak ada' });
+    } finally {
+        updateSettings({ weatherVolume: saved.vol });
+        w.setPaused(false);
+        if (saved.mode === 'acak') w.setMode('acak'); else w.set(saved.target, { instant: true });
+        w.step(W.WET.DRY_S * 8);
+        time.set({ minutes: saved.minutes, speed: saved.speed });
+        toPlay();
+        kos.player.respawn();
+        sys.settle();
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
     booking: (kos) => testBooking(kos),
     admin: (kos) => testAdmin(kos),
     sus: (kos) => testSus(kos),
+    cuaca: (kos) => testWeather(kos),
 };
 
 export { nextFrames };

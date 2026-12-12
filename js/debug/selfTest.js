@@ -1528,13 +1528,19 @@ async function testSky(kos) {
             detail: `update ${n0}→${n1}→${n2}→${n3}→${n4}, tekstur sama ${same}, biaya terakhir ${sky.lastEnvMs.toFixed(2)} ms CPU` });
     }
 
-    // 5. langit digambar terakhir di antara objek opak, tanpa tulis kedalaman; bintang/bulan sesudahnya
+    // 5. langit digambar terakhir di antara objek opak, tanpa tulis kedalaman; bintang/bulan sesudahnya.
+    //    Step 4 (F7): lapisan langit lain di far plane (userData.skyLayer, mis. kubah awan) digambar SESUDAH langit.
     {
         let maxOther = -Infinity;
-        scene.traverse((o) => { if ((o.isMesh || o.isPoints) && o !== sky.sky && o !== sky.stars && o !== sky.moon && o.material && !o.material.transparent) maxOther = Math.max(maxOther, o.renderOrder); });
-        const pass = sky.sky.renderOrder > maxOther && sky.sky.material.depthWrite === false && sky.stars.renderOrder > sky.sky.renderOrder && sky.moon.renderOrder > sky.stars.renderOrder;
-        out.push({ name: 'Langit (z = far plane) digambar terakhir di antara objek opak, tanpa depthWrite; bintang & bulan sesudahnya', pass,
-            detail: `renderOrder langit ${sky.sky.renderOrder}, opak lain maks ${maxOther}` });
+        const layers = [];
+        scene.traverse((o) => {
+            if (!(o.isMesh || o.isPoints) || o === sky.sky || o === sky.stars || o === sky.moon || !o.material || o.material.transparent) return;
+            if (o.userData.skyLayer) layers.push(o); else maxOther = Math.max(maxOther, o.renderOrder);
+        });
+        const layersOk = layers.every((o) => o.renderOrder > sky.sky.renderOrder && o.material.depthWrite === false);
+        const pass = sky.sky.renderOrder > maxOther && sky.sky.material.depthWrite === false && sky.stars.renderOrder > sky.sky.renderOrder && sky.moon.renderOrder > sky.stars.renderOrder && layersOk;
+        out.push({ name: 'Langit (z = far plane) digambar terakhir di antara objek opak, tanpa depthWrite; bintang & bulan sesudahnya; lapisan langit (awan) sesudah langit', pass,
+            detail: `renderOrder langit ${sky.sky.renderOrder}, opak lain maks ${maxOther}${layers.length ? `; lapisan langit ${layers.map((o) => `${o.name} ${o.renderOrder}`).join(', ')}` : ''}` });
     }
 
     // 6. adaptasi mata: dari halaman masuk kamar siang → exposure naik ke target dalam ±1 s; keluar → turun

@@ -42,6 +42,7 @@ import { loadRoomStore, parseDeepLink } from './data/roomStore.js';
 import { createRoomCard } from './ui/roomCard.js';
 import { createOwnerPanel } from './ui/ownerPanel.js';
 import { createSusForm } from './ui/susForm.js';
+import { createWeather } from './weather/weather.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -76,6 +77,7 @@ let roomStore = null;
 let roomCard = null;
 let ownerPanel = null;
 let susForm = null;
+let weather = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -280,6 +282,12 @@ const status = (s) => loading.stage(s);
         if (roomStore && CONFIG.FEATURES.admin) ownerPanel = createOwnerPanel({ store: roomStore, menus, testMode: TEST_MODE });
         // Step 4 (F4): kuesioner SUS (menu "Beri Penilaian") + tab rekap di Mode Pemilik
         if (CONFIG.FEATURES.sus) susForm = createSusForm({ menus, ownerPanel, testMode: TEST_MODE });
+        // Step 4 (F7): cuaca (hook ke sistem cahaya, tombol di panel waktu). Sebelum warmup AO & denah: shader hujan,
+        // awan, kilat & material basah ikut disiapkan untuk semua varian render
+        if (CONFIG.FEATURES.weather) {
+            weather = createWeather({ renderer, scene, camera, time, sys: lightingSys, lighting, world, zones, quality, menus, timeUI, testMode: TEST_MODE });
+            console.log(`[main] Cuaca siap: ${weather.wetTargets.length} permukaan bisa basah, shader ${weather.compileMs.toFixed(0)} ms.`);
+        }
         const aw = ao.warmup();
         if (aw) console.log(`[main] Shader AO (render target) disiapkan: ${aw.programs} program, ${aw.ms.toFixed(0)} ms.`);
         const warm = menus.denah.warmup();
@@ -290,7 +298,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -376,6 +384,7 @@ function animate() {
     if (colliderView) colliderView.update(rawDelta);
     if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
     if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
+    if (weather) weather.update(rawDelta);       // cuaca: transisi, hujan, kilat (sebelum hook sistem cahaya)
     if (lightingSys) lightingSys.update(rawDelta);
     if (quality) quality.update(frameDelta);
     if (layoutOverlay) layoutOverlay.update(rawDelta);

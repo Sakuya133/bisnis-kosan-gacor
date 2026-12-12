@@ -100,12 +100,14 @@ export function createMenus(ctx) {
                     <input type="range" data-set="sensitivity" min="${M.SENS_MIN}" max="${M.SENS_MAX}" step="${M.SENS_STEP}"><output data-out="sensitivity"></output></label>
                 <label class="mn-row mn-check"><span>Head-bob (first person)</span><input type="checkbox" data-set="headBob"></label>
                 <label class="mn-row mn-check"><span>Tampilkan FPS</span><input type="checkbox" data-set="showFps"></label>
-                <div class="mn-sub">Pencahayaan &amp; waktu</div>
+                <div class="mn-sub">Pencahayaan, waktu &amp; cuaca</div>
                 <label class="mn-row mn-check"><span>Berkas cahaya matahari</span><input type="checkbox" data-set="shafts"></label>
                 <label class="mn-row mn-check" title="env map: pantulan & cahaya sekitar dari langit"><span>Pantulan langit</span><input type="checkbox" data-set="envMap"></label>
                 <label class="mn-row mn-check" title="bayangan halus di sudut & sela perabot (N8AO)"><span>Ambient occlusion (AO)</span><input type="checkbox" data-set="ao"></label>
                 <label class="mn-row"><span>Kualitas bayangan</span>
                     <select data-set="shadowMap"><option value="0">Ikut preset</option><option value="1024">1024</option><option value="2048">2048</option></select></label>
+                ${CONFIG.FEATURES.weather ? `<label class="mn-row"><span>Volume suara cuaca</span>
+                    <input type="range" data-set="weatherVolume" min="0" max="100" step="5"><output data-out="weatherVolume"></output></label>` : ''}
                 <label class="mn-row"><span>Kecepatan waktu awal</span>
                     <select data-set="timeSpeed">${CONFIG.LIGHTING.TIME.SPEEDS.map((s) => `<option value="${s}">${s === 0 ? '0× (berhenti)' : `${s}×`}</option>`).join('')}</select></label>
                 <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, AO, dan isi cahaya jendela.</div>
@@ -251,7 +253,7 @@ export function createMenus(ctx) {
     function resetDefaults() {
         const d = SETTINGS_DEFAULTS;
         updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps,
-            shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed, ao: d.ao });
+            shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed, ao: d.ao, weatherVolume: d.weatherVolume });
         if (quality.name !== d.quality) quality.apply(d.quality);
         syncSettings();
     }
@@ -292,6 +294,7 @@ export function createMenus(ctx) {
         root.querySelector('[data-note="lighting"]').hidden = P.shafts !== false;
         $out('fov').textContent = `${Math.round(s.fov)}°`;
         $out('sensitivity').textContent = `${(+s.sensitivity).toFixed(2).replace('.', ',')}×`;
+        if ($set('weatherVolume')) { $set('weatherVolume').value = s.weatherVolume; $out('weatherVolume').textContent = `${Math.round(s.weatherVolume)} %`; }
         const ctxAA = !!(renderer.getContextAttributes() || {}).antialias;
         const note = root.querySelector('[data-note="quality"]');
         const want = !!quality.preset.antialias;
@@ -300,7 +303,7 @@ export function createMenus(ctx) {
     }
     root.addEventListener('input', (e) => {
         const k = e.target.dataset && e.target.dataset.set;
-        if (k === 'fov' || k === 'sensitivity') { updateSettings({ [k]: +e.target.value }); syncSettings(); }
+        if (k === 'fov' || k === 'sensitivity' || k === 'weatherVolume') { updateSettings({ [k]: +e.target.value }); syncSettings(); }
     });
     root.addEventListener('change', (e) => {
         const k = e.target.dataset && e.target.dataset.set;

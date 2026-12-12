@@ -18,6 +18,8 @@ const DEFAULTS = {
     timeSpeed: CONFIG.LIGHTING.TIME.DEFAULT_SPEED,   // kecepatan waktu saat mulai: 0 / 1 / 10
     // Step 4 (F1)
     ao: true,                                   // ambient occlusion (preset Rendah selalu mati)
+    // Step 4 (F7)
+    weatherVolume: 60,                          // volume suara hujan & guntur (0–100)
 };
 
 let _s = null;

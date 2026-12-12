@@ -42,7 +42,8 @@ function makeSkyMaterial(uniforms, sunDisc) {
     frag = 'uniform float skyScale;\nuniform float sunDisc;\nuniform vec3 nightZenith;\nuniform vec3 nightHorizon;\nuniform float nightAmount;\nuniform vec3 belowColor;\nuniform vec3 groundColor;\nuniform float belowAmount;\n' + frag;
     return new THREE.ShaderMaterial({
         name: sunDisc ? 'KosSky' : 'KosSkyEnv',
-        uniforms: { ...uniforms, sunDisc: { value: sunDisc }, belowAmount: { value: sunDisc } },
+        // skyScale per material (Step 4 F7: cuaca meredupkan langit layar saja; env map tetap langit cerah)
+        uniforms: { ...uniforms, sunDisc: { value: sunDisc }, belowAmount: { value: sunDisc }, skyScale: { value: uniforms.skyScale.value } },
         vertexShader: S.vertexShader,
         fragmentShader: frag,
         side: THREE.BackSide,

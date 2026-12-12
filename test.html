@@ -35,9 +35,10 @@
         import { runTimeTests, runSkyMathTests } from './js/lighting/__tests__.js';
         import { runRoomTests } from './js/data/__tests__.js';
         import { runSusTests } from './js/eval/__tests__.js';
+        import { runWeatherTests } from './js/weather/__tests__.js';
         const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const t0 = performance.now();
-        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests(), ...runSusTests()];
+        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests(), ...runSusTests(), ...runWeatherTests()];
         const ms = performance.now() - t0;
         const passed = res.filter((r) => r.pass).length;
         window.__testResults = { passed, total: res.length, ms, results: res };

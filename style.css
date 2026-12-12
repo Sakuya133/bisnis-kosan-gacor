@@ -393,6 +393,25 @@ body[data-mode="denah"] #time-hud { top: 64px; }
 .tp-card button.active { border-color: var(--primary-color); color: var(--primary-color); font-weight: 700; }
 .tp-foot { margin-top: 4px; font-size: 11.5px; opacity: 0.6; }
 
+/* ---------------------------------------------------------------- Step 4 (F7): cuaca */
+.tp-weather button { display: inline-flex; align-items: center; gap: 5px; }
+.tp-weather button svg, #time-hud .th-weather svg { width: 16px; height: 16px; display: block; }
+#time-hud .th-weather { width: 18px; height: 18px; align-self: center; }
+#time-hud .th-weather[hidden] { display: none; }
+#time-hud .th-weather svg { width: 18px; height: 18px; }
+.tp-weather svg .wc { fill: #cfd8e3; }
+.tp-weather svg .ws { fill: #ffd25a; }
+.tp-weather svg .wsr { stroke: #ffd25a; stroke-width: 2; stroke-linecap: round; fill: none; }
+.tp-weather svg .wr { stroke: #7fb3ff; stroke-width: 1.8; stroke-linecap: round; fill: none; }
+.tp-weather svg .wb { fill: #ffd25a; }
+#time-hud .th-weather .wc { fill: #cfd8e3; }
+#time-hud .th-weather .ws { fill: #ffd25a; }
+#time-hud .th-weather .wsr { stroke: #ffd25a; stroke-width: 2; stroke-linecap: round; fill: none; }
+#time-hud .th-weather .wr { stroke: #7fb3ff; stroke-width: 1.8; stroke-linecap: round; fill: none; }
+#time-hud .th-weather .wb { fill: #ffd25a; }
+#light-card .lc-weather { margin: 6px 0 2px; font-size: 12px; color: #9fc3ff; }
+#light-card .lc-weather[hidden] { display: none; }
+
 /* kiri atas: kanan atas dipakai jam + panel debug, kanan bawah dipakai popup info perabot */
 #light-card { position: fixed; left: 12px; top: 64px; z-index: 250; width: min(372px, 92vw); padding: 12px 14px 10px; }
 #light-card[hidden] { display: none; }

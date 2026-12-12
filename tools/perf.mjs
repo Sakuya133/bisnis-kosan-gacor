@@ -6,10 +6,12 @@
 //   --jam 07:00,12:00,16:30,20:00   (Step 3) ukur tiap pose di jam-jam itu lewat window.__kos.time; tanpa sistem waktu
 //                                    (sebelum Fase L1) tiap pose diukur sekali dan kolom jam diberi tanda "—".
 //   --set step3                      pose Step 3: koridor-spawn, kamar-01, denah-lt1
+//   --set cuaca                      (Step 4 F7) pose Step 3 + halaman-depan; pakai bersama --weather
 //   --vsync                          frame dipacu 60 Hz (seperti jendela) — bawaan tanpa vsync, frame secepat mungkin
 //   --cool 10000                     jeda (ms) antara burst render-ms dan jendela fps berikutnya (Step 3 L8; clock GPU)
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
 // --init menjalankan JS sebelum halaman dimuat (mis. localStorage kustomisasi kamar 'kos.custom.v1').
+// --weather cerah|berawan|hujan|badai (Step 4 F7): set cuaca seketika setelah halaman siap (permukaan basah penuh).
 // Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
 // Untuk tiap pose: fps rAF rata-rata (tanpa --vsync: frame berurutan tanpa batas; dengan --vsync: maks 60), waktu render+gl.finish (ms),
 // draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
@@ -24,6 +26,7 @@ const LABEL = opt('--label', 'run');
 const GPU = !argv.includes('--nogpu');
 const QUALITY = opt('--quality', null);
 const INIT = opt('--init', null);          // JS yang dijalankan sebelum halaman dimuat (mis. isi localStorage)
+const WEATHER = opt('--weather', null);    // Step 4 (F7): cuaca selama pengukuran
 // Pose dalam koordinat KIT (sebelum ARCH.SCALE). x/z dikali skala arsitektur halaman (window.__kos.archScale),
 // jadi "kamar-02" tetap di tengah kamar 02 sebelum dan sesudah Fase C.
 const SETS = {
@@ -36,6 +39,13 @@ const SETS = {
         { name: 'koridor-spawn', x: 2.0, y: 0, z: 2.4, yaw: 0 },
         { name: 'kamar-01', x: 0.0, y: 0, z: 0.0, yaw: 0 },
         { name: 'denah-lt1', menu: 'denah', floor: 1 },
+    ],
+    // Step 4 (F7): pose Step 3 + halaman depan (hujan paling banyak terlihat)
+    cuaca: [
+        { name: 'koridor-spawn', x: 2.0, y: 0, z: 2.4, yaw: 0 },
+        { name: 'kamar-01', x: 0.0, y: 0, z: 0.0, yaw: 0 },
+        { name: 'denah-lt1', menu: 'denah', floor: 1 },
+        { name: 'halaman-depan', x: 1.5, y: 0, z: 4.6, yaw: 0 },
     ],
 };
 const POSES = JSON.parse(opt('--poses', 'null')) || SETS[opt('--set', 'step2')] || SETS.step2;
@@ -75,6 +85,11 @@ const t0 = Date.now();
 await page.waitFor(`(() => { if (window.__kos && window.__kos.ready) return true; const ls = document.getElementById('loading-screen'); return !window.__kos && ls && ls.style.display === 'none'; })()`, 180000, 250);
 const loadMs = Date.now() - t0;
 await page.eval(`(() => { const q = window.__kos && window.__kos.quality; if (q) q.setDynamic(false); return true; })()`);
+if (WEATHER) {
+    const ok = await page.eval(`(() => { const w = window.__kos && window.__kos.weather; if (!w) return false;
+      w.set(${JSON.stringify(WEATHER)}, { instant: true }); w.step(120); return w.target; })()`);
+    if (ok !== WEATHER) { console.error(`--weather ${WEATHER}: cuaca tidak tersedia (${ok})`); process.exit(2); }
+}
 await page.eval(`window.__drv = ${DRIVER}; true`);
 const gpuName = await page.eval(`(async () => { const d = await window.__drv; const gl = d && d.renderer && d.renderer.getContext(); const e = gl && gl.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : (gl ? gl.getParameter(gl.RENDERER) : '?'); })()`);
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });

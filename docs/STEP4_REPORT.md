@@ -441,3 +441,182 @@ kegunaan.
 | denah-lt1 | 54,0 fps · 414 dc | 53,5 fps · 414 dc |
 
 Kuesioner dan rekap hanya DOM, jadi draw call tidak berubah. Selisih fps berada dalam derau pengukuran headless.
+
+## Fase F7 — Cuaca — PASS
+
+Urutan kerja: F0 → F4 → **F7** → F5 → F8 → F6 → F9. F7 didahulukan karena tur sinematik F5 memakai "hujan di akhir".
+
+> **Asumsi langit cerah.** Analisis matahari Step 3 (jam sinar langsung per kamar, L6) dan pengukur terang (indeks
+> relatif, L6) **selalu dihitung untuk langit cerah**. Cuaca hanya mengubah tampilan. Selama pengukuran, cuaca
+> dinetralkan: hujan, awan, dan kilat disembunyikan, permukaan kembali kering, langit dan kabut kembali cerah. Ini
+> diuji: kamar 01 pukul 10:00 saat badai menghasilkan luma 0,6861, sama dengan saat cerah. Kartu profil cahaya kamar
+> menampilkan catatan ini selama cuaca bukan Cerah. Jadi angka jam sinar adalah **potensi** sinar pada hari cerah,
+> bukan prakiraan hari hujan.
+
+### Status cuaca & transisi (`js/weather/weather.js`, angka di `CONFIG.WEATHER`)
+
+| Cuaca | Matahari | Hemisphere | Turbiditas | Kabut (jarak) | Awan | Hujan | Basah | Kilat |
+|---|---|---|---|---|---|---|---|---|
+| Cerah | ×1 | ×1 | +0 | ×1 | 0 | 0 | 0 | — |
+| Berawan | ×0,3 | ×0,82 | +5 | ×0,85 | 0,72 | 0 | 0 | — |
+| Hujan | ×0,06 | ×0,6 | +9 | ×0,45 | 0,96 | 0,7 | 1 | — |
+| Badai | ×0,02 | ×0,45 | +11 | ×0,32 | 1 | 1 | 1 | ya |
+
+- **Transisi 7 s** (spesifikasi 5–10 s). Semua parameter diinterpolasi smoothstep.
+- **Permukaan basah** punya dinamika sendiri: basah cepat (τ 6 s), kering lambat (τ 30 s). Setelah hujan reda, tanah
+  masih basah sebentar.
+- **Pilihan manual** ada di panel waktu (T): baris **Cuaca** berisi Cerah / Berawan / Hujan / Badai / **Acak**. HUD jam
+  menampilkan ikon cuaca bila bukan Cerah.
+- **Mode acak (seeded):**
+  - kemendungan = noise nilai 1D yang mulus terhadap waktu permainan absolut (hari × 1440 + menit), periode 180 menit,
+    seed 7;
+  - sore (14–18) sedikit lebih mendung, meniru hujan sore tropis;
+  - ambang 0,42 / 0,66 / 0,86 memilih cuacanya.
+  - Hasil 14 hari: cerah 31%, berawan 32%, hujan 25%, badai 12%, sekitar 10 pergantian per hari permainan. Seed sama
+    → urutan sama.
+
+### Integrasi dengan pencahayaan Step 3
+
+- **Dua hook di `lightingSystem.update`:**
+  - `afterSky`: dipanggil setelah `sky.update`, sebelum bayangan, interior, dan berkas cahaya;
+  - `afterLights`: dipanggil setelah interior dan berkas cahaya.
+- `sky.update` menghitung langit **cerah** tiap frame. `afterSky` lalu mengalikan hasilnya:
+  - matahari & `sky.state.intensity`, sehingga berkas cahaya L5 ikut padam;
+  - hemisphere: intensitas, dan warna digeser ke abu-abu;
+  - turbiditas, kecerahan langit layar, dan cakram matahari;
+  - warna dan jarak kabut;
+  - `scene.environmentIntensity` dan exposure (kompensasi adaptasi mata).
+- `afterLights` meredupkan isi cahaya jendela (RectAreaLight L4).
+- Semua nilai itu diset ulang secara absolut oleh Step 3 tiap frame. Akibatnya pengali tidak menumpuk (diuji 3 frame
+  berturut-turut).
+- **Satu temuan saat uji:** `skyScale` tadinya uniform bersama antara langit layar dan langit env map. Env map dirender
+  di dalam `sky.update`, sebelum hook berjalan, sehingga ikut gelap saat badai dan mengubah hasil pengukur terang
+  (0,6601 vs 0,6861). Sekarang langit layar punya uniform `skyScale` sendiri. Env map selalu dari langit cerah dan
+  intensitasnya diskalakan lewat `environmentIntensity`.
+- Jumlah lampu tetap (aturan #4): 1 hemisphere, 1 directional, 4 point, 2 RectAreaLight, sebelum dan sesudah semua
+  cuaca serta kilat.
+
+### Hujan GPU (`js/weather/rain.js`)
+
+- **Satu `LineSegments`** (2 verteks per tetes), satu draw call, tanpa kerja CPU per tetes. Jumlah tetes per preset:
+  Rendah 3.000, Sedang 7.000, Tinggi 12.000 (`drawRange`).
+- **Posisi dihitung di vertex shader:** `pojok + mod(posisi_awal × kotak + arah × kecepatan × waktu − pojok, kotak)`.
+  Tetes terikat ke dunia, tetapi kotak 28×18×28 m selalu mengelilingi kamera. Di menu utama, kotak 46×26×46 m
+  berpusat di gedung.
+- **Masker atap di shader:** tetes di dalam jejak kamar + koridor atau menara tangga, di bawah puncak atap (8,5 m >
+  atap 7,9 m), diciutkan ke luar clip space. Begitu pula tetes di bawah tanah.
+- Kepadatan diatur dengan `aRand < uAmount`, tanpa mengubah buffer. Tetes memudar sesuai jarak, dan warnanya ikut
+  cahaya langit supaya tidak menyala di malam hari.
+- Hujan tampil **hanya di luar dan koridor** (zona `luar`/`koridor`), tidak di kamar dan denah.
+
+### Awan, permukaan basah, kilat, suara
+
+- **Kubah awan** (`clouds.js`):
+  - **Tekstur:** fbm 256² dari CanvasTexture, bisa diulang di kedua sumbu, dibuat sekali saat muat.
+  - **Pemetaan:** dipetakan sebagai bidang awan, `uv = arah.xz / arah.y`. Hasilnya perspektif lapisan awan yang
+    menyempit ke cakrawala, tanpa titik kusut di zenit.
+  - **Urutan gambar:** kedalaman di far plane seperti langit Step 3, digambar sesudah langit.
+  - **Warna:** warna cakrawala Step 3, jadi ikut jam (siang abu-biru, senja jingga, malam gelap). Bagian tebal gelap
+    saat badai.
+  - Bintang, bulan, dan cakram matahari diredupkan sesuai tutupan awan.
+- **Permukaan basah**, dengan material **clone** (aturan #3). Target: tanah, kerikil, pagar, tanaman/pohon, atap, dan
+  batang pohon:
+  - **Sedang/Tinggi:** `MeshStandardMaterial` milik cuaca, warna × 0,58, roughness 0,22, pantulan langit 0,35;
+  - **Rendah:** clone Lambert asli yang hanya digelapkan (tanpa biaya PBR).
+  - Material asli tidak pernah diubah atau di-dispose, dan saat kering mesh memakai material aslinya lagi.
+  - Tanah di bawah cakrawala (shader langit) ikut digelapkan.
+  - Kedua material basah dipegang dummy tak terlihat, sehingga ikut `renderer.compile` dan warmup AO/denah. Berganti
+    cuaca tidak memicu kompilasi shader: program tetap 155 di semua cuaca.
+- **Kilat** (`lightning.js`, buatan sendiri):
+  - **Bentuk:** midpoint displacement. Ruas dibagi dua 6 kali (65 titik). Titik tengah digeser tegak lurus ruas sejauh
+    acak ± panjang × 0,22, dengan amplitudo setengahnya di tiap tingkat, ditambah 2 cabang.
+  - **Gambar:** pita menghadap kamera, aditif, tanpa kabut, buffer dialokasikan sekali.
+  - **Kilatan:** pola kedip 0,42 s. Hanya menaikkan intensitas hemisphere yang sudah ada (lebih lemah di siang hari),
+    kecerahan langit, dan awan. **Tanpa lampu tambahan dan tanpa update peta bayangan** (diuji: penghitung update
+    bayangan tetap).
+  - `camera.far` per preset hanya 90 / 200 / 400 m. Sambaran sejauh d (280–900 m) digambar pada jarak R ≤ 0,7 × far
+    dengan **sudut yang sama** seperti sambaran sungguhan dari dasar awan 500 m.
+- **Suara** (`audio.js`, WebAudio prosedural, tanpa berkas audio):
+  - **Hujan:** noise putih → highpass 400 Hz → lowpass 7 kHz di luar, 900 Hz di dalam kamar (teredam dinding).
+  - **Guntur:** noise coklat → lowpass → amplop, **dijadwalkan d / 343 s** setelah kilat. Contoh: 686 m → 2 s.
+  - `AudioContext` baru dibuat setelah gesture pertama (pointerdown/keydown/touchstart).
+  - Volume diatur di Pengaturan → **Volume suara cuaca** (0–100%).
+
+### Bukti visual (`docs/img/f7_*.png`, Sedang, 15:00 kecuali disebut lain)
+
+| | |
+|---|---|
+| ![Cerah](img/f7_cerah.png) | ![Berawan](img/f7_berawan.png) |
+| ![Hujan, tanah basah](img/f7_hujan.png) | ![Badai](img/f7_badai.png) |
+| ![Kilat siang](img/f7_kilat_siang.png) | ![Kilat malam 20:00](img/f7_kilat_malam.png) |
+| ![Koridor lantai 2 saat hujan](img/f7_koridor_hujan.png) | ![Menu utama saat hujan](img/f7_menu_hujan.png) |
+
+Panel waktu dengan baris Cuaca: `img/f7_panel.png`.
+
+### Uji
+
+- **`test.html`: 8 uji cuaca baru** (murni), total **36/36**:
+  1. konfigurasi (cerah = netral, transisi 5–10 s);
+  2. smoothstep & lerp;
+  3. mode acak deterministik, keempat cuaca muncul, ≤ 12 pergantian per hari;
+  4. waktu absolut & kemendungan mulus;
+  5. noise awan berperiode di x dan y;
+  6. midpoint displacement: 65 titik, ujung tetap, deterministik, simpangan terbatas;
+  7. pola kilatan;
+  8. guntur = jarak / 343.
+- **Grup `cuaca` di selftest** (13 uji in-game + 8 unit):
+  1. tombol panel waktu, ikon HUD, dan catatan kartu cahaya;
+  2. transisi 7 s mulus & monoton;
+  3. pengali badai terhadap nilai cerah;
+  4. hujan di luar/koridor/menu, tidak di kamar/denah;
+  5. **masker atap di GPU**: tetes saja dirender dari atas ke render target → 0 piksel hujan di dalam jejak gedung,
+     23.799 piksel di luar;
+  6. material basah (dua varian), material asli utuh, kembali kering;
+  7. basah cepat / kering lambat;
+  8. kilat tanpa lampu, shader, maupun update bayangan baru; hemisphere ×2,13; pita di dalam far plane;
+  9. guntur 686 m → 2 s;
+  10. ganti cuaca tanpa program shader baru (155 → 155);
+  11. pengukur terang badai = cerah;
+  12. AudioContext baru ada setelah gesture;
+  13. slider volume.
+- Uji Step 3 `langit` diperluas: lapisan langit (awan, `userData.skyLayer`) harus digambar sesudah langit, tanpa
+  depthWrite.
+
+**Hasil:**
+- selftest **231/231**;
+- `test.html` **36/36**;
+- console 0 error.
+
+### Performa (12:00, `--set cuaca --weather …`)
+
+| Pose (Sedang) | F4 | F7 cerah | F7 hujan | F7 badai |
+|---|---|---|---|---|
+| koridor-spawn | 53,5 fps · 292 dc | 53,3 · 292 | 53,1 · 293 | 52,9 · 293 |
+| kamar-01 | 51,3 · 195 | 51,2 · 195 | 51,0 · 195 | 54,2 · 192 |
+| denah-lt1 | 53,5 · 414 | 53,9 · 414 | 54,0 · 414 | 53,7 · 414 |
+| halaman-depan | — | 56,7 · 241 | 54,9 · 242 | 54,1 · 242 |
+
+| Pose (Rendah) | F7 cerah | F7 hujan |
+|---|---|---|
+| halaman-depan | 132,2 · 201 | 127,6 · 202 |
+| koridor-spawn | 124,9 · 232 | 123,2 · 233 |
+
+- **Cerah:** tidak ada biaya tambahan (objek cuaca tersembunyi; dua hook hanya mengalikan beberapa angka).
+- **Hujan/badai, draw call:**
+  - kubah awan +1 (+1.486 segitiga);
+  - garis hujan +1 (7.000 segmen di Sedang, hanya di luar/koridor);
+  - bulan yang tampak di langit siang tertutup awan −1;
+  - saat badai, berkas cahaya + debu di kamar padam −2.
+  - Hasil bersih yang terukur: +1 di koridor & halaman, 0 di kamar saat hujan, −3 di kamar saat badai.
+- **Biaya fps:** di halaman depan, tempat hujan paling banyak terlihat, turun 1,8–2,6 fps di Sedang (3–5%) dan
+  3,5% di Rendah. Waktu render+`gl.finish` hampir sama (1,3–1,5 ms). Selisih di pose lain berada dalam derau.
+
+### Batasan
+
+- **Env map** dan **jam sinar/indeks terang** tetap dari langit cerah. Env map hanya diredupkan, jadi pantulan genangan
+  sedikit kebiruan, bukan abu-abu.
+- **Tetes hujan** berupa garis 1 piksel, tanpa percikan di tanah dan tanpa tetes di kaca jendela.
+- **Kilat** tidak menerangi interior lewat jendela secara terarah (tidak ada lampu tambahan); yang naik hanya cahaya
+  hemisphere global.
+- **Suara** hanya diuji secara struktur (node, jadwal guntur) di Chrome headless, di mana `AudioContext` berstatus
+  `suspended` tanpa gesture asli. Belum didengar langsung di perangkat.
