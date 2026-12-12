@@ -1,5 +1,6 @@
 import { createSkySystem } from './skySystem.js';
 import { createShadowSystem } from './shadows.js';
+import { createInteriorLight } from './interiorLight.js';
 import { requestShadowUpdate } from '../render/shadows.js';
 
 // Perangkai pencahayaan Step 3: satu update() per frame dari main.js. Tiap fase menambah subsistem di sini
@@ -9,13 +10,20 @@ export function createLightingSystem({ renderer, scene, camera, time, lighting, 
     const sky = createSkySystem({
         renderer, scene, camera, time,
         hemi: lighting.hemi, sun: lighting.sun,
-        getZoneKind: () => zones.here.kind,
+        // koridor dibedakan per lantai: lantai 1 tertutup (mata beradaptasi seperti di dalam), lantai 2 balkon terbuka
+        getZoneKind: () => (zones.here.kind === 'koridor' ? `koridor${zones.here.floor}` : zones.here.kind),
         getMode,
     });
 
     // L3: penghalang tebal (layer 1) + frustum bayangan per zona + kebijakan render ulang peta bayangan
     const shadows = createShadowSystem({
         renderer, scene, sun: lighting.sun, world, zones, sky, quality, getMode,
+    });
+
+    // L4: isi cahaya jendela (RectAreaLight ×2, kamar aktif), lampu malam otomatis, kaca menyala. Dibuat sebelum
+    // renderer.compile: jumlah lampu final sudah ada dan kembaran Standard ikut dikompilasi.
+    const interior = createInteriorLight({
+        scene, world, zones, sky, time, hemi: lighting.hemi, quality, getMode,
     });
 
     // preset Rendah: tanpa env map (scene.environment = null; ganti preset memang mengompilasi ulang material)
@@ -28,14 +36,16 @@ export function createLightingSystem({ renderer, scene, camera, time, lighting, 
     renderer.compile(scene, camera);
 
     const sys = {
-        sky, shadows,
+        sky, shadows, interior,
         update(dt) {
             sky.update(dt);
             shadows.update();
+            interior.update();
         },
         // lompat waktu: perbarui semuanya sekarang (dipakai alat ukur & screenshot)
         settle() {
             sky.settle();
+            interior.settle();
             shadows.refit();
             shadows.update();
             requestShadowUpdate();

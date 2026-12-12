@@ -190,11 +190,14 @@ export const CONFIG = {
         // pos/target/extent dalam koordinat kit (sebelum ARCH.SCALE); lighting.js mengalikan X/Z dengan skala.
         SUN: { color: 0xfff2de, intensity: 2.3, pos: [-4, 20, 10], target: [0, 0, -6], mapSize: 1024, bias: -0.0005, normalBias: 0.03,
                extent: 16, near: 1, far: 80 },
+        // Step 3 (L4): warna lampu dari suhu warna ±2700–3000 K (kelvin.js); intensitas dinaikkan karena warna hangat
+        // berluminans lebih rendah daripada putih kekuningan Step 2 (0xfff1d6)
         POINT: {
-            room: { color: 0xfff1d6, intensity: 12, distance: 7 },
-            bath: { color: 0xfdeccb, intensity: 6, distance: 7 },
-            corr: { color: 0xfff1d6, intensity: 10, distance: 8 },
+            room: { kelvin: 2900, intensity: 12, distance: 7 },
+            bath: { kelvin: 3000, intensity: 6, distance: 7 },
+            corr: { kelvin: 2800, intensity: 10, distance: 8 },
         },
+        LAMP_WHITE_BALANCE: 0.45,  // L4: adaptasi putih mata parsial — warna Kelvin lampu didesaturasi segini (2900 K murni tampak jingga pekat)
         BULB_EMISSIVE: 1.4,
         // Fase F: pool PointLight. Jumlah lampu di shader tetap (tidak ada kompilasi ulang saat saklar/pindah ruang);
         // lampu logis (world.lights) yang menyala dan terdekat ke kamera (lantai yang sama diutamakan) dipasang ulang.
@@ -256,7 +259,13 @@ export const CONFIG = {
         // tinggi (luar 2,4) + hemisphere biru yang cukup kuat; lampu dalam kamar diimbangi exposure dalam ruangan ±1,15.
         // Siang (≥ 30°) sama dengan Step 2: hemisphere 0,55, langit 0xcfe2f0, tanah 0x5a5248.
         HEMI_INTENSITY: [[-14, 0.75], [-6, 0.72], [-2, 0.62], [2, 0.5], [8, 0.48], [20, 0.53], [45, 0.55]],
-        HEMI_NIGHT_MOON: 0.25,                    // tambahan hemisphere malam × iluminasi bulan × ketinggian bulan
+        HEMI_NIGHT_MOON: 0.25,
+        // L4: pantulan dalam ruangan (pengganti GI). Di dalam kamar (faktor EXPOSURE.FACTOR, dihaluskan seperti adaptasi
+        // mata) warna langit hemisphere dinetralkan dengan luminans tetap (adaptasi putih), dan warna "tanah" diganti
+        // pantulan lantai = langit × FLOOR_BOUNCE (plafon menerima cahaya dari lantai keramik, bukan dari tanah halaman).
+        // LEVEL < 1: langit hanya masuk lewat jendela, jadi cahaya sekitar di dalam lebih redup daripada di luar; arah &
+        // gradien terang dari jendela diberikan lampu isi (INTERIOR.FILL_*)
+        HEMI_INDOOR: { MIX: 0.9, LEVEL: 0.6, SKY_TINT: [1.0, 0.985, 0.95], GROUND_TINT: [1.0, 0.96, 0.9], FLOOR_BOUNCE: 0.6 },                    // tambahan hemisphere malam × iluminasi bulan × ketinggian bulan
         HEMI_SKY: [[-14, 0.42, 0.47, 0.60], [-5, 0.50, 0.52, 0.66], [0, 0.70, 0.64, 0.70], [4, 0.82, 0.74, 0.70], [12, 0.80, 0.84, 0.90], [30, 0.81, 0.886, 0.94]],
         HEMI_GROUND: [[-14, 0.16, 0.16, 0.20], [-5, 0.22, 0.20, 0.22], [2, 0.42, 0.32, 0.26], [12, 0.36, 0.33, 0.29], [30, 0.353, 0.322, 0.282]],
         // kabut = warna cakrawala; langit di bawah cakrawala (tepi halaman) memakai warna yang sama
@@ -266,7 +275,7 @@ export const CONFIG = {
             MIN_DEG: 2,                           // regenerasi bila matahari/bulan bergeser > ini …
             MIN_INTERVAL: 1.0,                    // … dan paling cepat 1× per detik
             INTENSITY: [[-12, 0.12], [-2, 0.25], [5, 0.45], [20, 0.55]],
-            INDOOR: 0.45,                         // pengali di dalam kamar (langit tidak terlihat dari semua arah)
+            INDOOR: 0.2,                          // pengali di dalam kamar (langit hanya terlihat lewat jendela; L4: 0,45 → 0,2)
         },
         STARS: { COUNT: 1600, SIZE: 2.2, SUN_VISIBLE: -4, SUN_FULL: -14, MOON_WASH: 0.5 },
 
@@ -289,10 +298,37 @@ export const CONFIG = {
             CASTER_MAX_TRIS: 2000,                // mesh lebih rumit dari ini bukan dinding (aset) → tidak dihitung
             LIGHT_DISTANCE: 60,                   // m: jarak DirectionalLight dari pusat zona (near 0,1)
         },
+        // ---- Step 3 (L4): cahaya dalam ruangan siang & malam (interiorLight.js)
+        INTERIOR: {
+            // Isi cahaya jendela: RectAreaLight di bidang jendela menghadap ke dalam, hanya kamar yang ditempati.
+            FILL_COUNT: 2,                        // pool tetap (aturan #4): dua jendela terbesar × pandang langit
+            FILL_KINDS: ['jendela-selatan', 'jendela-barat', 'jendela-koridor', 'bovenlight'],   // roster = ventilasi KM
+            // luminansi langit vs ketinggian matahari (°); lampu = luminansi × pandang langit × transmisi
+            // (di atas luminansi langit fisik: lampu isi juga menggantikan pantulan antar-dinding yang tidak dihitung)
+            FILL_LUMINANCE: [[-6, 0], [-2, 0.25], [2, 2.75], [8, 6.75], [20, 10.5], [45, 12.5], [90, 13]],
+            FILL_SUN_BOOST: 0.6,                  // × max(0, normal jendela · arah matahari): halaman di depan jendela tersinari
+            FILL_GLASS: 0.85,                     // transmisi kaca
+            FILL_MIN_VIEW: 0.12,                  // jendela yang hampir tak melihat langit tetap mendapat pantulan
+            FILL_INSET: 0.03,                     // m: lampu di muka dalam kusen, sedikit masuk ke kamar
+            SKY_VIEW_RAYS: 48,                    // sinar per titik sampel (3×3 titik per jendela), dihitung sekali
+            GROUND_REFLECT: 0.3,                  // sinar yang mengenai tanah halaman dihitung segini (pantulan)
+            TWIN_ROUGHNESS: 0.95,                 // kembaran Standard untuk dinding/plafon kamar aktif (Lambert tidak kena RectAreaLight)
+            // Lampu malam otomatis: lampu kamar/KM/koridor menyala bila matahari di bawah ini; saklar menimpa
+            // sampai pergantian siang ↔ malam berikutnya
+            LAMPS_AUTO_BELOW: -2,
+            // Jendela menyala dari luar: kaca kamar yang lampunya hidup diberi emissive hangat
+            GLOW_KELVIN: 2800,
+            GLOW: 2.4,                            // emissiveIntensity kaca (opacity kaca 0,35 → tampak ±⅓)
+            GLOW_INSIDE: 0.15,                    // dilihat dari dalam kamar itu sendiri: hanya pantulan tipis
+            GLOW_FADE: [-4, 3],                   // ° matahari: penuh di bawah, hilang di atas
+        },
         EXPOSURE: {
             OUTDOOR: [[-14, 2.4], [-6, 2.2], [-2, 1.7], [2, 1.25], [8, 1.05], [20, 0.97], [90, 0.95]],
-            INDOOR: [[-14, 1.15], [-6, 1.15], [-2, 1.25], [2, 1.35], [8, 1.45], [90, 1.4]],
-            FACTOR: { kamar: 1, koridor: 0.45, tangga: 0.45, luar: 0 },   // 0 = luar, 1 = dalam ruangan
+            // L4: siang lampu kamar mati → cahaya dalam = langit lewat jendela (lebih redup), mata beradaptasi lebih jauh
+            INDOOR: [[-14, 1.15], [-6, 1.15], [-2, 1.3], [0, 1.55], [2, 1.85], [5, 2.2], [8, 2.4], [90, 2.5]],
+            // 0 = luar, 1 = dalam ruangan. L4: koridor lantai 1 tertutup dinding marun (siang tanpa lampu → mata
+            // beradaptasi seperti di dalam), koridor lantai 2 balkon terbuka (hampir luar)
+            FACTOR: { kamar: 1, koridor1: 0.8, koridor2: 0.15, koridor: 0.45, tangga: 0.45, luar: 0 },
             TAU: 0.33,                            // s: adaptasi mata (±95 % dalam 1 s)
         },
     },

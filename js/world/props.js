@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { requestLightRefresh } from './lighting.js';
 import { visualBoxIn } from './colliders.js';
+import { kelvinColor } from '../lighting/kelvin.js';
 
 const PR = CONFIG.PROPS;
 const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
@@ -58,8 +59,10 @@ function addCeilingLamps(world) {
         fixture.add(disk);
 
         const bulbMat = new THREE.MeshStandardMaterial({
-            color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: L.on ? BULB_ON : 0.0, roughness: 1,
+            color: 0xfff4d6, emissiveIntensity: L.on ? BULB_ON : 0.0, roughness: 1,
         });
+        kelvinColor((CONFIG.LIGHTING.POINT[L.kind] || CONFIG.LIGHTING.POINT.room).kelvin, bulbMat.emissive,
+            { desaturate: CONFIG.LIGHTING.LAMP_WHITE_BALANCE });     // L4: 2700–3000 K
         const bulb = new THREE.Mesh(bulbGeo, bulbMat);
         bulb.position.y = -0.05;
         fixture.add(bulb);
@@ -132,20 +135,29 @@ function addWallSwitches(world) {
         sw.userData.roomNumber = num;
         rg.group.add(sw);
 
-        const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true };
+        // override (L4): null = ikut lampu otomatis malam; true/false = dipaksa saklar sampai pergantian siang/malam
+        const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true, override: null };
         sw.userData.switchRef = entry;
         world.switches.push(entry);
     }
 }
 
-export function toggleSwitch(entry) {
-    entry.on = !entry.on;
-    for (const L of entry.lights) {
-        L.on = entry.on;
-        if (L.pointLight && !entry.on) L.pointLight.intensity = 0;   // pool diisi ulang di frame berikutnya
-        if (L.bulbMat) L.bulbMat.emissiveIntensity = entry.on ? BULB_ON : 0.0;
-    }
+// Satu pintu untuk status lampu (saklar E dan lampu otomatis malam L4). Jumlah PointLight tidak berubah: lampu logis
+// mati → pool memasang lampu lain / intensitas 0 di frame berikutnya.
+export function setLampOn(L, on) {
+    L.on = !!on;
+    if (L.pointLight && !L.on) L.pointLight.intensity = 0;
+    if (L.bulbMat) L.bulbMat.emissiveIntensity = L.on ? BULB_ON : 0.0;
+}
 
+export function setSwitchState(entry, on) {
+    entry.on = !!on;
+    for (const L of entry.lights) setLampOn(L, entry.on);
     entry.mesh.material.color.set(entry.on ? 0xF0F0F0 : 0x9aa0a6);
     requestLightRefresh();
+}
+
+export function toggleSwitch(entry) {
+    setSwitchState(entry, !entry.on);
+    entry.override = entry.on;          // L4: menimpa lampu otomatis sampai pergantian siang ↔ malam berikutnya
 }

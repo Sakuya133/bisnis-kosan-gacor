@@ -336,3 +336,140 @@ Screenshot headless pada 12 Des 2026 (matahari 07:00: alt 25,2°, az 112,1°):
 - Draw call identik dengan L2 di semua pose dan jam. Penghalang hanya digambar di lintasan bayangan, dan geometri
   berlubang tetap tergabung.
 - fps headless dibatasi vsync dan berfluktuasi ±4. Render (dengan `gl.finish`) tidak berubah dari L2.
+
+## Fase L4 — Cahaya dalam ruangan siang & malam (`js/lighting/interiorLight.js`, `js/lighting/occluders.js`) — PASS
+
+### Isi cahaya jendela
+
+- **Pool tetap.** Dua `RectAreaLight` dibuat sekali saat muat (`RectAreaLightUniformsLib.init()`). Keduanya hanya
+  dipasang di kamar yang sedang ditempati, di muka dalam kusen, menghadap ke dalam, seukuran kaca. Di kamar lain,
+  koridor, menu, dan denah intensitasnya 0.
+- **Intensitas** = luminansi langit (kurva ketinggian matahari) × faktor pandang langit jendela × transmisi kaca 0,85,
+  dikali (1 + 0,6 × max(0, normal jendela · arah matahari)). **Warna** = warna langit (hemisphere langit dari
+  skySystem).
+- **Faktor pandang langit** dihitung sekali saat muat (42 ms termasuk membangun penghalang). Caranya: 3×3 titik di muka
+  luar kusen × 48 sinar hemisfer berbobot kosinus, diuji ke geometri visual yang sudah berlubang. Sinar yang lolos ke
+  langit dihitung 1; sinar yang mengenai tanah halaman dihitung 0,3 (pantulan). Hasilnya:
+
+  | Jendela | Pandang langit |
+  |---|---|
+  | Koridor lantai 1 (koridor tertutup dinding marun) | 0,00 |
+  | Koridor lantai 2 (balkon) | 0,40–0,49 |
+  | Barat | 0,38–0,60 |
+  | Selatan kamar 01 | 0,51 |
+  | Bovenlight lantai 2 | 0,26 |
+
+  Dua jendela dengan bobot luas × pandang langit × transmisi terbesar dipakai per kamar:
+  - kamar 01: selatan + barat;
+  - kamar 02–04: barat + koridor;
+  - kamar 05–08: koridor + barat.
+- **`occluders.js`** (dipakai juga oleh L6): BVH di atas segitiga visual statis, dengan kriteria yang sama dengan peta
+  bayangan (7.600 segitiga, 274 mesh, dibangun ±13 ms).
+  - Uji segitiga dua sisi, karena dinding kit berupa bidang DoubleSide; Octree three.js memakai backface culling.
+  - Collider `col_*` tidak bisa dipakai karena menutupi jendela.
+  - 20.000 sinar ±25 ms.
+- **Kembaran Standard.** `RectAreaLight` hanya mengenai `MeshStandardMaterial`, sedangkan dinding dan plafon memakai
+  Lambert (Fase F).
+  - Mesh gabungan Lambert dan lapisan cat kamar aktif ditukar ke kembaran Standard selama kamar ditempati, lalu
+    dikembalikan saat keluar.
+  - Warna/tekstur cat disalin di `onBeforeRender`, karena panel kustomisasi bisa mengganti cat saat pemain di kamar.
+  - Semua kembaran dipasang di grup tersembunyi supaya ikut `renderer.compile()` saat muat. Masuk/keluar kamar tidak
+    menambah program shader (uji 61 → 61).
+
+### Siang tanpa lampu: keseimbangan cahaya dalam ruangan
+
+Siang hari lampu kamar mati. Pengukuran per komponen (render 4 arah dari pusat kamar, 12:00) menunjukkan cahaya di dalam
+didominasi dua sumber yang tidak terhalang dinding: env map langit 22 dan hemisphere 19. Isi jendela hanya 1–4
+(kamar 01: 10). Akibatnya kamar tampak datar dan kebiruan. Penyesuaiannya:
+
+- **Env map di dalam kamar** × 0,2 (sebelumnya 0,45).
+- **Hemisphere di dalam ruangan** (`HEMI_INDOOR`, pengganti GI): sesuai faktor dalam ruangan yang dihaluskan seperti
+  adaptasi mata, warna langit hemisphere dinetralkan dengan luminans tetap × 0,6. Warna "tanah" diganti pantulan lantai
+  (langit × 0,6), karena plafon menerima cahaya dari lantai keramik, bukan dari tanah halaman.
+- **Luminansi isi jendela** dinaikkan sampai 13 di siang hari. Nilai ini di atas luminansi langit fisik (±0,2–0,3
+  dalam satuan ini) karena juga menggantikan pantulan antar-dinding yang tidak dihitung.
+- **Exposure dalam ruangan siang** 1,4 → 2,5: mata beradaptasi ke kamar yang lebih redup, jadi pemandangan di luar
+  jendela tampak sangat terang, sesuai kenyataan. Kurva dibuat landai, maksimal 0,04/menit, sehingga uji L2 "kurva
+  mulus" tetap lolos.
+- **Faktor exposure koridor** dipisah per lantai. Lantai 1 tertutup dinding marun diberi 0,8 (seperti di dalam);
+  lantai 2 balkon diberi 0,15 (hampir luar). Tanpa pemisahan ini balkon pagi terlalu terang.
+
+### Lampu malam otomatis & jendela menyala
+
+- **Lampu otomatis.** Matahari di bawah −2° → 27 lampu logis menyala: kamar, KM, koridor/tangga, termasuk bohlam
+  emissive.
+  - Ambang terukur: menit 1064 (alt −2,02°).
+  - Warna dari suhu warna: kamar 2900 K, KM 3000 K, koridor 2800 K. Kelvin murni tampak jingga pekat (R/B 2,1 di
+    layar), jadi diberi adaptasi putih mata parsial 45 %. Hasilnya R/B 1,55–1,65: hangat, tidak oranye.
+  - Intensitas tidak diubah.
+- **Saklar menimpa sampai pergantian siang ↔ malam berikutnya.** Contoh:
+  - mematikan lampu malam hari → tetap mati sampai pagi, lalu malam berikutnya menyala otomatis lagi;
+  - menyalakan siang hari → menyala sampai malam (tetap menyala otomatis), lalu mati pagi.
+- **Jumlah PointLight tetap.** Pool Fase F hanya memasang lampu logis yang hidup. Siang hari 0 slot menyala, malam 4
+  (kolom "PointLight aktif" di `tools/perf.mjs` kini menghitung slot dengan intensitas > 0).
+- **Jendela menyala dari luar.** Kaca jendela tiap kamar (barat, selatan, koridor, kedua lapis bovenlight) memakai
+  salinan material kaca per kamar, dibuat di `openings.js` sebelum merge (aturan #3).
+  - Kaca kamar yang lampunya hidup diberi emissive hangat 2800 K × 2,4, memudar antara matahari +3° dan −4°.
+  - Dilihat dari dalam kamar itu sendiri hanya 15 % (sebagai pantulan).
+- **Draw call.** Kaca koridor kini tergabung per kamar (+6 mesh). Kaca transparan DoubleSide digambar three.js dua
+  lintasan; panel datar cukup satu (`forceSinglePass`). Totalnya draw call justru turun 3–4 dibanding L3.
+
+### Temuan: program shader hilang setelah konteks WebGL pulih
+
+- Uji L4 menemukan bintang dan bulan dikompilasi mendadak saat pertama tampil (program 51 → 53). Selisihnya ada di
+  satu kunci cache: `numClippingPlanes` 1 vs 0.
+- Sebabnya: di Chrome headless konteks WebGL hilang lalu pulih ±1 s setelah mulai, dan three.js membuang semua program.
+  Setelah pulih hanya pemanasan denah yang berjalan lagi.
+  - Pemanasan itu render + `compile()` dengan bidang potong, lalu render tanpa bidang potong.
+  - Render terakhir hanya mencakup objek yang terlihat, jadi varian tanpa bidang potong untuk bintang, bulan, dan
+    kembaran Standard tidak pernah dibuat.
+- Perbaikan: `compile()` sekali lagi setelah render tanpa bidang potong (`denah.js`). Ini juga berlaku untuk reset GPU
+  di browser biasa.
+
+### Kriteria lulus
+
+- **12:00 tanpa sinar langsung & tanpa lampu, kamar cukup terang.** Kecerahan tampil rata-rata 4 arah (kanvas setelah
+  exposure + ACES): kamar 02 = 127, kamar 06 = 147. Syarat ≥ 110.
+- **20:00 gelap di luar, hangat di dalam.**
+  - Kamar 06 = 89 dengan R/B 1,77.
+  - Halaman = 43.
+- **Tidak ada lampu yang ditambah/dihapus saat runtime.**
+  - Komposisi tetap: Hemisphere 1, Directional 1, PointLight 4, RectAreaLight 2.
+  - Pengecualian: preset Rendah menyembunyikan dua `RectAreaLight` (isi cahaya jendela mati, kembaran tidak dipasang).
+    Ganti preset memang sudah mengompilasi ulang material karena status bayangan berubah.
+
+### Uji (grup selftest `interior`, 7 uji)
+
+Posisi/ukuran/arah isi cahaya, kembaran Standard, ambang lampu otomatis & warna, urutan saklar 9 langkah, kaca menyala,
+kriteria kecerahan tampil, serta jumlah lampu/program tetap + preset Rendah.
+
+Dua uji lama disesuaikan:
+
+- **Uji L2 "adaptasi mata"** kini dimulai dari halaman. Koridor lantai 1 sudah beradaptasi hampir seperti di dalam
+  (2,18 → 2,47).
+- **Uji cat (Fase H)** semula gagal. Kembaran Standard lapisan cat baru menyalin warna di frame berikutnya; sekarang
+  disalin di `onBeforeRender`.
+
+**Selftest total 151/151**, console 0 error; `test.html` 12/12.
+
+### Perf L4 (Sedang) — fps / draw call / render ms (PointLight menyala)
+
+| Pose | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| koridor-spawn | 49,2 / 283 / 1,2 (0) | 53,5 / 284 / 1,2 (0) | 55,0 / 284 / 1,3 (0) | 54,3 / 285 / 1,2 (4) |
+| kamar-01 | 52,0 / 183 / 0,9 (0) | 54,6 / 184 / 1,0 (0) | 55,4 / 184 / 0,9 (0) | 54,9 / 185 / 1,2 (4) |
+| denah-lt1 | 51,3 / 405 / 1,5 (0) | 54,5 / 406 / 1,5 (0) | 55,2 / 406 / 1,5 (0) | 54,0 / 407 / 1,5 (4) |
+
+Waktu render sama dengan L3, walau di kamar ada dua `RectAreaLight` dan dinding Standard.
+
+### Batasan
+
+- **`RectAreaLight` tidak memberi bayangan.** Cahaya isi jendela ikut mengenai permukaan Standard di belakang dinding
+  kamar, mis. lantai KM kamar itu dan lantai koridor yang terlihat lewat jendela koridor. Efeknya kecil karena hanya
+  aktif di kamar yang ditempati.
+- **Koridor lantai 1 siang hari.** Lampu mati (sesuai soal) dan koridor tertutup, jadi dinding marun yang gelap
+  (albedo ±0,06) tampak hampir hitam.
+  - Ini benar secara fisik tanpa GI; menaikkan hemisphere/exposure tidak cukup (sudah dicoba).
+  - Pilihan bila tim menginginkan: lampu koridor lantai 1 menyala siang, atau saklar koridor.
+- **Satuan cahaya.** Luminansi isi jendela, `HEMI_INDOOR`, dan exposure adalah nilai penyetelan visual (pengganti GI),
+  bukan besaran fotometri.

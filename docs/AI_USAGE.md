@@ -131,3 +131,16 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     rancangan itu tidak pernah aktif dan secara prinsip tidak menutup sudut.
   - Satu uji Step 2 (probe cat di koridor) disesuaikan, karena probenya mengarah ke jendela yang kini memang tembus
     pandang.
+- **Fase L4**:
+  - Penyetelan cahaya siang memakai pengukuran, bukan tebakan. AI merender 4 arah dari pusat kamar dengan tiap komponen
+    cahaya dinyalakan sendiri (hemisphere, env map, matahari, isi jendela, lampu). Dari situ terlihat env map dan
+    hemisphere yang tidak terhalang dinding adalah penyebab kamar tampak datar.
+  - Uji kriteria membaca kecerahan tampil langsung dari kanvas setelah exposure + ACES. AI mendapati render target
+    three.js tidak memakai tone mapping maupun exposure, sehingga angka render target tidak cocok untuk kriteria
+    "tampak terang".
+  - Dua masalah ditelusuri sampai sumbernya:
+    - program bintang/bulan dikompilasi mendadak: perbedaan satu kunci cache shader (`numClippingPlanes`) karena konteks
+      WebGL pulih;
+    - uji cat Fase H gagal karena kembaran material terlambat satu frame.
+  - Opsi yang dicoba tapi tidak cukup dicatat sebagai batasan, yaitu dinding marun koridor lantai 1 yang gelap di siang
+    hari. Lampu koridor tidak dinyalakan diam-diam karena bertentangan dengan soal ("siang lampu mati").

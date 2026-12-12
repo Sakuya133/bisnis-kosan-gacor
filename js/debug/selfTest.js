@@ -1527,9 +1527,12 @@ async function testSky(kos) {
             detail: `renderOrder langit ${sky.sky.renderOrder}, opak lain maks ${maxOther}` });
     }
 
-    // 6. adaptasi mata: masuk kamar siang → exposure naik ke target dalam ±1 s; keluar → turun
+    // 6. adaptasi mata: dari halaman masuk kamar siang → exposure naik ke target dalam ±1 s; keluar → turun
+    //    (Step 3 L4: koridor lantai 1 tertutup sudah beradaptasi hampir seperti di dalam, jadi mulai dari halaman)
     {
         t.set({ minutes: 600 });
+        kos.setPose({ x: 2.0, y: 0, z: 9.5, yaw: 0 });
+        await nextFrames(3);
         sys.settle();
         const rg = kos.world.roomGroups[0];
         const floor = rg.group.getObjectByName('room_floor');
@@ -1691,10 +1694,164 @@ async function testShadows(kos) {
     return out;
 }
 
+// Step 3 (L4): isi cahaya jendela, kembaran Standard, lampu malam otomatis + saklar, kaca menyala, kriteria terang.
+// Kecerahan TAMPIL (setelah exposure + ACES + sRGB) dibaca dari kanvas tepat setelah render dengan kamera sementara.
+function screenLuma(kos, from, yaw, pitch = 0) {
+    const r = kos.renderer, el = r.domElement;
+    const cam = new THREE.PerspectiveCamera(75, el.width / el.height, 0.05, 120);
+    cam.position.copy(from); cam.rotation.set(pitch, yaw, 0, 'YXZ'); cam.updateMatrixWorld();
+    r.setRenderTarget(null);
+    r.render(kos.scene, cam);
+    const c2 = document.createElement('canvas'); c2.width = 64; c2.height = 36;
+    const g = c2.getContext('2d', { willReadFrequently: true });
+    g.drawImage(el, 0, 0, 64, 36);
+    const d = g.getImageData(0, 0, 64, 36).data;
+    let R = 0, G = 0, B = 0;
+    for (let i = 0; i < d.length; i += 4) { R += d[i]; G += d[i + 1]; B += d[i + 2]; }
+    const n = d.length / 4;
+    return { luma: (0.2126 * R + 0.7152 * G + 0.0722 * B) / n, rb: R / Math.max(1, B) };
+}
+async function testInterior(kos) {
+    const out = [];
+    const L = CONFIG.LIGHTING, I = L.INTERIOR;
+    const sys = kos.lightingSys, it = sys.interior, t = kos.time, r = kos.renderer, scene = kos.scene, w = kos.world;
+    const props = await import('../world/props.js');
+    const { kelvinColor } = await import('../lighting/kelvin.js');
+    const saved = { minutes: t.minutes, speed: t.speed, paused: t.paused, date: t.date };
+    if (kos.menus.mode !== 'play') kos.menus.startTour();
+    t.set({ date: { y: 2026, m: 12, d: 12 }, minutes: 720, speed: 0 });
+    const zoneOf = (n) => kos.zones.rooms.find((x) => x.rg.def.number === n).box;
+    const center = (n) => { const z = zoneOf(n); return { x: (z.min.x + z.max.x) / 2, y: z.min.y + 0.35, z: (z.min.z + z.max.z) / 2 + 1.0 }; };
+    const poseIn = async (pose, minutes) => { if (minutes !== undefined) t.set({ minutes }); kos.setPose(pose); await nextFrames(4); sys.settle(); await nextFrames(3); };
+    const corrPose = { x: 2.7, y: 4.1, z: -6, yaw: 0, pitch: 0 };
+    const prog0 = r.info.programs.length, lights0 = JSON.stringify(countLights(scene));
+
+    // 1. isi cahaya jendela: 2 RectAreaLight tetap, kamar aktif saja, di muka dalam kusen menghadap ke dalam
+    await poseIn({ ...center('05'), yaw: 0, pitch: 0 }, 720);
+    const ch = it.choices.get('05') || [];
+    const fillOk = it.fills.length === I.FILL_COUNT && it.fills.every((l, i) => {
+        const c = ch[i]; if (!c || !l.parent || !(l.intensity > 0) || l.userData.opening !== c.op.id) return false;
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(l.quaternion);
+        const gs = (c.op.glass.length ? c.op.glassBox : c.op.frameBox).getSize(new THREE.Vector3());
+        const wantW = Math.abs(c.op.normal.x) > 0.5 ? gs.z : gs.x;
+        return dir.dot(c.op.normal) < -0.999 && Math.abs(l.width - wantW) < 0.01 && Math.abs(l.height - gs.y) < 0.01
+            && c.op.frameBox.clone().expandByScalar(I.FILL_INSET + 0.01).containsPoint(l.position);
+    });
+    const noonI = it.fills.map((l) => l.intensity.toFixed(2)).join(' / ');
+    await poseIn(corrPose, 720);
+    const corrZero = it.fills.every((l) => l.intensity === 0) && it.activeRoom === null;
+    await poseIn({ ...center('05'), yaw: 0, pitch: 0 }, 1200);
+    const nightZero = it.fills.every((l) => l.intensity === 0);
+    const views = [...it.skyViews].map(([id, v]) => `${id.replace('jendela-', '')} ${v.toFixed(2)}`);
+    const f1 = ['01', '02', '03', '04'].map((n) => it.skyViews.get(`${n}-jendela-koridor`)), f2 = ['05', '06', '07', '08'].map((n) => it.skyViews.get(`${n}-jendela-koridor`));
+    out.push({ name: 'Isi cahaya jendela: 2 RectAreaLight tetap, hanya kamar aktif (muka dalam kusen, menghadap ke dalam, seukuran kaca); koridor & malam = 0',
+        pass: fillOk && corrZero && nightZero && Math.max(...f1) < 0.05 && Math.min(...f2) > 0.3,
+        detail: `kamar 05 12:00: ${ch.map((c) => c.op.kind).join(' + ')} I ${noonI}; koridor ${corrZero ? '0' : 'BUKAN 0'}; 20:00 ${nightZero ? '0' : 'BUKAN 0'}; pandang langit jendela koridor lt1 maks ${Math.max(...f1).toFixed(2)}, lt2 min ${Math.min(...f2).toFixed(2)} (${views.length} jendela)` });
+
+    // 2. kembaran Standard: permukaan Lambert kamar aktif ditukar, kamar lain tetap; keluar → Lambert lagi
+    const lamberts = (n) => w.roomGroups.find((g) => g.def.number === n).group.children.filter((o) => o.userData.merged && o.material.isMeshLambertMaterial).length;
+    const stds = (n) => w.roomGroups.find((g) => g.def.number === n).group.children.filter((o) => o.userData.merged && /_std$/.test(o.material.name || '')).length;
+    await poseIn(corrPose, 720);
+    const before = { l05: lamberts('05'), l02: lamberts('02') };
+    await poseIn({ ...center('02'), yaw: 0, pitch: 0 }, 720);
+    const inside = { s02: stds('02'), l02: lamberts('02'), l05: lamberts('05') };
+    await poseIn(corrPose, 720);
+    const after = { s02: stds('02'), l02: lamberts('02') };
+    out.push({ name: 'Kembaran Standard untuk dinding/plafon kamar aktif (RectAreaLight hanya mengenai Standard); keluar kamar → Lambert lagi',
+        pass: inside.s02 > 0 && inside.l02 === 0 && inside.l05 === before.l05 && after.s02 === 0 && after.l02 === before.l02 && before.l02 > 0,
+        detail: `kamar 02: Lambert ${before.l02} → di dalam Standard ${inside.s02}/Lambert ${inside.l02} → keluar Lambert ${after.l02}; kamar 05 tetap Lambert ${inside.l05}` });
+
+    // 3. lampu malam otomatis < −2°, warna 2700–3000 K (dengan adaptasi putih), bohlam ikut
+    await poseIn(corrPose, 720);
+    await nextFrames(3);
+    const day = { on: w.lights.filter((x) => x.on).length, pool: w.lightPool.lights.filter((p) => p.intensity > 0).length, bulbs: w.lights.filter((x) => x.bulbMat.emissiveIntensity > 0).length };
+    // cari menit malam saat matahari melewati −2°
+    let mCross = null;
+    for (let m = 1020; m <= 1170; m++) { t.set({ minutes: m }); sys.sky.update(0); if (sys.sky.state.sunAlt < I.LAMPS_AUTO_BELOW) { mCross = m; break; } }
+    t.set({ minutes: mCross - 1 }); sys.update(0); const offBefore = w.lights.every((x) => !x.on);
+    t.set({ minutes: mCross }); sys.update(0); const onAfter = w.lights.every((x) => x.on); const altCross = sys.sky.state.sunAlt;
+    await poseIn(corrPose, 1200);
+    await nextFrames(3);
+    const night = { on: w.lights.filter((x) => x.on).length, pool: w.lightPool.lights.filter((p) => p.intensity > 0).length, bulbs: w.lights.filter((x) => x.bulbMat.emissiveIntensity > 0).length };
+    const kOk = Object.values(L.POINT).every((P) => P.kelvin >= 2700 && P.kelvin <= 3000);
+    const want = kelvinColor(L.POINT.corr.kelvin, new THREE.Color(), { desaturate: L.LAMP_WHITE_BALANCE });
+    const lit = w.lightPool.lights.find((p) => p.intensity === L.POINT.corr.intensity);
+    const colOk = !!lit && Math.abs(lit.color.r - want.r) + Math.abs(lit.color.g - want.g) + Math.abs(lit.color.b - want.b) < 1e-6 && lit.color.r > lit.color.b * 1.5;
+    out.push({ name: 'Lampu malam otomatis: menyala saat matahari < −2° (kamar, KM, koridor; bohlam emissive), mati siang; warna 2700–3000 K',
+        pass: day.on === 0 && day.pool === 0 && day.bulbs === 0 && offBefore && onAfter && night.on === w.lights.length && night.pool === w.lightPool.lights.length && night.bulbs === w.lights.length && kOk && colOk,
+        detail: `12:00: ${day.on} lampu/${day.pool} pool/${day.bulbs} bohlam; ambang menit ${mCross} (alt ${altCross.toFixed(2)}°) mati→nyala ${offBefore && onAfter}; 20:00: ${night.on}/${w.lights.length} lampu, pool ${night.pool}, bohlam ${night.bulbs}; Kelvin ${Object.entries(L.POINT).map(([k, P]) => k + ' ' + P.kelvin).join(', ')}, b/r ${(lit ? lit.color.b / lit.color.r : 0).toFixed(2)}` });
+
+    // 4. saklar menimpa sampai pergantian siang ↔ malam
+    const sw = w.switches.find((x) => x.roomNumber === '05');
+    const seq = [];
+    const step = async (minutes, act) => { t.set({ minutes }); if (act) props.toggleSwitch(sw); sys.update(0); seq.push(`${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}${act ? '*' : ''}=${sw.on ? 'ON' : 'off'}`); return sw.on; };
+    const sOk = [
+        await step(1200, true) === false,    // malam: saklar → mati
+        await step(1260) === false,          // 1 jam kemudian tetap mati
+        await step(480) === false,           // pagi: kembali otomatis (mati)
+        await step(1200) === true,           // malam berikutnya: otomatis nyala
+        await step(720) === false,           // siang: otomatis mati
+        await step(720, true) === true,      // siang: dinyalakan manual
+        await step(780) === true,            // tetap nyala
+        await step(1200) === true,           // malam: otomatis (nyala)
+        await step(480) === false,           // pagi: mati
+    ].every(Boolean);
+    out.push({ name: 'Saklar kamar menimpa lampu otomatis sampai pergantian siang ↔ malam berikutnya', pass: sOk, detail: seq.join(' · ') });
+
+    // 5. kaca menyala dari luar bila lampu kamar hidup (malam); dari dalam kamar itu tipis; siang 0
+    await poseIn(corrPose, 1200);
+    const g05on = it.state.glow['05'];
+    props.toggleSwitch(sw); sys.update(0); const g05off = it.state.glow['05'];
+    props.toggleSwitch(sw); sys.update(0);
+    await poseIn({ ...center('05'), yaw: 0, pitch: 0 }, 1200);
+    const g05in = it.state.glow['05'], g06out = it.state.glow['06'];
+    await poseIn(corrPose, 720);
+    const gDay = Math.max(...Object.values(it.state.glow));
+    const glassMats = [...(w.roomGlass || new Map()).values()];
+    const perRoom = glassMats.length === 8 && glassMats.every((m) => m.emissive.r > m.emissive.b);
+    out.push({ name: 'Kaca kamar yang lampunya hidup menyala hangat saat malam (dari luar penuh, dari dalam tipis); saklar mati / siang → 0',
+        pass: perRoom && g05on === I.GLOW && g05off === 0 && Math.abs(g05in - I.GLOW * I.GLOW_INSIDE) < 1e-9 && g06out === I.GLOW && gDay === 0,
+        detail: `20:00 dari koridor ${g05on}, saklar mati ${g05off}, dari dalam kamar 05 ${g05in.toFixed(2)} (kamar 06 ${g06out}); 12:00 maks ${gDay}; ${glassMats.length} material kaca per kamar` });
+
+    // 6. kriteria L4: siang cukup terang tanpa sinar langsung; malam gelap di luar, hangat di dalam (kecerahan tampil)
+    const meter = async (n, minutes) => {
+        const z = zoneOf(n); const c = new THREE.Vector3((z.min.x + z.max.x) / 2, z.min.y + 0.3 + 1.2, (z.min.z + z.max.z) / 2);
+        await poseIn({ x: c.x, y: z.min.y + 0.05, z: c.z + 0.6, yaw: 0, pitch: 0 }, minutes);
+        let luma = 0, rb = 0;
+        for (let k = 0; k < 4; k++) { const v = screenLuma(kos, c, k * Math.PI / 2); luma += v.luma / 4; rb += v.rb / 4; }
+        return { luma, rb };
+    };
+    const noon02 = await meter('02', 720), noon06 = await meter('06', 720), night06 = await meter('06', 1200);
+    await poseIn({ x: 9, y: 0, z: 8, yaw: 0.6, pitch: 0.15 }, 1200);
+    const outside = screenLuma(kos, new THREE.Vector3(9, 1.6, 8), 0.6, 0.15);
+    out.push({ name: 'Kriteria L4: 12:00 kamar cukup terang tanpa lampu (luma tampil ≥ 110); 20:00 di dalam hangat (R/B ≥ 1,3) dan lebih terang dari luar yang gelap',
+        pass: noon02.luma >= 110 && noon06.luma >= 110 && night06.rb >= 1.3 && night06.luma > outside.luma * 1.5 && outside.luma < 60,
+        detail: `12:00 kamar 02 ${noon02.luma.toFixed(0)}, kamar 06 ${noon06.luma.toFixed(0)}; 20:00 kamar 06 ${night06.luma.toFixed(0)} R/B ${night06.rb.toFixed(2)}, luar ${outside.luma.toFixed(0)}` });
+
+    // 7. jumlah lampu & program tetap (masuk/keluar kamar, saklar, siang/malam), Rendah mematikan isi cahaya jendela
+    const progNow = r.info.programs.length, lightsNow = JSON.stringify(countLights(scene));
+    const q = kos.quality, qName = q.name;
+    q.apply('rendah', { persist: false }); await nextFrames(3);
+    const low = { enabled: it.fillEnabled, vis: it.fills.every((l) => !l.visible) };
+    await poseIn({ ...center('02'), yaw: 0, pitch: 0 }, 720);
+    const lowStd = stds('02');
+    q.apply(qName, { persist: false }); await nextFrames(3);
+    const back = { enabled: it.fillEnabled, vis: it.fills.every((l) => l.visible) };
+    out.push({ name: 'Tidak ada lampu ditambah/dihapus saat runtime (RectAreaLight ×2 + pool PointLight); program shader tetap; Rendah: isi cahaya jendela mati',
+        pass: progNow === prog0 && lightsNow === lights0 && !low.enabled && low.vis && lowStd === 0 && back.enabled && back.vis,
+        detail: `lampu ${lights0}, program ${prog0} → ${progNow}; Rendah: isi ${low.enabled ? 'aktif' : 'mati'}, kembaran ${lowStd}; kembali ${qName}: ${back.enabled ? 'aktif' : 'mati'}` });
+
+    t.set(saved);
+    kos.player.respawn();
+    sys.settle();
+    return out;
+}
+
 export const TESTS = {
     waktu: (kos) => testTime(kos),
     langit: (kos) => testSky(kos),
     bayangan: (kos) => testShadows(kos),
+    interior: (kos) => testInterior(kos),
     arch: (kos, sim) => testArchScale(kos, sim),
     floors: (kos, sim) => testFloors(kos, sim),
     perf: (kos, sim) => testPerf(kos, sim),

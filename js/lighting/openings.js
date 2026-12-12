@@ -370,5 +370,24 @@ export function prepareOpenings(world) {
     const { list } = collectOpenings(world);
     report.openings = list.length;
     world.openings = list;
+
+    // 4. (L4) kaca jendela per kamar = salinan material kaca bersama (aturan #3), supaya kaca kamar yang lampunya
+    //    hidup bisa menyala hangat di malam hari. Dijalankan sebelum merge: kaca koridor/bovenlight tergabung per kamar.
+    world.roomGlass = new Map();
+    for (const op of list) {
+        if (!op.glass.length) continue;
+        if (!world.roomGlass.has(op.room)) {
+            const m = glassMat.clone();
+            m.name = `kaca_kamar_${op.room}`;
+            m.emissiveIntensity = 0;
+            // kaca transparan DoubleSide digambar three.js dalam 2 lintasan (belakang lalu depan). Panel kaca datar tidak
+            // menutupi dirinya sendiri, jadi 1 lintasan cukup: 8 mesh kaca per kamar × 1 < 2 mesh koridor + 8 × 2 (L3)
+            m.forceSinglePass = true;
+            world.roomGlass.set(op.room, m);
+        }
+        const m = world.roomGlass.get(op.room);
+        for (const g of op.glass) { g.material = m; g.userData.glowRoom = op.room; }
+    }
+    report.roomGlass = world.roomGlass.size;
     return { list, report };
 }

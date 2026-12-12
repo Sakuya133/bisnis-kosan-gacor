@@ -266,6 +266,12 @@ export function createSkySystem({ renderer, scene, camera, time, hemi, sun, getZ
     const lightDir = new THREE.Vector3(0, 1, 0);
     let exposure = 1, exposureTarget = 1, snapExposure = true;
     let hemiBase = hemi.intensity;
+    let indoorSmooth = 0;
+    const HI = L.HEMI_INDOOR;
+    const unitLum = (c) => c.multiplyScalar(1 / (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b));
+    const _hiSkyTint = unitLum(new THREE.Color().setRGB(...HI.SKY_TINT, THREE.LinearSRGBColorSpace));
+    const _hiGroundTint = unitLum(new THREE.Color().setRGB(...HI.GROUND_TINT, THREE.LinearSRGBColorSpace));
+    const _hiSky = new THREE.Color(), _hiGround = new THREE.Color();
     const st = { sunAlt: 0, moonAlt: 0, isSun: true, intensity: 0, kelvin: 0, mix: 1, night: 0, starOpacity: 0, envIntensity: 0, exposure: 1, exposureTarget: 1, indoor: 0 };
     const _arr = [];
     const _c = new THREE.Color(), _c2 = new THREE.Color();
@@ -359,6 +365,18 @@ export function createSkySystem({ renderer, scene, camera, time, hemi, sun, getZ
         st.envIntensity = envAllowed && envOn ? curve(E.INTENSITY, sunAlt) * (1 - indoor * (1 - E.INDOOR)) : 0;
         scene.environmentIntensity = st.envIntensity;
         updateEnv(false);
+
+        // pantulan dalam ruangan (L4): hemisphere dinetralkan + plafon menerima pantulan lantai, sesuai faktor dalam
+        // ruangan yang dihaluskan (tanah halaman & env map di atas sudah dihitung dengan warna luar)
+        if (snapExposure) indoorSmooth = indoor;
+        else if (dt > 0) indoorSmooth += (indoor - indoorSmooth) * (1 - Math.exp(-dt / X.TAU));
+        st.indoorSmooth = indoorSmooth;
+        const mixK = indoorSmooth * HI.MIX;
+        if (mixK > 0) {
+            const ys = 0.2126 * hemi.color.r + 0.7152 * hemi.color.g + 0.0722 * hemi.color.b;
+            hemi.color.lerp(_hiSky.copy(_hiSkyTint).multiplyScalar(ys * HI.LEVEL), mixK);
+            hemi.groundColor.lerp(_hiGround.copy(_hiGroundTint).multiplyScalar(ys * HI.LEVEL * HI.FLOOR_BOUNCE), mixK);
+        }
 
         // exposure + adaptasi mata
         exposureTarget = curve(X.OUTDOOR, sunAlt) * (1 - indoor) + curve(X.INDOOR, sunAlt) * indoor;

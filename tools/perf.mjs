@@ -105,7 +105,8 @@ for (const pose of POSES) {
       times.sort((x, y) => x - y);
       r.render(d.scene, d.camera);
       const info = r.info.render;
-      let lights = 0, allLights = 0; d.scene.traverse((o) => { if (o.isLight) allLights++; if (o.isPointLight && o.visible) lights++; });
+      // PointLight aktif = slot pool yang sedang menyala (intensitas > 0; Step 3 L4: siang lampu mati, jumlah slot tetap)
+      let lights = 0, allLights = 0; d.scene.traverse((o) => { if (o.isLight) allLights++; if (o.isPointLight && o.visible && o.intensity > 0) lights++; });
       let meshes = 0; d.scene.traverse((o) => { if (o.isMesh) meshes++; });
       const snap = d.probe && d.probe.snapshot();
       const cpu = snap ? Object.fromEntries(Object.entries(snap.cpu).map(([k, v]) => [k, +v.toFixed(2)])) : null;

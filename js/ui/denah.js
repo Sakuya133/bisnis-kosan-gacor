@@ -318,6 +318,9 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         renderer.compile(scene, camera);
         renderer.clippingPlanes = [];
         renderer.render(scene, camera);
+        // varian tanpa bidang potong untuk objek yang belum tampil (bintang/bulan siang hari, kembaran Standard L4):
+        // setelah konteks WebGL pulih, compile() saat muat (lightingSystem) sudah hilang bersama semua program
+        renderer.compile(scene, camera);
         warmups++;
         return { ms: performance.now() - t0, programs: renderer.info.programs.length - before };
     }
