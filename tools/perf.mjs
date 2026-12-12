@@ -6,10 +6,12 @@
 //   --jam 07:00,12:00,16:30,20:00   (Step 3) ukur tiap pose di jam-jam itu lewat window.__kos.time; tanpa sistem waktu
 //                                    (sebelum Fase L1) tiap pose diukur sekali dan kolom jam diberi tanda "—".
 //   --set step3                      pose Step 3: koridor-spawn, kamar-01, denah-lt1
+//   --vsync                          frame dipacu 60 Hz (seperti jendela) — bawaan tanpa vsync, frame secepat mungkin
+//   --cool 10000                     jeda (ms) antara burst render-ms dan jendela fps berikutnya (Step 3 L8; clock GPU)
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
 // --init menjalankan JS sebelum halaman dimuat (mis. localStorage kustomisasi kamar 'kos.custom.v1').
 // Resolusi dinamis dimatikan selama pengukuran supaya angka antar-run sebanding (pixel ratio = preset).
-// Untuk tiap pose: fps rAF rata-rata (dibatasi vsync headless ±60), waktu render+gl.finish (ms, tanpa batas),
+// Untuk tiap pose: fps rAF rata-rata (tanpa --vsync: frame berurutan tanpa batas; dengan --vsync: maks 60), waktu render+gl.finish (ms),
 // draw calls & segitiga (renderer.info.render), jumlah PointLight aktif, dan error console.
 import { launchChrome, sleep } from './cdp.mjs';
 import { mkdirSync } from 'node:fs';
@@ -38,6 +40,12 @@ const SETS = {
 };
 const POSES = JSON.parse(opt('--poses', 'null')) || SETS[opt('--set', 'step2')] || SETS.step2;
 const JAM = (opt('--jam', '') || '').split(',').map((s) => s.trim()).filter(Boolean);
+// Step 3 L8: 30 render + gl.finish (pengukur render ms) menaikkan clock GPU (nvidia-smi: ±1,0 → 2,06 GHz) dan butuh
+// ±10 s untuk turun lagi. Jendela fps yang mulai dalam waktu itu ikut terdongkrak ±5–10 fps. Sebelum L8, slot jam ke-2
+// dst. tiap pose diukur hanya ±1,2 s setelah burst slot sebelumnya, jadi angkanya terlalu tinggi. Kini tiap jendela fps
+// menunggu --cool ms (bawaan 10000) sejak burst terakhir, sehingga semua slot diukur dalam keadaan tunak yang sama.
+const COOL = +opt('--cool', '10000');
+let lastBurst = 0;
 const toMin = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0); };
 
 // Driver: pakai window.__kos (Step 2) bila ada; jika tidak, impor modul lama langsung (Step 1).
@@ -53,7 +61,8 @@ const DRIVER = `(async () => {
 })()`;
 
 const W = +opt('--w', 1920), H = +opt('--h', 1080), DPR = +opt('--dpr', 1.25);
-const browser = await launchChrome({ port: 9351, gpu: GPU, width: W, height: H });
+const VSYNC = argv.includes('--vsync');
+const browser = await launchChrome({ port: 9351, gpu: GPU, width: W, height: H, vsync: VSYNC });
 const page = await browser.newPage();
 await page.init();
 await page.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: DPR, mobile: false });
@@ -95,6 +104,7 @@ for (const pose of POSES) {
           if (k.lightingSys && k.lightingSys.settle) k.lightingSys.settle(); return true; })()`);
         await sleep(1200);
     }
+    { const wait = lastBurst + COOL - Date.now(); if (wait > 0) await sleep(wait); }
     const m = await page.eval(`(async () => {
       const d = await window.__drv; const r = d.renderer; const gl = r.getContext();
       const fps = await new Promise((res) => { let n = 0; const t0 = performance.now();
@@ -118,12 +128,13 @@ for (const pose of POSES) {
                furnitureRooms: k.zones ? k.zones.visibleRooms.length : null,
                shadowAuto: r.shadowMap.autoUpdate, shadowEnabled: r.shadowMap.enabled };
     })()`);
+    lastBurst = Date.now();
     results.push({ pose: pose.name, jam: jam || (JAM.length ? '—' : null), ...m });
     if (SHOTS) await page.screenshot(`${SHOTS}/${LABEL}-${pose.name}${jam ? '-' + jam.replace(':', '') : ''}.png`);
     }
 }
 const errors = page.errors();
-console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
+console.log(JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, vsync: VSYNC, gpu: gpuName, loadMs, results, errors: errors.slice(0, 20), errorCount: errors.length }, null, 2));
 console.log(`\npreset: ${results[0] && results[0].quality} · pixel ratio ${results[0] && results[0].pixelRatio}`);
 const withJam = results.some((r) => r.jam !== null);
 console.log(`| Pose |${withJam ? ' jam |' : ''} fps (rAF) | render ms (med/p90) | draw calls | segitiga | PointLight aktif | lampu total | zona (kamar berperabot) | CPU ms/frame |`);
@@ -133,6 +144,6 @@ for (const r of results) {
     console.log(`| ${r.pose} |${withJam ? ` ${r.jam} |` : ''} ${r.fps} | ${r.renderMsMedian} / ${r.renderMsP90} | ${r.calls} | ${r.triangles.toLocaleString('id-ID')} | ${r.pointLights} | ${r.lightsTotal} | ${r.zone || '-'} (${r.furnitureRooms ?? '-'}) | ${cpu} |`);
 }
 const OUT = opt('--out', null);
-if (OUT) { const { writeFileSync } = await import('node:fs'); writeFileSync(OUT, JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, gpu: gpuName, loadMs, results, errorCount: errors.length }, null, 2)); }
+if (OUT) { const { writeFileSync } = await import('node:fs'); writeFileSync(OUT, JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, vsync: VSYNC, gpu: gpuName, loadMs, results, errorCount: errors.length }, null, 2)); }
 await browser.close();
 process.exit(0);

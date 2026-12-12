@@ -8,14 +8,18 @@ import { join } from 'node:path';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function launchChrome({ port = 9333, width = 1280, height = 720, gpu = true, chrome = 'google-chrome', profileDir } = {}) {
+// vsync: true = frame dipacu 60 Hz seperti jendela sungguhan (bawaan: tanpa vsync, frame berurutan secepat mungkin).
+// extraArgs: flag Chrome tambahan (mis. '--force-device-scale-factor=1.25').
+export async function launchChrome({ port = 9333, width = 1280, height = 720, gpu = true, chrome = 'google-chrome', profileDir, vsync = false, extraArgs = [] } = {}) {
     const userDir = profileDir || mkdtempSync(join(tmpdir(), 'kos-chrome-'));
     const args = [
         '--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${userDir}`,
         `--window-size=${width},${height}`, '--no-first-run', '--no-default-browser-check',
-        '--disable-gpu-vsync', '--disable-frame-rate-limit', '--hide-scrollbars', '--mute-audio',
+        '--hide-scrollbars', '--mute-audio',
         '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     ];
+    if (!vsync) args.push('--disable-gpu-vsync', '--disable-frame-rate-limit');
+    args.push(...extraArgs);
     if (gpu) args.push('--ignore-gpu-blocklist', '--enable-gpu', '--use-angle=vulkan', '--enable-features=Vulkan');
     else args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
     const proc = spawn(chrome, [...args, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });

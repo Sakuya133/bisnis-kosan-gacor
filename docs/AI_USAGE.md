@@ -167,3 +167,15 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     kanan atas, lalu kartu dipindah ke kiri, panel waktu ke tengah, dan tombol jam dibuat satu baris.
   - Interaksi `Esc` antara panel waktu dan menu jeda dicek dari kode `menus.js` sebelum ditulis, supaya `Esc` tidak
     membuka menu jeda di atas panel.
+- **Fase L8**:
+  - AI menjalankan pengukuran akhir (3 pose × 4 jam, preset Sedang & Rendah, SwiftShader) dan membuat tangkapan layar
+    kamar 01 & 06.
+  - AI menemukan bahwa angka fps slot ke-2 dst. di semua fase sebelumnya terdongkrak clock GPU dari pengukur render ms.
+    Cara membuktikannya:
+    - membalik urutan jam;
+    - log clock `nvidia-smi` per detik;
+    - halaman WebGL kosong sebagai pembanding;
+    - mengukur ulang kode Step 2 dari worktree sementara dengan alat yang sama.
+  - Alat ukur dan laporan dikoreksi, termasuk penjelasan keliru di L7 dan catatan di laporan Step 2. Target fps yang
+    tidak terbukti ditulis apa adanya, bukan dibulatkan.
+  - AI juga menulis ringkasan akhir laporan (arsitektur, keputusan teknis, batasan analisis) dan bagian README.

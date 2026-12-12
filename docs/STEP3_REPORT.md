@@ -2,6 +2,153 @@
 
 Branch `feat/step3-lighting` (dari `feat/step2-game`). Rencana: `docs/STEP3_PLAN.md`.
 
+## Ringkasan akhir (L0–L8)
+
+Fase L0–L8 selesai, satu commit per fase. Uji akhir: selftest **175/175**, `test.html` **12/12**, console 0 error.
+
+### Arsitektur sistem cahaya
+
+```text
+config.js › LIGHTING   LAT/LON, TZ_OFFSET_MIN, BUILDING_ROTATION_DEG, semua kurva & ambang
+        │
+        ▼
+timeOfDay.js           jam & tanggal WIB, kecepatan 0×/1×/10×, jeda; adapter SunCalc
+        │              → matahari & bulan: ketinggian/azimut semu, fase, terbit/terbenam
+        ▼
+lightingSystem.js      update(dt) tiap frame · settle() setelah lompat jam
+        ├─► skySystem.js      langit Preetham, bintang & bulan, SATU DirectionalLight (matahari ↔ bulan, warna dari
+        │                     kelvin.js), hemisphere, kabut, exposure + adaptasi mata, env map PMREM (dibatasi)
+        ├─► shadows.js        frustum per zona, penghalang di layer 1, peta dirender ulang hanya bila perlu
+        ├─► interiorLight.js  isi jendela (2 RectAreaLight), pool PointLight tetap, lampu malam otomatis
+        ├─► lightShafts.js    berkas cahaya geometri + debu (1 mesh, buffer tetap)
+        ├─► sunAnalysis.js    jam sinar langsung per jendela (raycast ke BVH occluders.js), cache per tanggal
+        └─► lightMeter.js     indeks terang 07:00/12:00/16:30/20:00 (render 64×64, 4 arah), cache
+                │
+                ▼
+lightCopy.js → timeUI.js (HUD jam, panel T, kartu kamar, bilah denah) · menus.js (Pengaturan)
+
+Saat muat: openings.js membuka lubang jendela nyata + kaca per kamar → occluders.js membangun BVH geometri visual.
+```
+
+### Keputusan teknis
+
+| Keputusan | Alasan |
+|---|---|
+| **Satu DirectionalLight** untuk matahari dan bulan | Jumlah lampu tetap konstan (aturan 4) dan cukup satu peta bayangan. Sumber berganti tepat saat intensitas 0 (`smoothstep(−4°, +2°)`), jadi tidak ada lompatan cahaya maupun kompilasi ulang. |
+| **Pool lampu tetap** | PointLight sejumlah `MAX_POINT_LIGHTS` per preset (Rendah 2 · Sedang 4 · Tinggi 6) dan 2 RectAreaLight isi jendela dibuat sekali saat muat. "Mati" = `intensity 0`, tidak di-`remove`. Program shader tetap 65 → 65 di semua uji L4–L7. |
+| **Penghalang bayangan di layer 1** | Dinding kit berupa bidang dua sisi yang tipis, sehingga cahaya bocor di sudut (discourse 62402). Lempeng 13,5 cm per zona dipasang di layer 1, dan hanya zona pemain yang aktif. three r163 menguji layer terhadap kamera utama, jadi layer 1 dinyalakan di kamera utama hanya selama lintasan bayangan, tanpa draw call tambahan. |
+| **Peta bayangan sesuai permintaan** | `shadowMap.autoUpdate = false`. Peta dirender ulang hanya bila arah cahaya bergeser > 0,25°, zona/mode berganti, pintu bergerak, atau tata letak diacak. |
+| **Berkas cahaya dari geometri** (discourse 66430) | Tanpa volumetrik post-process, jadi tanpa pass tambahan: 1 mesh dengan buffer tetap (48 quad, `setDrawRange`) + 150 titik debu. Dibangun ulang bila matahari bergeser > 0,5°; mati di preset Rendah. |
+| **Env map dibatasi** (discourse 48043) | CubeCamera 64 px merender scene langit kecil, lalu PMREM ke render target yang sama (tanpa kompilasi ulang, tanpa dispose). Diperbarui bila matahari bergeser > 2°, paling cepat 1×/s (±0,4 ms). Mati lewat `environmentIntensity = 0`; preset Rendah tanpa env map. |
+| **Jam sinar dari raycast geometri**, bukan peta bayangan | Tidak bergantung preset/kualitas bayangan, dan satu hari penuh bisa dihitung sekaligus: 8 kamar × 131 sampel dalam 14–27 ms. |
+| **Indeks terang dari render** | Mengikuti apa yang benar-benar dilihat pemain (langit, isi jendela, lampu, cat). Konsekuensinya: indeks relatif, bukan lux. |
+
+### Analisis jam sinar: cara kerja & batasan
+
+- **Cara kerja** (detail di Fase L6):
+  - grid 3×3 titik di muka luar tiap jendela (+1 cm);
+  - 05:30–18:30 tiap 6 menit (131 sampel); arah matahari dari SunCalc dengan lokasi dan `BUILDING_ROTATION_DEG`
+    dari config;
+  - sampel dilewati bila matahari ≤ 0° (ketinggian semu) atau berada di belakang jendela;
+  - raycast dua sisi ke BVH geometri visual gedung + tanah;
+  - jendela "kena sinar" bila ≥ 2 dari 9 titik tersinari selama ≥ 2 sampel berturut-turut; kamar = gabungan
+    jendelanya;
+  - label Pagi/Siang/Sore = periode dengan jam-bukaan (luas × jam) terbanyak.
+- **Indeks terang** (L6):
+  - rata-rata kecerahan tampil dari 4 arah pandang di tengah kamar (render 64×64, exposure adaptasi dalam ruangan),
+    dibagi 0,75;
+  - ambang Gelap < 25 ≤ Redup < 50 ≤ Cukup < 72 ≤ Terang;
+  - perabot disembunyikan dan pintu ditutup selama pengukuran.
+- **Batasan:**
+  - **Indeks relatif, bukan lux.** Hanya untuk membandingkan kamar dan jam dalam satu preset. Isi jendela,
+    `HEMI_INDOOR`, dan exposure adalah penyetelan visual pengganti GI, bukan besaran fotometri.
+  - **Orientasi gedung masih asumsi:** `BUILDING_ROTATION_DEG = 0` (sumbu −Z scene = utara). Bila orientasi kos asli
+    berbeda, ubah angka itu; jam sinar, label, dan bayangan ikut menyesuaikan (cara di README).
+  - **Penghalang** hanya geometri gedung + tanah. Pohon, bangunan tetangga, tirai, dan kaca tidak mengurangi
+    "kena sinar".
+  - **Langit cerah.** SunCalc hanya memberi geometri; awan dan cuaca tidak dimodelkan.
+  - **Resolusi** 6 menit dan syarat ≥ 2 sampel berturut-turut: batas interval bisa bergeser ±6–12 menit.
+
+### Hasil uji L1 (model waktu)
+
+`test.html` (kini 12 uji, `node tools/testpage.mjs`) dan grup selftest `waktu`. Tabel lengkap ada di Fase L1:
+
+- ketinggian di `solarNoon` = maksimum harian di 4 tanggal (21/12: 73,82° pukul 11:26);
+- ketinggian geometris saat terbit/terbenam −0,833°;
+- 21 Des 12:00 WIB → 71,98°, azimut 205,2° (sedikit di selatan zenit); 21 Jun 12:00 WIB → 58,48°, azimut 347,1°
+  (di utara);
+- adapter SunCalc v1/v2 identik (selisih ≤ 3e-17 rad); refraksi bolak-balik galat ≤ 1,9e-14 rad;
+- sumbu & rotasi gedung, WIB → UTC, bulan, status kecepatan/jeda/bungkus 24:00: lolos.
+
+### Performa akhir (L8)
+
+Kondisi ukur:
+
+- Chrome headless di GPU asli (RTX 4060 Laptop, ANGLE/Vulkan), 1920×1080 @ DPR 1,25, tanggal hari ini
+  (12 Desember 2026).
+- Keadaan tunak: tiap jendela fps menunggu 10 s setelah pengukuran render ms sebelumnya (alasannya di Fase L8).
+- Perintah: `node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00 --quality sedang|rendah`.
+
+| Pose | Jam | fps Sedang | fps Rendah | Draw call S / R | Segitiga S / R | Render ms S / R | PointLight menyala S / R |
+|---|---|---|---|---|---|---|---|
+| koridor-spawn | 07:00 | 45,4 | 98,1 | 283 / 231 | 2.827.010 / 1.545.402 | 1,3 / 0,9 | 0 / 0 |
+| | 12:00 | 50,8 | 100,3 | 284 / 232 | 2.827.012 / 1.545.404 | 1,2 / 1,0 | 0 / 0 |
+| | 16:30 | 51,1 | 117,1 | 284 / 232 | 2.827.012 / 1.545.404 | 1,2 / 0,8 | 0 / 0 |
+| | 20:00 | 48,5 | 100,0 | 285 / 233 | 2.827.012 / 1.545.404 | 1,2 / 0,9 | 4 / 2 |
+| kamar-01 | 07:00 | 48,6 | 100,4 | 183 / 183 | 912.260 / 912.260 | 0,9 / 0,7 | 0 / 0 |
+| | 12:00 | 48,0 | 104,3 | 186 / 184 | 912.286 / 912.262 | 1,0 / 0,8 | 0 / 0 |
+| | 16:30 | 48,6 | 100,3 | 186 / 184 | 912.286 / 912.262 | 0,9 / 0,8 | 0 / 0 |
+| | 20:00 | 47,3 | 102,0 | 185 / 185 | 912.262 / 912.262 | 1,0 / 0,8 | 4 / 2 |
+| Denah 3D lt 1 | 07:00 | 48,9 | 99,6 | 405 / 405 | 5.001.726 / 5.001.726 | 1,5 / 1,3 | 0 / 0 |
+| | 12:00 | 47,9 | 101,6 | 406 / 406 | 5.001.728 / 5.001.728 | 1,6 / 1,2 | 0 / 0 |
+| | 16:30 | 48,7 | 100,1 | 406 / 406 | 5.001.728 / 5.001.728 | 1,6 / 1,3 | 0 / 0 |
+| | 20:00 | 48,0 | 100,2 | 407 / 407 | 5.001.728 / 5.001.728 | 1,6 / 1,2 | 4 / 2 |
+
+Render ms = median `render` + `gl.finish`. Console 0 error di semua run.
+
+**Target:**
+
+- **≥ 50 fps di LOQ (preset bawaan Sedang): belum terbukti oleh alat ukur headless.**
+  - Keadaan tunak 45,4–51,1 fps; 3 dari 12 slot mencapai ≥ 50.
+  - Kode Step 2, diukur dengan cara yang sama: 43,9–50,8 fps. Jadi sistem cahaya Step 3 tidak menurunkan fps: setara
+    atau lebih tinggi di koridor/kamar (lampu siang mati), sedikit lebih rendah di Denah (−0,3…−2,9 fps).
+  - Biaya GPU scene kecil: render 0,9–1,6 ms per frame.
+  - Laju frame Chrome headless mengikuti manajemen clock GPU: driver menahan 1,0–1,2 GHz pada utilisasi 30–49 %.
+    Halaman WebGL yang hampir kosong pun hanya 57–73 fps di harness ini.
+  - fps di jendela Chrome sungguhan perlu dicek manusia dengan `F3` di LOQ.
+- **≥ 30 fps di preset Rendah:**
+  - di GPU ini 98–117 fps;
+  - laptop tanpa GPU diskrit tidak tersedia (`lspci` hanya menampilkan GPU NVIDIA, tidak ada iGPU);
+  - batas bawah ekstrem dengan SwiftShader (render CPU) di 1280×720: 3,7–22,0 fps, target tidak tercapai. Step 2 dengan
+    cara yang sama: 2,8–10,6 fps;
+  - di preset Rendah tiap frame tepat 1 lintasan render: tanpa bayangan, env map, berkas cahaya, maupun isi jendela.
+
+### Tangkapan layar (bahan video demo & laporan)
+
+`docs/img/light_<kamar>_<jam>.png`. Semua 1280×720, first person, 21 Desember 2026, preset Sedang, panel debug
+disembunyikan.
+
+| | 07:00 | 12:00 | 16:30 | 20:00 |
+|---|---|---|---|---|
+| **Kamar 01** (lt 1, jendela selatan + barat; kamera menghadap barat daya) | `light_01_0700.png`: terang langit tanpa sinar langsung (analisis: sinar mulai 07:54) | `light_01_1200.png`: petak matahari di lantai | `light_01_1630.png`: sinar sore rendah + berkas cahaya | `light_01_2000.png`: lampu malam otomatis |
+| **Kamar 06** (lt 2, jendela koridor timur + barat; kamera menghadap utara) | `light_06_0700.png`: sinar pagi lewat jendela koridor jatuh di dinding & kasur | `light_06_1200.png`: berkas tipis dari jendela barat (matahari hampir di zenit) | `light_06_1630.png`: berkas sore dari jendela barat melintasi dinding | `light_06_2000.png`: lampu malam otomatis |
+
+UI waktu: `docs/img/l7_*.jpg`. Berkas cahaya: `docs/img/l5_*.jpg`.
+
+### Masalah tersisa / perlu dicek manusia
+
+1. **fps di jendela sungguhan.** Buka app di Chrome di LOQ, tekan `F3`, lalu cek 07:00/12:00/16:30/20:00 lewat `T`.
+   Angka headless di atas adalah keadaan tunak versi harness.
+2. **Perangkat tanpa GPU diskrit belum diuji.**
+   - Langkah murah bila perlu: LOD/decimasi perabot (sudah dicatat di Step 2).
+   - Opsi lain: di preset Rendah, RectAreaLight isi jendela tidak dibuat sejak muat. Saat ini keduanya tetap dievaluasi
+     shader walau intensitas 0. Opsi ini belum diukur.
+3. **Orientasi gedung asli** (`BUILDING_ROTATION_DEG`) masih asumsi 0°.
+4. **Koridor lantai 1 gelap di siang hari** karena tanpa GI (Batasan L4). Celah plafon koridor dicatat di
+   `BLENDER_ISSUES.md` #13.
+5. **Estetika** (warna langit, kekuatan berkas cahaya, exposure) dinilai dari tangkapan layar headless. Perlu dilihat
+   manusia di layar sungguhan.
+
 ## Cara mengukur
 
 - **Perangkat**: Chrome headless lewat `tools/cdp.mjs` dengan GPU asli (NVIDIA GeForce RTX 4060 Laptop, ANGLE/Vulkan),
@@ -10,8 +157,10 @@ Branch `feat/step3-lighting` (dari `feat/step2-game`). Rencana: `docs/STEP3_PLAN
   - Pose: koridor-spawn, kamar-01, Denah 3D lantai 1.
   - `--jam` melompatkan jam lewat `window.__kos.time` lalu memaksa env map & peta bayangan diperbarui.
 - **Metrik**:
-  - fps rAF headless dibatasi kompositor, jadi pembanding utamanya adalah render ms (render + `gl.finish`, median/p90),
-    draw call, dan segitiga.
+  - fps = rata-rata rAF 3 s. Di Chrome headless angka ini mengikuti clock GPU, jadi pembanding utamanya adalah render
+    ms (render + `gl.finish`, median/p90), draw call, dan segitiga.
+  - Sejak L8, tiap jendela fps menunggu 10 s setelah burst pengukur render ms (`--cool`). Tabel fps L1–L7 diukur
+    sebelum koreksi ini: slot jam ke-2 dst. tiap pose ±5–10 fps terlalu tinggi. Lihat Fase L8.
   - `renderer.info` di three r163 di-reset setelah pass bayangan, jadi draw call hanya menghitung pass utama.
 - **Uji**: `node tools/selftest.mjs` (semua grup Step 2 + grup Step 3). Uji L1 juga bisa dijalankan di browser lewat
   `test.html`.
@@ -749,5 +898,80 @@ UI berupa DOM, jadi draw call dan waktu render tidak berubah.
 | kamar-01 | 49,7 / 183 / 1,0 | 55,1 / 186 / 0,9 | 55,0 / 186 / 0,9 | 55,8 / 185 / 0,9 |
 | denah-lt1 | 50,5 / 405 / 1,5 | 54,0 / 406 / 1,6 | 53,7 / 406 / 1,5 | 55,0 / 407 / 1,6 |
 
-Pose pertama (koridor 07:00) selalu sedikit lebih rendah di setiap fase karena masih pemanasan setelah konteks WebGL
-pulih di Chrome headless. Waktu render GPU (1,2–1,3 ms) sama dengan pose lain.
+**Koreksi (L8):** dugaan "pemanasan setelah konteks WebGL pulih" salah. Yang lebih rendah adalah slot pertama
+**tiap** pose, dan justru angka itulah yang tunak. Slot berikutnya terdongkrak clock GPU dari pengukur render ms slot
+sebelumnya. Lihat Fase L8 → Koreksi metodologi fps.
+
+## Fase L8 — Performa, dokumentasi, bukti — PASS
+
+Tabel akhir, target, tangkapan layar, arsitektur, dan keputusan teknis ada di **Ringkasan akhir** di awal laporan.
+Bagian ini mencatat cara angka itu didapat.
+
+### Koreksi metodologi fps
+
+- **Gejala.** Di semua tabel L1–L7, slot jam pertama tiap pose (07:00) selalu ±5–10 fps lebih rendah. Saat urutan
+  `--jam` dibalik (12:00 dulu), yang turun pindah ke 12:00 (koridor 43,1 vs 07:00 55,2). Jadi penyebabnya urutan
+  pengukuran, bukan jamnya.
+- **Penyebab.** Pengukur render ms (30× `render` + `gl.finish` di akhir tiap slot) menaikkan clock GPU, yang baru
+  turun lagi setelah ±10 s. Diukur dengan `nvidia-smi` tiap 0,5 s di kamar-01 12:00, preset Sedang:
+  - beban tunak game: P0, 990–1185 MHz, utilisasi 30–49 %; fps per detik 45,9–49,9;
+  - tepat setelah burst: 2055 → 2025 → 1515 → 1395 → 1290 → 1200 → 1125 → 1095 → 1065 → 1035 → 1005 MHz, dengan fps
+    per detik 58,8 → 58,4 → 54,3 → 52,1 → 50,5 → 49,7 → 49,7 → 49,3 → 48,6 → 47,5 → 45,5.
+
+  Slot ke-2 dst. diukur ±1,2 s setelah burst slot sebelumnya, jadi ikut terdongkrak. Slot pertama tiap pose (setelah
+  jeda 2,5 s + 1,2 s) adalah angka tunak yang benar.
+  - Membuang satu jendela ukur, atau menunggu 6,5 s, tidak cukup (sudah dicoba).
+  - JS per frame sama di semua slot (`pemain` 0,27 + `interaksi` 0,3 + `render` 2,4–2,65 ms), jadi selisihnya ada di
+    luar kode game.
+- **Perbaikan alat:**
+  - `tools/perf.mjs --cool 10000` (bawaan): tiap jendela fps menunggu 10 s sejak burst terakhir. Dengan urutan dibalik,
+    semua slot kini setara: koridor 45,8 / 50,6 / 50,7 / 49,9; kamar-01 49,4 / 48,1 / 47,5 / 47,0; denah 48,1 / 48,7 /
+    47,7 / 48,2;
+  - opsi baru `--vsync`: frame dipacu 60 Hz seperti jendela sungguhan. `tools/cdp.mjs` mendapat opsi `vsync` dan
+    `extraArgs`.
+- **Akibat ke laporan:**
+  - fps slot ke-2 dst. di tabel L1–L7 terlalu tinggi ±5–10 fps; draw call, segitiga, dan render ms tetap valid;
+  - angka Step 2 (55–61 fps) juga terdongkrak. Dengan metode baru kode Step 2 = 43,9–50,8 fps; catatan sudah
+    ditambahkan di `STEP2_REPORT.md`;
+  - penjelasan "pemanasan setelah konteks WebGL pulih" di L7 salah dan sudah dikoreksi.
+
+### Pembanding (Sedang, 1920×1080 @ DPR 1,25, keadaan tunak)
+
+| Pose | Step 3 fps (4 jam) | Step 2 fps (2 run) | Step 3 `--vsync` | Step 2 `--vsync` | Draw call S3 / S2 | Segitiga S3 / S2 | Render ms S3 / S2 |
+|---|---|---|---|---|---|---|---|
+| koridor-spawn | 45,4–51,1 | 43,9 / 44,4 | 46,2–51,0 | 43,2 | 283–285 / 285 | 2.827.012 / 2.826.758 | 1,2–1,3 / 1,1 |
+| kamar-01 | 47,3–48,6 | 45,9 / 45,7 | 47,1–49,2 | 45,3 | 183–186 / 186 | 912.286 / 912.176 | 0,9–1,0 / 0,8 |
+| Denah 3D lt 1 | 47,9–48,9 | 49,2 / 50,8 | 47,0–48,1 | 50,8 | 405–407 / 408 | 5.001.728 / 5.001.522 | 1,5–1,6 / 1,3 |
+
+- **Sumber Step 2:** commit `d61db66` (`feat/step2-game`), dijalankan dari worktree sementara di port 8124 dengan
+  `tools/perf.mjs` yang sama. Tanpa sistem waktu, jadi satu slot per pose; PointLight Step 2 selalu menyala 4.
+- **Tambahan biaya Step 3:** 110–254 segitiga (langit, bulan, berkas) dan 0,1–0,3 ms render GPU. Draw call sama atau
+  lebih sedikit.
+- **`--vsync`** (frame dipacu 60 Hz) memberi angka yang hampir sama.
+- **Halaman WebGL hampir kosong** (1 segitiga layar penuh) di harness yang sama: 57–73 fps tanpa vsync, 60 dengan
+  vsync. Preset Rendah justru ±100 fps. Artinya laju frame headless lebih ditentukan latensi pipeline dan clock GPU
+  daripada beban scene.
+
+### Preset Rendah & batas bawah tanpa GPU
+
+- **Lintasan render per frame.** Panggilan `renderer.render` dihitung per frame rAF di koridor & kamar-01 (07:00 /
+  12:00 / 16:30 / 20:00, preset Rendah). Hasilnya tepat 1 per frame: tanpa lintasan bayangan, tanpa update env map,
+  tanpa render target tambahan.
+- **SwiftShader** (render CPU, `--nogpu`), Rendah, 1280×720 @ DPR 1:
+
+  | Pose | Step 3 fps (07:00 / 12:00 / 16:30 / 20:00) | Step 3 render ms | Step 2 fps | Step 2 render ms |
+  |---|---|---|---|---|
+  | koridor-spawn | 7,4 / 14,5 / 7,1 / 22,0 | 124–128 | 7,6 | 126 |
+  | kamar-01 | 6,5 / 5,0 / 5,0 / 5,0 | 133–147 | 10,6 | 133 |
+  | Denah 3D lt 1 | 0,5 / 3,8 / 3,8 / 3,7 | — | 2,8 | — |
+
+  - fps SwiftShader sangat berfluktuasi: di koridor 7,1–22,0 fps walau render ms tetap 124–128.
+  - Pembanding yang stabil adalah render ms: Step 3 ≈ Step 2 (kamar ≤ +11 %).
+  - Render ms denah tidak bermakna di SwiftShader (median ±3,6 ms, p90 ±250 ms).
+
+### Bukti & uji
+
+- Tangkapan layar `docs/img/light_01_*.png` dan `light_06_*.png` dibuat headless dengan pose dan jam tetap (lihat
+  Ringkasan akhir).
+- Uji akhir: selftest 175/175, `test.html` 12/12, console 0 error. Grup Step 3: `waktu`, `langit`, `bayangan`,
+  `interior`, `berkas`, `profil`, `waktuUI`.

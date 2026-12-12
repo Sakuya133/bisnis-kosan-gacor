@@ -65,6 +65,9 @@ Akhir, semua preset (6 pose standar + menu dan denah):
 - PointLight aktif: Rendah 2, Sedang 4, Tinggi 6.
 - Console 0 error di semua run. Waktu muat ±2,85 s (server lokal).
 - **Target ≥ 50 fps di LOQ (RTX 4060 Laptop): tercapai** (Sedang 55–61 fps, dibatasi kompositor; render 0,7–1,1 ms).
+  - **Koreksi (Step 3 L8):** fps di tabel ini terdongkrak, karena clock GPU masih naik akibat pengukuran pose
+    sebelumnya. Diukur ulang dalam keadaan tunak (`tools/perf.mjs --cool`), kode Step 2 = 43,9–50,8 fps (Sedang:
+    koridor-spawn, kamar-01, Denah lt 1). Rinciannya di `docs/STEP3_REPORT.md` → Fase L8.
 - **Target ≥ 30 fps di preset Rendah: tercapai di GPU ini** (120–141 fps). Perangkat GPU lemah tidak tersedia; lihat
   "Masalah tersisa".
 
