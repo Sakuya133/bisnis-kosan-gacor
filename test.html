@@ -28,15 +28,16 @@
 <body>
     <h1>Uji unit (Step 3 · L1–L2, Step 4 · F2+)</h1>
     <div class="sub">js/lighting/__tests__.js — SunCalc (vendor/suncalc) + adapter js/lighting/timeOfDay.js, lokasi dari CONFIG.LIGHTING ·
-        js/data/__tests__.js — data kamar, nomor WhatsApp, validasi, deep link</div>
+        js/data/__tests__.js — data kamar, nomor WhatsApp, validasi, deep link · js/eval/__tests__.js — skor SUS, CSV</div>
     <div id="sum">Menjalankan…</div>
     <table><thead><tr><th>Hasil</th><th>Uji</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
     <script type="module">
         import { runTimeTests, runSkyMathTests } from './js/lighting/__tests__.js';
         import { runRoomTests } from './js/data/__tests__.js';
+        import { runSusTests } from './js/eval/__tests__.js';
         const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const t0 = performance.now();
-        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests()];
+        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests(), ...runSusTests()];
         const ms = performance.now() - t0;
         const passed = res.filter((r) => r.pass).length;
         window.__testResults = { passed, total: res.length, ms, results: res };

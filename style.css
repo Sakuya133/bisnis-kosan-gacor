@@ -572,3 +572,49 @@ body[data-mode="denah"] #time-hud { top: 64px; }
 .op-file input { display: none; }
 .mn-inline { font: inherit; font-size: 13px; color: #f2c94c; padding: 4px 10px; cursor: pointer; background: rgba(242, 201, 76, 0.08); border: 1px solid rgba(242, 201, 76, 0.4); border-radius: 6px; }
 .mn-inline:hover { background: rgba(242, 201, 76, 0.18); }
+
+/* ---------------------------------------------------------------- Step 4 (F4): penilaian SUS */
+#sus-panel { position: fixed; inset: 0; z-index: 435; display: flex; align-items: flex-start; justify-content: center; overflow-y: auto; padding: 3vh 0; background: rgba(0, 0, 0, 0.6); box-sizing: border-box; }
+#sus-panel[hidden] { display: none; }
+.sus-card {
+	box-sizing: border-box; width: min(680px, 96vw); padding: 14px 18px 14px; background: #101216; color: #fff; font-size: 14px;
+	border: 1px solid rgba(255, 255, 255, 0.12); border-top: 3px solid var(--primary-color); border-radius: 10px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+.sus-card button, .sus-recap button {
+	font: inherit; font-size: 13px; color: #fff; padding: 6px 12px; cursor: pointer;
+	background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 6px;
+}
+.sus-card button.primary { border-color: var(--primary-color); color: var(--primary-color); font-weight: 700; }
+.sus-intro { font-size: 13px; opacity: 0.85; margin: 6px 0; line-height: 1.45; }
+.sus-sec { margin: 14px 0 6px; font-size: 11.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--primary-color); }
+.sus-legend { display: flex; justify-content: space-between; font-size: 11.5px; opacity: 0.6; margin-top: 8px; }
+.sus-item { border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 8px; margin: 6px 0; padding: 8px 10px; }
+.sus-item.miss { border-color: #eb5757; background: rgba(235, 87, 87, 0.08); }
+.sus-item legend { padding: 0 4px; font-size: 13.5px; line-height: 1.4; }
+.sus-item legend small { display: block; font-size: 11.5px; opacity: 0.55; font-style: italic; margin-top: 2px; }
+.sus-scale { display: flex; gap: 6px; margin-top: 4px; }
+.sus-scale label { flex: 1; cursor: pointer; }
+.sus-scale input { position: absolute; opacity: 0; pointer-events: none; }
+.sus-scale span { display: block; text-align: center; padding: 6px 0; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.18); background: rgba(255, 255, 255, 0.05); font-weight: 700; }
+.sus-scale label:hover span { background: rgba(255, 255, 255, 0.12); }
+.sus-scale input:checked + span { background: var(--primary-color); border-color: var(--primary-color); color: #0d1117; }
+.sus-scale input:focus-visible + span { outline: 2px solid #fff; outline-offset: 1px; }
+.sus-field { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; font-size: 13px; }
+.sus-field select, .sus-field textarea { font: inherit; font-size: 14px; color: #fff; background: #22262c; border: 1px solid rgba(255, 255, 255, 0.2); border-radius: 5px; padding: 6px 8px; color-scheme: dark; }
+.sus-score { font-size: 22px; color: var(--primary-color); }
+.sus-note { font-size: 12px; opacity: 0.65; }
+.sus-kpi { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 4px 0 8px; }
+.sus-kpi div { background: rgba(255, 255, 255, 0.05); border-radius: 8px; padding: 8px 10px; }
+.sus-kpi span { display: block; font-size: 11px; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.5px; }
+.sus-kpi b { font-size: 20px; }
+.sus-interp { font-size: 12.5px; padding: 6px 10px; border-radius: 6px; background: rgba(255, 255, 255, 0.05); }
+.sus-interp.sus-atas { border-left: 3px solid #2fbf71; }
+.sus-interp.sus-bawah { border-left: 3px solid #f2c94c; }
+.sus-interp.sus-buruk { border-left: 3px solid #eb5757; }
+.sus-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin: 6px 0; }
+.sus-table th { text-align: left; font-size: 11px; opacity: 0.7; text-transform: uppercase; padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.15); }
+.sus-table td { padding: 4px 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.06); vertical-align: top; }
+.sus-table td small { opacity: 0.6; }
+.sus-table tr.sus-kos td { opacity: 0.85; }
+.sus-roles { font-size: 12px; opacity: 0.75; }
+.sus-recap details { font-size: 12.5px; margin: 6px 0; }

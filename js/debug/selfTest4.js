@@ -3,6 +3,8 @@ import { CONFIG } from '../config.js';
 import { currentModal } from '../ui/uiState.js';
 import { pressKey, closeAllDoors } from './selfTest.js';
 import { runRoomTests } from '../data/__tests__.js';
+import { runSusTests } from '../eval/__tests__.js';
+import { fromCSV, toCSV, SUS_ITEMS } from '../eval/sus.js';
 import { validateData, shareLink, STATUS_LIST } from '../data/roomStore.js';
 
 // Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
@@ -519,11 +521,130 @@ async function testAdmin(kos) {
     return out;
 }
 
+
+// ---------------------------------------------------------------- F4: penilaian SUS
+async function testSus(kos) {
+    const out = [];
+    const { susForm: sf, ownerPanel: op, menus } = kos;
+    if (!sf) return [{ name: 'Kuesioner SUS dimuat (FEATURES.sus)', pass: false, detail: 'kos.susForm kosong' }];
+    const snap = sf.snapshot();
+    const realSave = sf.api.save;
+    const saved = [];
+    sf.api.save = (name, text, type) => saved.push({ name, text, type });
+    const fill = (answers, kosAns = [4, 5, null], role = 'calon', comment = '') => {
+        const f = sf.el.querySelector('[data-sus="form"]');
+        SUS_ITEMS.forEach((it, i) => { if (answers[i] !== null) f.querySelector(`input[name="${it.id}"][value="${answers[i]}"]`).checked = true; });
+        kosAns.forEach((v, i) => { if (v !== null) f.querySelector(`input[name="kos${i + 1}"][value="${v}"]`).checked = true; });
+        f.elements.role.value = role; f.elements.comment.value = comment;
+        return f;
+    };
+    try {
+        // 1. uji unit
+        const unit = runSusTests();
+        const uf = unit.filter((r) => !r.pass);
+        out.push({ name: `Uji unit SUS (js/eval/__tests__.js): ${unit.length} uji`, pass: !uf.length,
+            detail: uf.length ? uf.map((r) => `${r.name}: ${r.detail}`).join(' | ') : unit.map((r) => r.name.split(':')[0]).join(', ') });
+
+        // 2. menu → form (10 butir placeholder + teks Brooke, 3 butir kos, peran, komentar); Esc kembali ke menu jeda
+        sf.restore('[]');
+        menus.openPause(); await nextFrames(1);
+        click(menus.root.querySelector('[data-screen="pause"] button[data-action="sus"]')); await nextFrames(1);
+        const items = [...sf.el.querySelectorAll('.sus-item')];
+        const legends = items.map((x) => x.querySelector('legend').textContent);
+        const formOk = sf.isOpen && currentModal() === 'sus' && items.length === 13 && items.every((x) => x.querySelectorAll('input[type=radio]').length === 5)
+            && legends[0].includes('[ISI DARI SHARFINA & SANTOSO 2016 — butir 1]') && legends[0].includes('Brooke 1996') && /I think that I would like/.test(legends[0])
+            && !!sf.el.querySelector('select[name="role"]') && !!sf.el.querySelector('textarea[name="comment"]');
+        pressKey('Escape'); await nextFrames(1);
+        const backPause = !sf.isOpen && currentModal() === 'pause';
+        out.push({ name: 'Menu jeda → "Beri Penilaian": 10 butir SUS (placeholder Indonesia + teks asli Brooke) + 3 butir kos, skala 1–5, peran, komentar; Esc kembali ke jeda',
+            pass: formOk && backPause, detail: `${items.length} butir; "${legends[0].slice(0, 80)}…"; Esc → ${currentModal()}` });
+
+        // 3. belum lengkap → ditolak, butir ditandai
+        sf.show();
+        fill([4, 2, null, 2, 4, 2, null, 2, 4, 2], [null, null, null], '');
+        const r0 = sf.submit();
+        const msg0 = sf.el.querySelector('[data-sus="msg"]').textContent;
+        const marked = [...sf.el.querySelectorAll('.sus-item.miss')].map((x) => x.dataset.item).join(',');
+        out.push({ name: 'Kirim belum lengkap: ditolak, butir yang kosong ditandai merah, peran wajib; tidak ada yang tersimpan',
+            pass: r0 === null && /Butir 3, 7 belum dijawab/.test(msg0) && /Saya adalah/.test(msg0) && marked === 'sus3,sus7' && sf.responses.length === 0,
+            detail: `"${msg0}"; ditandai ${marked}` });
+
+        // 4. lengkap → skor 75, layar terima kasih, tersimpan di localStorage; "Isi lagi"
+        fill([4, 2, 4, 2, 4, 2, 4, 2, 4, 2], [4, 5, null], 'calon', 'bagus, tapi "lambat"');
+        const r1 = sf.submit();
+        const thanks = sf.el.textContent.replace(/\s+/g, ' ');
+        let ls = null; try { ls = JSON.parse(localStorage.getItem(CONFIG.SUS.STORAGE_KEY)); } catch (e) { /* abaikan */ }
+        click(sf.el.querySelector('[data-sus="again"]'));
+        const again = !!sf.el.querySelector('[data-sus="form"]') && sf.el.querySelectorAll('input:checked').length === 0;
+        fill([5, 1, 5, 1, 5, 1, 5, 1, 5, 1], [5, 5, 5], 'penyewa');
+        const r2 = sf.submit();
+        sf.hide({ restore: false });
+        out.push({ name: 'Kirim lengkap: skor SUS 75 ("di atas rata-rata"), terima kasih, tersimpan di localStorage; "Isi lagi" untuk responden berikutnya',
+            pass: !!r1 && sf.state.lastScore === 100 && /75 dari 100/.test(thanks) && /di atas rata-rata/.test(thanks) && /bukan persentase/.test(thanks)
+                && Array.isArray(ls) && ls.length === 1 && ls[0].comment === 'bagus, tapi "lambat"' && JSON.stringify(ls[0].kos) === '[4,5,null]'
+                && again && !!r2 && sf.responses.length === 2,
+            detail: `"${thanks.slice(0, 90)}"; localStorage ${ls ? ls.length : '-'} respons; isi lagi ${again}; total ${sf.responses.length}` });
+
+        // 5. rekap di Mode Pemilik: n, rata-rata, SD, per butir; ekspor CSV; impor beberapa CSV (gabung, ganda dilewati, baris salah dilaporkan); hapus dua klik
+        op.show(); op.tryPin(CONFIG.ADMIN.PIN); op.setTab('penilaian');
+        const pane = op.pane;
+        const kpi = [...pane.querySelectorAll('.sus-kpi b')].map((b) => b.textContent);
+        const rowsN = pane.querySelectorAll('.sus-table tbody tr').length;
+        click(pane.querySelector('[data-sus="export"]'));
+        const csv = saved[0] ? saved[0].text : '';
+        const parsed = fromCSV(csv);
+        const other = [
+            { id: 'perangkat-b-1', at: '2026-12-12T09:00:00.000Z', role: 'calon', sus: [3, 3, 3, 3, 3, 3, 3, 3, 3, 3], kos: [3, 3, 3], comment: '' },
+            { id: 'perangkat-b-2', at: '2026-12-12T09:05:00.000Z', role: 'pemilik', sus: [4, 1, 4, 1, 4, 1, 4, 1, 4, 1], kos: [null, null, null], comment: 'oke' },
+        ];
+        const csvB = toCSV(other) + 'rusak,2026,calon,9,9,9,9,9,9,9,9,9,9,0,,,,x\r\n';
+        const input = pane.querySelector('[data-sus="import"]');
+        const dt = new DataTransfer();
+        dt.items.add(new File([csvB], 'perangkat_b.csv', { type: 'text/csv' }));
+        dt.items.add(new File([csv], 'perangkat_a_lagi.csv', { type: 'text/csv' }));
+        input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+        const impRes = await sf.state.lastImport;
+        const msgImp = pane.querySelector('[data-sus="recapmsg"]').textContent;
+        const sum = sf.summary();
+        const kpi2 = [...pane.querySelectorAll('.sus-kpi b')].map((b) => b.textContent);
+        out.push({ name: 'Rekap di Mode Pemilik (tab Penilaian): n, rata-rata, SD, min–maks, tabel 10+3 butir; Ekspor CSV; Impor 2 CSV sekaligus: gabung, id ganda dilewati, baris salah dilaporkan',
+            pass: kpi[0] === '2' && kpi[1] === '87,5' && rowsN === 13 && saved[0].name === 'penilaian_sus.csv' && /text\/csv/.test(saved[0].type) && csv.startsWith('﻿')
+                && parsed.responses.length === 2 && parsed.errors.length === 0 && sf.responses.length === 4 && /2 respons ditambahkan/.test(msgImp) && /2 duplikat/.test(msgImp)
+                && /baris 4/.test(msgImp) && impRes.added === 2 && impRes.duplicates === 2 && sum.n === 4 && Math.abs(sum.mean - 78.125) < 1e-9 && kpi2[0] === '4',
+            detail: `awal [${kpi.join(' | ')}]; ekspor ${csv.length} B; impor: "${msgImp.slice(0, 120)}"; akhir n ${sum.n}, rata-rata ${sum.mean}, SD ${sum.sd && sum.sd.toFixed(2)}` });
+        const c1 = sf.clearClick(pane), c2 = sf.clearClick(pane);
+        let lsGone = 'x'; try { lsGone = localStorage.getItem(CONFIG.SUS.STORAGE_KEY); } catch (e) { /* abaikan */ }
+        out.push({ name: 'Hapus semua penilaian: dua klik; localStorage dikosongkan',
+            pass: !c1 && c2 && sf.responses.length === 0 && lsGone === null, detail: `klik 1 ${c1}, klik 2 ${c2}; localStorage ${lsGone}` });
+        op.hide({ restore: false });
+
+        // 6. localStorage gagal → tetap bisa mengirim, ada peringatan
+        const realSet = Storage.prototype.setItem;
+        Storage.prototype.setItem = () => { throw new Error('QuotaExceededError (uji)'); };
+        let warn = false, kept = false;
+        try {
+            sf.show(); fill([3, 3, 3, 3, 3, 3, 3, 3, 3, 3], [null, null, null], 'lain');
+            const r = sf.submit();
+            warn = /Penyimpanan perangkat penuh/.test(sf.el.textContent); kept = !!r && sf.responses.length === 1;
+        } finally { Storage.prototype.setItem = realSet; sf.hide({ restore: false }); }
+        out.push({ name: 'localStorage melempar error: penilaian tetap diterima di sesi ini + peringatan ke responden',
+            pass: warn && kept, detail: `peringatan ${warn}; tersimpan di memori ${kept}` });
+    } finally {
+        sf.api.save = realSave;
+        if (sf.isOpen) sf.hide({ restore: false });
+        if (op && op.isOpen) op.hide({ restore: false });
+        sf.restore(snap);
+        if (menus.screen) menus.resume();
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
     booking: (kos) => testBooking(kos),
     admin: (kos) => testAdmin(kos),
+    sus: (kos) => testSus(kos),
 };
 
 export { nextFrames };

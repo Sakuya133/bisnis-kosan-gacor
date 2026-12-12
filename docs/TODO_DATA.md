@@ -35,3 +35,13 @@ Catatan:
 | Data | Sekarang | Catatan | ✓ |
 |---|---|---|---|
 | PIN Mode Pemilik (`ADMIN.PIN`) | `'1234'` | Bukan pengaman (tertulis di kode situs); ganti agar tamu tidak iseng menebak | ☐ |
+
+## F4 — Kuesioner SUS (`js/eval/sus.js`)
+
+| Data | Sekarang | Sumber yang harus dipakai | ✓ |
+|---|---|---|---|
+| Teks bahasa Indonesia butir SUS 1–10 (`SUS_ITEMS[n].id_text`) | `[ISI DARI SHARFINA & SANTOSO 2016 — butir n]` | Adaptasi SUS bahasa Indonesia yang tervalidasi: Sharfina, Z. & Santoso, H. B. (2016), *An Indonesian adaptation of the System Usability Scale (SUS)*, ICACSIS 2016. Salin **persis** dari makalahnya, jangan menerjemahkan sendiri: terjemahan bebas bisa mengubah makna dan validitas skala. Cek ulang detail sitasi dari makalah aslinya. | ☐ |
+| Hasil uji kegunaan (n, rata-rata SUS, temuan) | belum ada | Hasil sesi dengan 5–10 responden + pemilik (`docs/USABILITY_TEST.md`). Angka di screenshot `docs/img/sus_rekap.png` adalah **respons uji buatan**, bukan hasil. | ☐ |
+
+Teks asli bahasa Inggris (Brooke 1996) sudah ada dan ditampilkan sebagai keterangan kecil. Tiga butir tambahan tentang
+kos (B1–B3) dibuat tim, bukan bagian SUS, dan tidak dihitung dalam skor SUS.

@@ -438,6 +438,11 @@ export const CONFIG = {
         RESET_CONFIRM_MS: 4000,                // jendela klik kedua "Reset ke default"
     },
 
+    // ---------------------------------------------------------------- Step 4 (F4): penilaian SUS
+    SUS: {
+        STORAGE_KEY: 'kos.sus.v1',             // respons di perangkat ini (array JSON); rekap & CSV di Mode Pemilik
+    },
+
     ZONES: {
         // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
         // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).

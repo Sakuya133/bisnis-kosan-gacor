@@ -335,3 +335,109 @@ Keduanya diperbaiki, dan uji 1 sekarang memeriksa *computed style*, tidak hanya 
 | denah-lt1 | 53,9 fps · 414 dc | 54,0 fps · 414 dc |
 
 Panel pemilik hanya DOM, jadi draw call tidak berubah.
+
+## Fase F4 — Penilaian SUS — PASS (alat siap; uji kegunaan belum dilaksanakan)
+
+### Kuesioner (`js/ui/susForm.js`, modal `sus`)
+
+- **Bagian A:** 10 butir SUS skala 1–5. Teks Indonesia = **placeholder**
+  `[ISI DARI SHARFINA & SANTOSO 2016 — butir n]`, teks asli Brooke (1996) sebagai keterangan kecil di bawahnya.
+  - AI tidak menerjemahkan butir sendiri: SUS adalah skala tervalidasi, dan terjemahan bebas bisa mengubah maknanya.
+    Teks harus disalin dari adaptasi Sharfina & Santoso (2016) (`docs/TODO_DATA.md`).
+- **Bagian B:** 3 butir tambahan tentang kos (membayangkan kamar, menemukan harga/ketersediaan, minat menghubungi).
+  - Dibuat tim, ditandai "tidak dihitung dalam skor SUS", boleh kosong.
+- **Isian lain:** peran responden (calon penyewa / penyewa / pemilik / lainnya, wajib) dan komentar bebas (opsional).
+- **Akses:** menu utama dan menu jeda → **Beri Penilaian**. API `show({ reason: 'tur' })` sudah disiapkan untuk F5;
+  layar itu menampilkan kalimat "Tur sinematik selesai…".
+- **Validasi:** butir SUS yang belum dijawab ditandai merah dan disebutkan nomornya; peran wajib.
+- **Setelah kirim:** skor SUS responden + interpretasi + catatan "bukan persentase". Tombol **"Isi lagi (responden
+  berikutnya)"** untuk sesi uji di satu perangkat.
+- **Penyimpanan:** localStorage `kos.sus.v1`. Bila penyimpanan gagal, respons tetap diterima di sesi itu dan responden
+  diberi peringatan.
+
+| Form | Rekap di Mode Pemilik |
+|---|---|
+| ![](img/sus_form.png) | ![](img/sus_rekap.png) |
+
+**Angka di screenshot rekap = 5 respons uji buatan** (dibuat otomatis untuk memperlihatkan tampilan), bukan hasil uji
+kegunaan.
+
+### Skor & statistik (`js/eval/sus.js`, murni)
+
+- `susScore`: butir ganjil = jawaban − 1, butir genap = 5 − jawaban, jumlah × 2,5. Jawaban tidak lengkap, di luar
+  1–5, atau pecahan → `null`.
+- `interpret`:
+  - ≥ 68 di atas rata-rata (Sauro 2011);
+  - 50–68 di bawah rata-rata;
+  - < 50 perlu perbaikan besar (Bangor dkk. 2008).
+- `summarize`:
+  - n, rata-rata, **SD sampel (n − 1)**, min–maks;
+  - per butir: rata-rata jawaban + kontribusi skor 0–4 setelah pembalikan arah;
+  - butir kos: rata-rata, abaikan kosong;
+  - jumlah per peran, komentar.
+  - Respons rusak dihitung terpisah dan tidak ikut dirata-rata.
+- **CSV:** RFC 4180 (koma, kutip ganda, CRLF) + BOM UTF-8.
+  - Kolom: `id, waktu, peran, sus1–sus10, skor_sus, kos1–kos3, komentar`.
+  - Impor mencari kolom lewat judul, jadi urutannya bebas; `skor_sus` dihitung ulang, bukan dipercaya.
+  - `mergeResponses` melewati id ganda, sehingga mengimpor CSV yang sama dua kali tidak menggandakan respons.
+
+### Rekap (Mode Pemilik → tab **Penilaian**)
+
+- **Isi rekap:**
+  - kartu n / rata-rata / SD / min–maks;
+  - interpretasi berwarna, dengan peringatan bila n < 5;
+  - tabel 10 butir (teks Brooke) + B1–B3;
+  - jumlah per peran;
+  - komentar (dilipat).
+- **Tombol:**
+  - **Ekspor CSV** (`penilaian_sus.csv`);
+  - **Impor CSV** (bisa beberapa berkas sekaligus, digabung; baris salah dilaporkan per berkas + nomor baris);
+  - **Hapus semua** (dua klik).
+- Tab ini dipasang lewat `ownerPanel.addTab()`, jadi rekap ikut terkunci PIN.
+
+### Protokol uji kegunaan (`docs/USABILITY_TEST.md`)
+
+- **Responden:** 5–10 calon/penghuni kos + pemilik.
+- **Prasyarat:** teks SUS Indonesia dan data harga/WA sudah diisi.
+- **Persetujuan:** naskah sukarela/anonim, tanpa rekaman wajah/suara, pesan WA tidak dikirim.
+- **5 tugas calon penyewa** (termurah tersedia, fasilitas kamar 03, sinar sore kamar 05, booking WA kamar 02,
+  bagikan link) + 2 tugas pemilik, masing-masing dengan kriteria selesai.
+- **Templat hasil:** per responden, ringkasan, daftar masalah + keparahan.
+- **Cara membaca skor** + referensi.
+
+**Status: uji belum dilaksanakan; belum ada hasil yang boleh dikutip.**
+
+### Uji
+
+- **`test.html`: 7 uji SUS baru**, total **28/28**:
+  1. rumus (8 kasus, termasuk pola yang membedakan ganjil/genap tertukar: 55 vs 45);
+  2. masukan tidak sah;
+  3. kontribusi & ambang interpretasi (68 / 67,5 / 50 / 47,5);
+  4. ringkasan: rata-rata 75, SD 25 untuk skor 50/75/100;
+  5. CSV pulang-pergi dengan koma, kutip, baris baru, BOM, kolom terbalik;
+  6. CSV salah + gabung ganda;
+  7. butir placeholder + teks Brooke.
+- **Grup `sus` di selftest** (7 uji):
+  1. uji unit;
+  2. menu jeda → form 13 butir, Esc kembali;
+  3. kirim belum lengkap ditolak (butir 3 & 7 ditandai);
+  4. kirim lengkap → 75, terima kasih, localStorage, "Isi lagi";
+  5. rekap n/rata-rata/SD + ekspor CSV + impor 2 CSV sekaligus via `<input type=file multiple>`: +2, 2 ganda dilewati,
+     baris rusak dilaporkan; rata-rata akhir 78,125 dan SD 21,35, dicek manual;
+  6. hapus dua klik;
+  7. localStorage gagal → tetap diterima + peringatan.
+
+**Hasil:**
+- selftest **210/210**;
+- `test.html` **28/28**;
+- console 0 error.
+
+### Performa (Sedang, 12:00)
+
+| Pose | F3 | F4 |
+|---|---|---|
+| koridor-spawn | 54,6 fps · 292 dc | 53,5 fps · 292 dc |
+| kamar-01 | 51,7 fps · 195 dc | 51,3 fps · 195 dc |
+| denah-lt1 | 54,0 fps · 414 dc | 53,5 fps · 414 dc |
+
+Kuesioner dan rekap hanya DOM, jadi draw call tidak berubah. Selisih fps berada dalam derau pengukuran headless.

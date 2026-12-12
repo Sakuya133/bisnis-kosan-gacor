@@ -66,6 +66,7 @@ export function createMenus(ctx) {
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
                     <button type="button" data-action="denah">Denah 3D</button>
                     ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
+                    ${CONFIG.FEATURES.sus ? '<button type="button" data-action="sus">Beri Penilaian</button>' : ''}
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="credits">Kredit</button>
                 </nav>
@@ -81,6 +82,7 @@ export function createMenus(ctx) {
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="denah">Denah 3D</button>
                     ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
+                    ${CONFIG.FEATURES.sus ? '<button type="button" data-action="sus">Beri Penilaian</button>' : ''}
                     <button type="button" data-action="main">Menu Utama</button>
                 </nav>
                 ${hintsHtml()}
@@ -259,6 +261,7 @@ export function createMenus(ctx) {
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
         rooms: () => { if (self.onRoomList) self.onRoomList(); },
         owner: () => { if (self.onOwner) self.onOwner(); },
+        sus: () => { if (self.onSus) self.onSus(); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -389,6 +392,7 @@ export function createMenus(ctx) {
         onRoomClick: null,
         onRoomList: null,
         onOwner: null,          // Step 4 (F3): ownerPanel
+        onSus: null,            // Step 4 (F4): kuesioner SUS
     };
     return self;
 }

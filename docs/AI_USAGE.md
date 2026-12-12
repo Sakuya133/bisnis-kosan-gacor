@@ -217,3 +217,14 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     UI/README. Peringatan itu disyaratkan spesifikasi; AI menjelaskan alasannya (situs statis, PIN ada di kode klien).
   - Dua bug tampilan baru terlihat saat AI memeriksa screenshot sendiri. Uji yang lolos sebelumnya hanya memeriksa
     atribut `hidden`, dan AI memperketatnya ke *computed style*.
+- **Fase F4**:
+  - **Kode dan dokumen:** AI menulis modul skor/CSV SUS, form, rekap, 14 uji, dan protokol `USABILITY_TEST.md`.
+  - **Teks butir:** AI sengaja **tidak** menerjemahkan butir SUS (aturan 8). Hanya teks asli Brooke (1996) yang
+    dicantumkan.
+  - **Referensi:** daftar referensi ditulis dari ingatan AI. Detail sitasi (terutama Sharfina & Santoso 2016) perlu
+    dicek ulang ke sumber aslinya; catatan ini ada di TODO_DATA.
+  - **Data screenshot:** screenshot rekap memakai respons uji buatan dan diberi label begitu di setiap tempat.
+  - **Kesalahan di uji AI:** dua kesalahan ada di uji buatan AI sendiri, bukan di kode, dan ketahuan saat uji
+    dijalankan:
+    - rata-rata yang diharapkan salah hitung (80 → 78,125);
+    - cara menunggu impor asinkron keliru.
