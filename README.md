@@ -176,6 +176,24 @@ otomatis bila layar sentuh adalah penunjuk utama (`(pointer: coarse)`):
   `?sentuh` di URL. Bisa juga lewat DevTools → device mode, lalu muat ulang.
 - **Belum dicoba di HP asli.** Lihat `docs/TODO_DATA.md` (F8) untuk daftar cek tim.
 
+### Mode Foto Asli (Step 4)
+
+Menu utama → **Mode Foto Asli**: kamar ditampilkan sebagai **Gaussian splat** (hasil capture foto 3D, mis. Scaniverse),
+digambar oleh renderer sendiri di `js/splat/` (tanpa pustaka tambahan).
+
+| Kontrol | Fungsi |
+|---|---|
+| **Orbit** (1) | seret: putar · roda: zoom · klik kanan / Shift+seret: geser. Di HP: 1 jari putar, 2 jari zoom |
+| **Terbang** (2, desktop) | WASD/panah: jalan · Q/E: turun/naik · Shift: cepat · seret: lihat |
+| **Bandingkan** (B) | model 3D di bawah, splat di atas; slider **Splat** 0–100 % |
+| **Penyelarasan** (desktop) | geser/putar/skala splat terhadap model → **Ekspor alignment.json** |
+| **Keluar** (Esc) | kembali ke menu utama |
+
+- **Saat ini memakai DATA UJI SINTETIS** (dibuat dari model 3D kamar 01, bukan foto; labelnya tampil di layar).
+  Capture asli: `docs/SPLAT_CAPTURE.md`, daftar tugas di `docs/TODO_DATA.md` (F6).
+- Batas splat mengikuti kualitas: Rendah 150 rb, Sedang 300 rb, Tinggi 600 rb (splat terpenting dulu).
+- Berkas lain untuk dicoba: `?splat=assets/splat/nama.splat` di URL.
+
 ### Mode Pemilik (Step 4)
 
 Buka lewat `http://localhost:8000/#admin` atau **Pengaturan → Mode Pemilik**, lalu masukkan PIN dari
@@ -244,11 +262,14 @@ js/
 ├── weather/                 # Step 4 F7: cuaca (status & transisi, hujan GPU, awan, kilat, suara WebAudio)
 ├── tour/                    # Step 4 F5: cinematic.js (tur sinematik 75 s, jalur dari objek dunia, rekam video)
 ├── input/                   # Step 4 F8: touch.js (joystick nipplejs, swipe, tombol sentuh), touchMath.js (murni)
+├── splat/                   # Step 4 F6: Mode Foto Asli — splatMath (format, kovarians, half float, counting sort; murni),
+│                            #   sortWorker (Web Worker), splatMesh (quad instanced + shader EWA), fotoMode (UI, kamera)
 ├── data/                    # rooms_info.json + roomStore (kamar), credits.js, lightCopy.js (teks profil cahaya),
 │                            #   tourScript.js (naskah tur: titik, jam, cuaca, pintu, caption)
 ├── physics/physics.js       # bola
 └── debug/                   # perfProbe (F3), colliderView (F4), layoutOverlay (L), selfTest
 vendor/                      # pustaka pihak ketiga tanpa npm: three, suncalc, n8ao, nipplejs (lisensi di tiap folder)
+assets/splat/                # Step 4 F6: .splat (data uji sintetis 300 rb) + alignment.json; *.local.splat tidak di-commit
 tools/                       # alat headless (Chrome DevTools Protocol, tanpa npm)
 docs/                        # laporan, rencana, temuan Blender, catatan AI
 ```
@@ -267,7 +288,11 @@ node tools/perf.mjs --set cuaca --jam 12:00 --weather hujan       # Step 4 F7: p
 node tools/selftest.mjs --groups tur    # Step 4 F5: tur sinematik + rekam (jalur di 7 tata letak, rekam 1920×1080)
 node tools/selftest.mjs --groups hp     # Step 4 F8: kontrol sentuh (joystick, swipe, tombol, preset HP, tata letak)
 node tools/perf.mjs --mobile --w 844 --h 390 --dpr 3 --set step3 --jam 12:00   # Step 4 F8: emulasi HP layar sentuh
-node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca, tur, sentuh (Step 4)
+node tools/selftest.mjs --groups splat  # Step 4 F6: format, proyeksi EWA, urutan worker, batas preset, model vs splat, keluar
+node tools/perf.mjs --set foto --quality tinggi --url 'http://127.0.0.1:8123/?uji&splat=assets/splat/x.local.splat'  # F6
+python3 tools/ply_to_splat.py scan.ply -o assets/splat/kamar.splat --max 600000   # F6: PLY 3DGS → .splat (numpy)
+node tools/make_test_ply.mjs out.ply --room 01   # F6: PLY splat SINTETIS dari model (uji pipeline, bukan foto)
+node tools/testpage.mjs                 # test.html: uji unit waktu & matahari (Step 3) + data kamar/WhatsApp, SUS, cuaca, tur, sentuh, splat (Step 4)
 node tools/plan_shots.mjs out '[{"room":"02","seed":21927,"name":"x"}]'   # gambar planner
 node tools/planner_bench.mjs --seeds 200                                  # benchmark planner di Node
 ```
@@ -276,6 +301,7 @@ node tools/planner_bench.mjs --seeds 200                                  # benc
 
 - `docs/STEP4_REPORT.md`: laporan Step 4 (fitur tambahan F0–F9). `docs/STEP4_PLAN.md`: rencananya.
 - `docs/OWNER_GUIDE.md`: panduan Mode Pemilik untuk pemilik kos.
+- `docs/SPLAT_CAPTURE.md`: cara memotret kamar menjadi Gaussian splat (Scaniverse → PLY → `.splat`) dan menyelaraskannya.
 - `docs/TODO_DATA.md`: daftar data nyata yang masih placeholder (harga, WhatsApp, dll.).
 - `docs/STEP3_REPORT.md`: laporan Step 3 (ringkasan akhir di awal: arsitektur cahaya, keputusan, perf, tangkapan
   layar; lalu detail per fase L0–L8). `docs/STEP3_PLAN.md`: rencananya.

@@ -1,0 +1,9 @@
+{
+  "format": "kos-splat-alignment/1",
+  "file": "assets/splat/uji_sintetis_kamar01.splat",
+  "position": [0, 0, 0],
+  "rotationDeg": [0, 0, 0],
+  "rotationOrder": "XYZ",
+  "scale": 1,
+  "note": "Identitas: data uji sintetis dibuat langsung dari koordinat model. Ganti lewat panel Penyelarasan (Mode Foto Asli) setelah capture asli ada."
+}

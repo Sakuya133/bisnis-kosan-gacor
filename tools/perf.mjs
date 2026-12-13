@@ -7,6 +7,7 @@
 //                                    (sebelum Fase L1) tiap pose diukur sekali dan kolom jam diberi tanda "—".
 //   --set step3                      pose Step 3: koridor-spawn, kamar-01, denah-lt1
 //   --set cuaca                      (Step 4 F7) pose Step 3 + halaman-depan; pakai bersama --weather
+//   --set foto                       (Step 4 F6) Mode Foto Asli: orbit awal, terbang di dalam kamar, Bandingkan 50 %
 //   --vsync                          frame dipacu 60 Hz (seperti jendela) — bawaan tanpa vsync, frame secepat mungkin
 //   --cool 10000                     jeda (ms) antara burst render-ms dan jendela fps berikutnya (Step 3 L8; clock GPU)
 // --quality menulis preset ke localStorage SEBELUM halaman dimuat (antialias hanya bisa diatur saat renderer dibuat).
@@ -48,6 +49,13 @@ const SETS = {
         { name: 'kamar-01', x: 0.0, y: 0, z: 0.0, yaw: 0 },
         { name: 'denah-lt1', menu: 'denah', floor: 1 },
         { name: 'halaman-depan', x: 1.5, y: 0, z: 4.6, yaw: 0 },
+    ],
+    // Step 4 (F6): Mode Foto Asli. Kamera dalam koordinat dunia (bukan kit), sama dengan screenshot laporan.
+    // Batas splat dari --quality (Rendah 150 rb / Sedang 300 rb / Tinggi 600 rb); berkas 600 rb lewat ?splat=… di --url.
+    foto: [
+        { name: 'foto-orbit', foto: { mode: 'orbit' } },
+        { name: 'foto-dalam', foto: { mode: 'fly', cam: [1.7, 1.55, 0, -0.12, Math.PI / 2] } },
+        { name: 'foto-bandingkan', foto: { mode: 'fly', cam: [1.7, 1.55, 0, -0.12, Math.PI / 2], compare: 0.5 } },
     ],
 };
 const POSES = JSON.parse(opt('--poses', 'null')) || SETS[opt('--set', 'step2')] || SETS.step2;
@@ -103,7 +111,17 @@ const results = [];
 const ARCH_S = await page.eval(`(window.__kos && window.__kos.archScale) || 1`);
 const HAS_TIME = await page.eval(`!!(window.__kos && window.__kos.time)`);
 for (const pose of POSES) {
-    if (pose.menu) {
+    if (pose.foto) {
+        // Step 4 (F6): masuk Mode Foto Asli (sekali), atur kamera & Bandingkan, tunggu satu urutan splat untuk pose ini
+        const ok = await page.eval(`(async () => { const k = window.__kos, f = k.foto; if (!f) return 'tidak ada kos.foto';
+          if (!f.active) { const ok = await f.start(); if (!ok) return 'gagal: ' + f.state.lastError; }
+          const o = ${JSON.stringify(pose.foto)}, c = k.camera;
+          if (o.cam) { c.position.set(o.cam[0], o.cam[1], o.cam[2]); c.rotation.set(o.cam[3], o.cam[4], 0, 'YXZ'); c.updateMatrixWorld(); }
+          f.setMode(o.mode || 'orbit');
+          f.setCompare(!!o.compare); if (o.compare) f.setOpacity(o.compare);
+          await f.splat.sortNow(c); return 'ok'; })()`);
+        if (ok !== 'ok') throw new Error(`pose ${pose.name}: ${ok}`);
+    } else if (pose.menu) {
         // Fase I: { menu: 'main' } = latar menu utama (kamera orbit); { menu: 'denah', floor } = Denah 3D
         await page.eval(`(() => { const k = window.__kos, m = k && k.menus; if (!m) return false;
           if (${JSON.stringify(pose.menu)} === 'main') m.openMain();
@@ -112,6 +130,7 @@ for (const pose of POSES) {
     } else {
         const p = { ...pose, x: pose.x * ARCH_S, z: pose.z * ARCH_S };
         await page.eval(`(async () => { const m = window.__kos && window.__kos.menus;
+          if (window.__kos.foto && window.__kos.foto.active) window.__kos.foto.exit();
           if (m && m.mode !== 'play') { if (m.mode === 'denah') m.exitDenah(); m.startTour(); }
           const d = await window.__drv; d.setPose(${JSON.stringify(p)}); })()`);
     }
@@ -132,7 +151,9 @@ for (const pose of POSES) {
         requestAnimationFrame(f); });
       // Step 4 (F0): frame layar = postfx.render() (scene + pass efek seperti AO); sebelum Step 4 = renderer.render
       const pf = window.__kos && window.__kos.postfx;
-      const frameRender = () => (pf ? pf.render() : r.render(d.scene, d.camera));
+      // Step 4 (F6): di Mode Foto Asli frame = foto.render (splat saja, atau model + splat saat Bandingkan)
+      const fo = window.__kos && window.__kos.foto && window.__kos.foto.active ? window.__kos.foto : null;
+      const frameRender = () => (fo ? fo.render(0) : pf ? pf.render() : r.render(d.scene, d.camera));
       const times = [];
       for (let i = 0; i < 30; i++) { const a = performance.now(); frameRender(); gl.finish(); times.push(performance.now() - a); }
       times.sort((x, y) => x - y);
@@ -149,7 +170,9 @@ for (const pose of POSES) {
                pixelRatio: r.getPixelRatio(), cam: d.camera.position.toArray().map((v) => +v.toFixed(2)),
                quality: k.quality ? k.quality.name : null, zone: k.zones ? k.zones.zone : null,
                furnitureRooms: k.zones ? k.zones.visibleRooms.length : null,
-               shadowAuto: r.shadowMap.autoUpdate, shadowEnabled: r.shadowMap.enabled };
+               shadowAuto: r.shadowMap.autoUpdate, shadowEnabled: r.shadowMap.enabled,
+               splat: fo && fo.splat ? { count: fo.splat.count, visible: fo.splat.stats.instances, sortMs: +fo.splat.stats.lastSortMs.toFixed(1),
+                 sorts: fo.splat.stats.sorts, total: fo.splat.total } : null };
     })()`);
     lastBurst = Date.now();
     results.push({ pose: pose.name, jam: jam || (JAM.length ? '—' : null), ...m });
@@ -166,6 +189,7 @@ for (const r of results) {
     const cpu = r.cpu ? Object.entries(r.cpu).map(([k, v]) => `${k} ${v}`).join(', ') : '-';
     console.log(`| ${r.pose} |${withJam ? ` ${r.jam} |` : ''} ${r.fps} | ${r.renderMsMedian} / ${r.renderMsP90} | ${r.calls} | ${r.triangles.toLocaleString('id-ID')} | ${r.pointLights} | ${r.lightsTotal} | ${r.zone || '-'} (${r.furnitureRooms ?? '-'}) | ${cpu} |`);
 }
+for (const r of results) if (r.splat) console.log(`splat ${r.pose}: ${r.splat.count.toLocaleString('id-ID')} dari ${r.splat.total.toLocaleString('id-ID')}, terlihat ${r.splat.visible.toLocaleString('id-ID')}, urut ${r.splat.sortMs} ms (worker)`);
 const OUT = opt('--out', null);
 if (OUT) { const { writeFileSync } = await import('node:fs'); writeFileSync(OUT, JSON.stringify({ label: LABEL, viewport: `${W}x${H}@${DPR}`, vsync: VSYNC, gpu: gpuName, loadMs, results, errorCount: errors.length }, null, 2)); }
 await browser.close();

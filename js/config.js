@@ -381,15 +381,17 @@ export const CONFIG = {
                       envMap: false, shafts: false, windowFill: false,
                       // Step 4 (F1): AO 'off' | 'half' (setengah resolusi) | 'full'
                       // Step 4 (F5): tourRecord false = tombol Rekam Tur nonaktif (video 1080p real-time terlalu berat)
-                      ao: 'off', rainDrops: 3000, wetPbr: false, tourRecord: false },
+                      ao: 'off', rainDrops: 3000, wetPbr: false, tourRecord: false,
+                      // Step 4 (F6): jumlah maksimum Gaussian splat di Mode Foto Asli (splat terpenting dulu)
+                      splatMax: 150000 },
             sedang: { label: 'Sedang', dprCap: 1.25, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 1024,
                       furnitureShadows: false, pointLights: 4, outsideRadius: 12, corridorRadius: Infinity, cameraFar: 200,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'half', rainDrops: 7000, wetPbr: true, tourRecord: true },
+                      ao: 'half', rainDrops: 7000, wetPbr: true, tourRecord: true, splatMax: 300000 },
             tinggi: { label: 'Tinggi', dprCap: 1.5, dynMin: 0.75, antialias: true, shadows: true, shadowMapSize: 2048,
                       furnitureShadows: true, pointLights: 6, outsideRadius: 16, corridorRadius: Infinity, cameraFar: 400,
                       envMap: true, shafts: true, windowFill: true,
-                      ao: 'full', rainDrops: 12000, wetPbr: true, tourRecord: true },
+                      ao: 'full', rainDrops: 12000, wetPbr: true, tourRecord: true, splatMax: 600000 },
         },
     },
     // ---------------------------------------------------------------- Step 4 (F1): ambient occlusion (N8AO)
@@ -461,6 +463,24 @@ export const CONFIG = {
             // false: hanya gambar 3D
             OVERLAY: true,
         },
+    },
+
+    // ---------------------------------------------------------------- Step 4 (F6): Mode Foto Asli (Gaussian splat)
+    SPLAT: {
+        // Hasil capture asli (Scaniverse → PLY → tools/ply_to_splat.py, lihat docs/SPLAT_CAPTURE.md) BELUM ADA.
+        // Sementara: data uji SINTETIS dari model 3D kamar 01 (tools/make_test_ply.mjs), diberi label di layar.
+        // Setelah capture asli ada: ganti FILE, set SYNTHETIC false, selaraskan (panel Penyelarasan) → alignment.json.
+        FILE: 'assets/splat/uji_sintetis_kamar01.splat',
+        SYNTHETIC: true,
+        ALIGNMENT: 'assets/splat/alignment.json',   // posisi/rotasi/skala splat terhadap model (diekspor dari panel)
+        URL_PARAM: 'splat',                          // ?splat=assets/splat/x.splat (uji/perf) menimpa FILE
+        NEAR: 0.02,                                  // splat lebih dekat dari ini (m) tidak diurut/digambar
+        BACKGROUND: 0x15181d,                        // latar saat model disembunyikan
+        FOV: 70,
+        FLY: { SPEED: 1.6, FAST: 4, LOOK: 0.0035 },  // m/s, m/s (Shift), radian per piksel seret
+        ORBIT: { MIN: 0.3, MAX: 25 },                // jarak kamera orbit (m)
+        COMPARE_OPACITY: 0.5,                        // transparansi splat awal di mode Bandingkan
+        TEST_MIN_EDGE_R: 0.5,                        // uji: korelasi tepi minimum model vs splat (diisi dari pengukuran, lihat laporan)
     },
 
     // ---------------------------------------------------------------- Step 4 (F8): kontrol layar sentuh (HP/tablet)

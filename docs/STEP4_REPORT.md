@@ -975,3 +975,280 @@ pixel ratio 1,25. Sesudah F8: Rendah + override, pixel ratio 1.
     muat di 844×390 (dicek dari screenshot emulasi; Pengaturan, kartu detail, dan SUS digulir).
   - Petunjuk tombol keyboard di bawah panel disembunyikan di mode sentuh.
   - Uji kegunaan dengan jari sungguhan belum dilakukan.
+
+## Fase F6 — Gaussian splat "Mode Foto Asli" — PASS (renderer, alat, UI); capture kamar asli: BELUM ADA
+
+Menu utama → **Mode Foto Asli** menampilkan satu kamar sebagai Gaussian splat (Kerbl dkk. 2023). Rendernya dibuat
+dengan **renderer sendiri** di `js/splat/` (renderer ± 430 baris: `splatMath`, `sortWorker`, `splatMesh`; UI
+`fotoMode` ± 440 baris; tanpa pustaka baru). Belum ada hasil capture kamar asli,
+jadi semua yang tampil di bawah ini adalah **data uji sintetis**: dibuat dari model 3D kamar 01, bukan foto, dan
+labelnya selalu tampil di layar. Panduan capture untuk tim ada di `docs/SPLAT_CAPTURE.md`, daftar tugasnya di
+`docs/TODO_DATA.md` (F6).
+
+Gambar dari Chrome headless 1600×900 (diperkecil 50%), jam 12:00, preset Sedang kecuali disebut lain.
+
+| | |
+|---|---|
+| ![Menu utama: tombol Mode Foto Asli](img/f6_menu.png) | ![Masuk: kamera orbit, label DATA UJI SINTETIS, info jumlah splat](img/f6_orbit.png) |
+| ![Splat dari dalam kamar 01 (Terbang)](img/f6_splat_dalam.png) | ![Pose sama, model 3D (Bandingkan, slider 0%)](img/f6_model_dalam.png) |
+| ![Bandingkan 50%: splat di atas model](img/f6_bandingkan.png) | ![Panel Penyelarasan (dipotong; lihat Batasan)](img/f6_selaras.png) |
+| ![Rendah: 150 rb splat (lapis kasar saja)](img/f6_rendah_dalam.png) | ![Tinggi: 600 rb splat (berkas lokal)](img/f6_tinggi_dalam.png) |
+
+![HP (emulasi 844×390 @ 3): Rendah 150 rb, hanya Orbit / Bandingkan / Keluar](img/f6_hp.png)
+
+### F6a — Panduan capture (`docs/SPLAT_CAPTURE.md`)
+
+- Alat: Scaniverse.
+- Format: ekspor SPZ atau PLY. SPZ diubah ke PLY dengan SplatTransform (PlayCanvas).
+- Lalu: cek kolom → `.splat` → `CONFIG.SPLAT` → penyelarasan → `alignment.json`.
+- Tiap klaim tentang Scaniverse diberi tautan sumber. Langkah menu aplikasi diberi catatan "cek lagi di aplikasi",
+  karena belum dicoba di HP.
+
+### F6b — PLY → `.splat` (`tools/ply_to_splat.py`, numpy)
+
+- Membaca PLY biner little/big-endian (elemen non-vertex dilewati, properti list ditolak) dan menolak PLY *point cloud*
+  yang tidak punya `f_dc_*`/`opacity`/`scale_*`/`rot_*`.
+- Layout 32 byte per splat sama dengan `convert.py` antimatter15/splat (MIT; dibaca dari unduhan, tidak disalin):
+
+  | Byte | Isi |
+  |---|---|
+  | 0–11 | posisi f32×3 |
+  | 12–23 | skala f32×3 = `exp(scale_i)` |
+  | 24–27 | RGBA u8: `0,5 + SH_C0·f_dc`, alpha `sigmoid(opacity)`, ×255 dipotong |
+  | 28–31 | kuaternion u8×4 urutan w,x,y,z: `(q/‖q‖)·128 + 128` |
+
+  Splat diurutkan menurun menurut `exp(s₀+s₁+s₂)·sigmoid(opacity)`, jadi `--max N` dan batas preset selalu menyisakan
+  splat terpenting.
+- **Bukti kesamaan:** `convert.py` asli dijalankan (lewat shim numpy kecil, karena memasang `plyfile` tidak diizinkan)
+  pada PLY acak 20 rb splat (termasuk 50 nilai kembar untuk menguji urutan) dan 100 rb splat. Keluarannya **sama byte
+  demi byte**. Versi numpy 0,14 s vs 2,31 s untuk 100 rb.
+
+### F6c — Algoritma renderer (`js/splat/`)
+
+**Data di GPU** (`splatMath.js` → `splatMesh.js`). Satu `DataTexture` RGBA32UI lebar 2048 texel, 2 texel per splat:
+
+| Texel | x | y | z | w |
+|---|---|---|---|---|
+| 2i | bit float posisi x | y | z | RGBA8 terpaket |
+| 2i+1 | half(4Σxx) · half(4Σxy) | half(4Σxz) · half(4Σyy) | half(4Σyz) · half(4Σzz) | 0 |
+
+- Kovarians 3D dihitung sekali di CPU: Σ = M·Mᵀ dengan M = R(q)·diag(s).
+- Disimpan sebagai half float × 4 (seperti antimatter15) supaya splat tipis (σ normal 3 mm → Σ ≈ 10⁻⁵) tidak jatuh ke
+  subnormal.
+- `toHalf` membulatkan ke genap termasuk subnormal (uji unit: galat ≤ 2⁻¹¹ di rentang normal).
+- 300 rb splat = 4,8 MB tekstur, dibangun dalam ± 48 ms.
+
+**Geometri:** satu quad 4 vertex (±2) di-*instance* n kali. Atribut instance `splatIndex` (`Uint32Array`, three r163
+otomatis memakai `vertexAttribIPointer`) menunjuk baris tekstur. Isinya adalah **urutan gambar**, jadi mengurutkan
+ulang cukup dengan mengganti satu buffer uint32, tanpa menyusun ulang data splat.
+
+**Vertex shader: proyeksi EWA** (Zwicker dkk. 2002, bentuk 3DGS), diturunkan untuk konvensi kamera three.js
+(kamera menghadap −Z, Y ke atas):
+
+1. t = MV·p (ruang kamera), jarak d = −t.z. Splat di belakang kamera atau > 20% di luar frustum dibuang
+   (`gl_Position` di luar clip).
+2. Jacobian proyeksi piksel (u = fx·x/d, v = fy·y/d, fx = P₀₀·W/2, fy = P₁₁·H/2 dari viewport saat itu):
+   `J = [[fx/d, 0, fx·x/d²], [0, fy/d, fy·y/d²]]`.
+3. `Σ' = (J·W)·Σ·(J·W)ᵀ + 0,3·I` (px²). W = 3×3 model-view, jadi penyelarasan (posisi/rotasi/**skala**) ikut
+   memutar dan menskala kovarians. 0,3 px² adalah filter low-pass 3DGS, sehingga splat tidak pernah lebih kecil dari
+   ± 1 piksel.
+4. Nilai eigen λ₁,₂ = m ± √(((a−c)/2)² + b²) dan vektor eigen → sumbu elips. Sudut quad =
+   pusat + p₁·√(2λ₁)·e₁ + p₂·√(2λ₂)·e₂ dengan p ∈ [−2, 2]²; offset NDC = 2·px/viewport.
+
+**Fragment shader:**
+- α = a·exp(−|p|²). Karena |p|² = r²/(2λ), ini sama dengan Gaussian ber-σ piksel √λ.
+- Fragmen dibuang bila |p|² > 4 (radius 2√2 σ) atau α < 1/255.
+- Keluaran premultiplied, `blending One / OneMinusSrcAlpha`, tanpa tulis/uji depth, gambar **belakang → depan**.
+
+**Urutan: Web Worker, counting sort 16-bit** (`sortWorker.js`, `sortBackToFront`):
+- Worker menerima posisi n splat sekali saja. Tiap urut cukup mengirim satu baris matriks model-view (4 float):
+  - jarak = −(row·p), splat dengan jarak ≤ 2 cm dibuang;
+  - jarak dikuantisasi linear ke 65.536 ember antara terdekat dan terjauh;
+  - satu lintasan hitung, awalan menurun (ember terjauh di posisi 0), satu lintasan tempat → O(n).
+- Hasil (`Uint32Array`) dikirim balik sebagai *transferable* lalu dipakai ulang (tanpa alokasi per urut).
+- Urut ulang hanya bila arah pandang berubah > 2·10⁻³ atau posisi > 2 cm. Hanya satu urutan berjalan pada satu waktu,
+  dan frame tidak menunggu worker (splat digambar dengan urutan terakhir).
+- Waktu urut: 2,8–7,4 ms untuk 150 rb, 6–12 ms untuk 300 rb, 12–19 ms untuk 600 rb (di worker, tidak menahan frame; urut pertama setelah pose melompat paling lama).
+
+**Batas preset** (`QUALITY.PRESETS[*].splatMax`): Rendah 150 rb, Sedang 300 rb, Tinggi 600 rb. Ganti preset → tekstur
+dibangun ulang dari n splat pertama (berkas sudah urut terpenting dulu) dan worker diinisialisasi ulang (generasi baru;
+hasil urut generasi lama dibuang).
+
+### F6d — Mode Foto Asli (`js/splat/fotoMode.js`, modal `foto`)
+
+- **Masuk:**
+  - berkas diunduh dengan bilah progres (MB);
+  - `alignment.json` dibaca;
+  - menu memakai `beginCinematic()` (simulasi berhenti, menu tidak menggerakkan kamera);
+  - `body.foto-on` menyembunyikan HUD game, karakter disembunyikan;
+  - kamera mulai dari dekat satu ujung ruang (kotak batas persentil 2–98%, tahan *floater*).
+- **Orbit** (OrbitControls, juga di HP) dan **Terbang** (WASD/panah, Q/E, Shift, seret = lihat; disembunyikan di HP
+  karena butuh keyboard). Tombol 1/2.
+- **Bandingkan** (B): frame = `postfx.render()` (model lengkap dengan AO dan cahaya), lalu splat digambar di atasnya
+  (`autoClear = false`, tanpa depth) dengan slider transparansi 0–100%. Tanpa Bandingkan, splat digambar sendiri di
+  latar polos.
+- **Penyelarasan** (lil-gui, desktop):
+  - posisi (m), rotasi (°, urutan XYZ), skala;
+  - tombol **Ekspor alignment.json** (format `kos-splat-alignment/1`, diunduh; tim menyalinnya ke `assets/splat/`),
+    Reset, Muat ulang dari berkas;
+  - membuka panel otomatis menyalakan Bandingkan.
+- **Keluar** (Esc / tombol): tekstur, geometri, material dibuang dan worker dihentikan, kamera dipulihkan, kembali ke
+  menu utama.
+- **Saklar:** `FEATURES.splat` (tombol menu hilang, modul tidak dibuat); semua angka di `CONFIG.SPLAT`; `?splat=…` di
+  URL untuk mencoba berkas lain (hanya path relatif `[\w./-]+.splat`, tanpa `..`).
+
+### Data uji sintetis (`tools/make_test_ply.mjs`)
+
+Dijalankan di halaman game lewat CDP, lalu PLY 3DGS-nya diubah dengan `ply_to_splat.py` yang sama dengan jalur capture
+asli.
+
+- **Ruang:** kotak lantai → plafon kamar 01 dan KM-nya (± 3 cm horizontal, ± 0,5 cm vertikal). Hanya mesh yang benar-benar
+  digambar kamera: layer kamera, material visible + colorWrite, bukan kaca/transparan. Sisi luar dinding, tanah di
+  bawah lantai, pelat lantai 2, dan proksi bayangan tidak ikut. Luas permukaan dalam ± 275 m².
+- **Sampel bertingkat:**
+  - jumlah per segitiga sistematis ∝ luas;
+  - titik dari deret R2 (Roberts 2018) lewat peta persegi → segitiga Heitz 2019, jitter ± ½ sel.
+- **Splat:** cakram Gaussian pipih sejajar permukaan:
+  - σ tangen = 0,7·√(luas/n kumulatif), σ normal 3 mm, opasitas 0,92;
+  - warna = warna material × tekstur (level mip sesuai jejak splat) × (0,6 + 0,4·|n·L|) → sRGB → `f_dc`.
+- **Tiga lapis** 150 rb + 150 rb + 300 rb (σ 3,0 / 2,1 / 1,5 cm). Pemotongan ke preset Rendah menyisakan lapis kasar
+  yang tetap menutup permukaan, mirip capture asli.
+  - Di-commit: 300 rb (9,6 MB, `uji_sintetis_kamar01.splat`).
+  - Berkas 600 rb (19,2 MB) hanya lokal (`*.local.splat`, di-*ignore*).
+- **Iterasi berdasarkan screenshot:**
+  1. Sampel acak di kotak zona: 400 m² termasuk permukaan tak terlihat, plafon (y = 4,0 di luar kotak zona 3,8) tidak
+     tersampel.
+  2. Ruang dalam: muncul urat gelap, yaitu lubang sampel acak Poisson yang menampakkan latar.
+  3. R2 tanpa jitter: garis kisi di dinding besar.
+  4. R2 + jitter dan mip tekstur: bersih, sisa bintik jarang.
+
+### Uji
+
+**Unit** (`js/splat/__tests__.js`, 8 uji, juga di `test.html`):
+- half float (pas, bulat ke genap, galat, inf/nol);
+- kovarians vs perkalian matriks eksplisit (200 kuaternion acak; simetris, jejak = Σs², semidefinit);
+- tulis/baca 32 byte termasuk byte kuaternion;
+- tata letak tekstur;
+- counting sort (monoton per ember, buang di belakang kamera, tanpa duplikat);
+- kotak batas persentil;
+- `alignment.json` (nilai rusak → identitas, bolak-balik);
+- batas preset.
+
+**In-game** (`node tools/selftest.mjs --groups splat`, 9 uji):
+
+| Uji | Hasil |
+|---|---|
+| Menu → muat → modal, HUD sembunyi, label sintetis | 300 rb splat (9,6 MB) siap dalam 162 ms dari server lokal (unduh 37 ms, tekstur 46 ms); label tampak |
+| Batas preset 150/300/600 rb, tekstur & instance ikut | Rendah 150 rb (terlihat 123.992), Sedang 300 rb, Tinggi 300 rb (= seluruh berkas yang di-commit; 600 rb diukur dengan berkas lokal di Performa) |
+| Urutan dari worker: belakang → depan, tanpa duplikat, buang di belakang kamera | 252.630 terlihat dari 300.000 (= hitungan ulang di CPU), jarak 0,02–5,91 m, 1 ember = 0,09 mm, urut 5,8 ms |
+| **Proyeksi EWA**: satu Gaussian isotrop, satu anisotrop terputar 30°, satu di luar sumbu, dirender ke target 256² lalu momen alpha dibandingkan dengan rumus analitik (pemotongan & kuantisasi sama) | isotrop σ 4,30 px = harapan 4,30 (f·σ/D = 4,43; + 0,3 px² → 4,47 sebelum pemotongan 2√2σ dan α ≥ 1/255); anisotrop 12,83 × 2,20 px @ 30,04° (harapan 12,83 × 2,20 @ 30°); luar sumbu (172,34; 150,17) = harapan; galat maks 0,06% |
+| Model vs splat (lihat bawah) | r tepi 0,563 → 0,306 saat digeser 15 cm |
+| Bandingkan + slider | uOpacity = 0,25 pada slider 25%, latar transparan; mati → 1, latar `#15181d` |
+| Penyelarasan → mesh, Ekspor, Reset | rotasi Y 12,5°, skala 1,25, X −0,4 → mesh & JSON cocok |
+| Terbang / Orbit / HP | W 0,16 s → maju 0,26 m (1,6 m/s); seret 50 px → Δyaw −0,175 rad; 1 → Orbit; mode sentuh: Terbang & Penyelarasan tersembunyi |
+| Esc → keluar | tekstur, geometri, material `dispose`, worker dihentikan, FOV 75 dipulihkan, layar menu |
+
+Selftest lengkap **277/277**, `test.html` 54/54, console 0 error.
+
+### Perbandingan model vs splat
+
+Metrik: pose sama di dalam kamar 01 (`foto-dalam`), frame dibaca langsung dari loop game, luminans dirata-rata ke
+grid 192×108. Ada dua angka:
+- **korelasi luminans**: peka terhadap perbedaan pencahayaan;
+- **korelasi tepi**: Pearson atas besaran gradien luminans, sehingga tidak peka kecerahan/polaritas. Ini yang dipakai
+  sebagai uji, karena splat sintetis tidak membawa lampu, bayangan, dan AO game, dan kacanya tidak disampel (jendela
+  tampak gelap, sedangkan di model terang).
+
+| | korelasi tepi | korelasi luminans | beda luminans rata-rata |
+|---|---|---|---|
+| Splat selaras (alignment identitas) | **0,563** (run lain 0,585 dan 0,598) | 0,475 | 38,9 / 255 |
+| Splat digeser 15 cm (X) | 0,306 | — | — |
+
+- Penurunan korelasi tepi saat digeser 15 cm menunjukkan metrik ini peka terhadap penyelarasan. Untuk capture asli,
+  angka yang sama bisa dipakai menilai hasil panel Penyelarasan.
+- Ambang uji `CONFIG.SPLAT.TEST_MIN_EDGE_R` = 0,5 diambil di bawah nilai terukur (0,56–0,60 di beberapa run).
+- **Temuan saat menulis uji:** metrik ini lolos bila grup `splat` dijalankan sendiri, tetapi turun ke 0,04 pada
+  selftest lengkap. Penyebabnya, grup lain mengacak ulang perabot kamar 01 (seed 11664; bawaan 3745), sehingga model ≠
+  data splat. Uji sekarang mengembalikan tata letak bawaan (dan pintu tertutup) sebelum mengukur, lalu memulihkannya.
+  Pada capture asli hal yang sama berlaku: **acak ulang kamar mengubah model, tetapi foto tetap**.
+- **Secara visual** (gambar di atas): letak perabot, pintu, jendela, dan kasur menimpa model tepat. Perbedaan yang
+  terlihat:
+  - splat lebih terang dan rata (tanpa pencahayaan game);
+  - kurang tajam, karena 300 rb splat seragam untuk ± 275 m², σ 1,5–3 cm; capture asli memusatkan splat kecil di
+    bagian yang detail;
+  - jendela gelap.
+
+### Performa
+
+`node tools/perf.mjs`, 1920×1080 @ DPR 1,25 (Rendah: pixel ratio preset 0,8), jam 12:00, `--cool 10000`.
+
+**Mode normal, Sedang** (`--set step3`; sebelum = commit F8 di server terpisah, sesudah = F6). 4 run tiap versi,
+berselang-seling: 2 run F8 dulu, 2 run F6 dulu.
+
+| Pose | fps F8 (rata-rata, rentang) | fps F6 | draw call F8 → F6 | segitiga | render ms F8 / F6 |
+|---|---|---|---|---|---|
+| koridor-spawn | 56,3 (55,8–57,0) | 56,3 (55,7–56,7) | 292 → 292 | 2.827.020 (sama) | 1,60 / 1,60 |
+| kamar-01 | 51,6 (51,4–51,7) | 51,7 (51,1–52,2) | 195 → 195 | 912.295 (sama) | 1,77 / 1,80 |
+| denah-lt1 | 55,9 (54,9–56,9) | 55,7 (54,7–56,5) | 414 → 414 | 5.001.736 (sama) | 1,90 / 1,95 |
+
+- Selisih ≤ 0,2 fps, di dalam sebaran antar-run.
+- Draw call dan segitiga identik: tanpa Mode Foto, modul splat hanya menambah satu tombol menu dan satu elemen DOM
+  tersembunyi.
+- fps sesi ini lebih tinggi daripada tabel F8 (47/45/48) karena keadaan GPU berbeda. Yang dibandingkan hanya F8 vs F6
+  di sesi yang sama.
+
+**Mode Foto Asli** (`--set foto`, berkas lokal 600 rb splat; Rendah/Sedang memakai 150/300 rb pertama). Rata-rata 2 run.
+
+| Preset (splat, pixel ratio) | Orbit awal | Dalam kamar (Terbang) | Bandingkan 50% | splat terlihat | urut di worker |
+|---|---|---|---|---|---|
+| Rendah (150 rb, 0,8) | 181,4 fps (5,5 ms) | 186,9 fps (5,4 ms) | 138,9 fps | 124–126 rb | 2,8–7,4 ms |
+| Sedang (300 rb, 1,25) | 59,0 fps (16,9 ms) | 59,6 fps (16,8 ms) | 41,2 fps | 248–253 rb | 6,2–11,8 ms |
+| Tinggi (600 rb, 1,25) | 50,9 fps (19,6 ms) | 51,1 fps (19,6 ms) | 33,6 fps | 496–505 rb | 11,8–19,2 ms |
+
+- **Seluruh splat = 1 draw call.** Kolom "render ms" alat perf (render + `gl.finish`) bernilai 0,0–0,1 ms di sini,
+  karena hanya mengukur pengiriman satu draw call dari CPU. Yang bermakna adalah waktu frame (1000/fps).
+- **Biaya didominasi isi piksel (overdraw splat transparan), bukan jumlah splat:**
+  - Sedang → Tinggi (2× splat, piksel sama): waktu frame hanya +17% (16,8 → 19,6 ms);
+  - Rendah → Sedang (2× splat dan 2,4× piksel): 3,1×.
+
+  Jadi di HP, pembatas pixel ratio (DPR 1 dari F8) lebih menentukan daripada batas jumlah splat.
+- **Sedang dan Tinggi ≥ 50 fps** untuk splat saja. **Bandingkan** di bawah 50 fps (41 / 34), karena model lengkap (AO,
+  bayangan, cahaya) dan splat digambar dalam satu frame. Bandingkan adalah alat penyelarasan, bukan mode menonton.
+- Seperti catatan Step 3 L8, fps headless di GPU laptop (NVIDIA AD107M) bukan bukti fps di perangkat pengguna. HP
+  asli belum diukur (TODO_DATA F6).
+
+### F6e — Cadangan GaussianSplats3D: tidak dipakai
+
+Renderer sendiri lolos semua uji (proyeksi terbukti numerik, urutan terbukti, 600 rb splat tetap 51 fps di 1920×1080 @ 1,25), jadi
+GaussianSplats3D 0.4.7 (MIT) **tidak di-vendor**, sesuai rencana ("cadangan F6e saja"). Spark tidak dipakai, sesuai
+spesifikasi.
+
+### F6f — `tools/gauss2d/` (opsional): tidak dikerjakan
+
+Waktu dipakai untuk bukti kebenaran proyeksi di renderer asli (uji momen di atas), yang menguji hal yang sama di jalur
+render sungguhan.
+
+### Batasan
+
+- **Capture asli belum ada.** Perbandingan foto-asli-vs-model, kualitas visual capture, dan penyelarasan sungguhan
+  belum bisa dinilai.
+- **Artefak screenshot headless:** di Chrome headless (ANGLE Vulkan maupun GL), saat panel Penyelarasan terbuka muncul
+  kotak hitam seukuran panel, **dicerminkan secara vertikal** (tepi atas di 900 − tepi bawah panel).
+  - Bukan dari renderer: piksel frame yang dibaca langsung dari loop game di titik itu normal, dan `elementsFromPoint`
+    serta pemeriksaan semua elemen di titik itu tidak menemukan elemen hitam.
+  - Kotak hilang bila seluruh `#foto-ui` disembunyikan; tidak hilang dengan beberapa variasi CSS (`overflow`,
+    `isolation`, `will-change`, wadah tidak layar penuh).
+  - Diduga bug kompositor, belum dicek di Chrome berjendela (daftar cek tim di TODO_DATA). Gambar panel di laporan
+    ini dipotong di atas area artefak.
+- **Tanpa depth bersama model:** di Bandingkan, splat selalu digambar di atas model (transparansi), bukan diselipkan
+  berdasarkan kedalaman.
+- **Urutan per splat, bukan per piksel:** seperti 3DGS asli, splat yang saling menembus bisa berkedip saat kamera
+  berputar. Urut ulang hanya dipicu perubahan pose (bukan tiap frame), jadi pada gerakan cepat urutan bisa tertinggal
+  satu-dua frame.
+- **Tanpa harmonik bola (SH) derajat > 0:** format `.splat` hanya membawa warna dasar, jadi kilap/pantulan yang
+  berubah menurut sudut pandang hilang.
+- **HP:** belum diukur di HP asli. Batas Rendah 150 rb dan tekstur 2,4 MB dipilih dari selisih di laptop, bukan dari
+  pengukuran HP.
+- **Rendah pada data sintetis** hanya memuat lapis kasar (σ 3 cm). Lubang kecil di antara cakram tampak sebagai bintik
+  gelap (gambar Rendah vs Tinggi di atas). Pada capture asli, kepadatan splat mengikuti detail sehingga hasilnya akan
+  berbeda.

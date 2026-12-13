@@ -38,9 +38,10 @@
         import { runWeatherTests } from './js/weather/__tests__.js';
         import { runTourTests } from './js/tour/__tests__.js';
         import { runTouchTests } from './js/input/__tests__.js';
+        import { runSplatTests } from './js/splat/__tests__.js';
         const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const t0 = performance.now();
-        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests(), ...runSusTests(), ...runWeatherTests(), ...runTourTests(), ...runTouchTests()];
+        const res = [...runTimeTests(), ...(await runSkyMathTests()), ...runRoomTests(), ...runSusTests(), ...runWeatherTests(), ...runTourTests(), ...runTouchTests(), ...runSplatTests()];
         const ms = performance.now() - t0;
         const passed = res.filter((r) => r.pass).length;
         window.__testResults = { passed, total: res.length, ms, results: res };

@@ -76,3 +76,19 @@ mode lewat CDP). Coba di minimal satu HP Android asli (Chrome), lalu centang:
 | fps | Pengaturan → Tampilkan FPS, jalan dari halaman ke kamar 01; catat model HP + fps di laporan | ☐ |
 | Panas & baterai | main 10 menit; catat bila HP panas atau fps turun | ☐ |
 | Booking WhatsApp dari HP | kartu kamar → Booking → aplikasi WhatsApp terbuka (bukan web) | ☐ |
+
+## F6 — Capture Gaussian splat kamar asli (`assets/splat/`, `CONFIG.SPLAT`)
+
+**Mode Foto Asli saat ini memakai DATA UJI SINTETIS** (`assets/splat/uji_sintetis_kamar01.splat`): dibuat dari model
+3D kamar 01 oleh `tools/make_test_ply.mjs`, bukan foto. Layar menampilkan label "DATA UJI SINTETIS". Langkah lengkap:
+`docs/SPLAT_CAPTURE.md`.
+
+| Tugas | Cara | ✓ |
+|---|---|---|
+| Capture kamar sungguhan | Scaniverse (atau alat lain yang mengekspor PLY 3DGS) — kamar mana: **[ISI NOMOR KAMAR]** | ☐ |
+| Ubah ke `.splat` | `python3 tools/ply_to_splat.py scan.ply --info` lalu `-o assets/splat/kamarNN.splat --max 600000` (≤ 25 MB untuk repo: `--max 300000`) | ☐ |
+| Pasang | `CONFIG.SPLAT.FILE` = berkas baru, **`SYNTHETIC: false`** | ☐ |
+| Selaraskan | Mode Foto Asli → Penyelarasan → Ekspor → simpan sebagai `assets/splat/alignment.json` | ☐ |
+| Cek di browser biasa (bukan headless) | buka panel Penyelarasan; pastikan **tidak ada kotak hitam** di bawah panel (di Chrome headless muncul artefak kompositor, piksel kanvas sendiri benar — lihat laporan F6) | ☐ |
+| fps di HP | HP → Mode Foto Asli (Rendah, 150 rb splat) → Pengaturan tampilkan FPS; catat model HP + fps | ☐ |
+| Uji di laptop tim | Sedang (300 rb) dan Tinggi (600 rb, butuh berkas ≥ 600 rb splat): orbit & terbang terasa mulus, Bandingkan pas | ☐ |

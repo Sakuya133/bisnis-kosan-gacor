@@ -14,9 +14,12 @@ import { TOUR_SCRIPT } from '../data/tourScript.js';
 import { formatHarga } from '../data/roomStore.js';
 import { runTouchTests } from '../input/__tests__.js';
 import { rectsOverlap, touchPresetName } from '../input/touchMath.js';
-import { isTouchMode } from '../ui/uiState.js';
+import { isTouchMode, setTouchMode } from '../ui/uiState.js';
+import { runSplatTests } from '../splat/__tests__.js';
+import { createSplatMesh } from '../splat/splatMesh.js';
+import { writeSplat } from '../splat/splatMath.js';
 
-// Uji Step 4 (F0–F8). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
+// Uji Step 4 (F0–F8, F6). Dimuat oleh selfTest.js dan digabung ke TESTS, jadi ikut tools/selftest.mjs.
 const nextFrames = (n = 1) => new Promise((res) => { const f = () => (--n <= 0 ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
 
 export function countLights(scene) {
@@ -1323,6 +1326,312 @@ async function testHp(kos) {
     return out;
 }
 
+// ---------------------------------------------------------------- F6: Gaussian splat (Mode Foto Asli)
+// Render satu set splat ke render target N×N dan ukur momen alpha (pusat, σ sumbu panjang/pendek, sudut).
+async function splatMoments(renderer, camera, splats, N) {
+    const buf = new ArrayBuffer(32 * splats.length);
+    splats.forEach((sp, i) => writeSplat(buf, i, sp));
+    const sm = createSplatMesh({ buffer: buf });
+    const sc = new THREE.Scene();
+    sc.add(sm.mesh);
+    await sm.sortNow(camera);
+    const rt = new THREE.WebGLRenderTarget(N, N);
+    const prevT = renderer.getRenderTarget(), cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha();
+    renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(sc, camera);
+    const px = new Uint8Array(N * N * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, N, N, px);
+    renderer.setRenderTarget(prevT); renderer.setClearColor(cc, ca);
+    sm.dispose(); rt.dispose();
+    let w = 0, mx = 0, my = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = px[(y * N + x) * 4 + 3] / 255; w += a; mx += a * (x + 0.5); my += a * (y + 0.5); }
+    mx /= w; my /= w;
+    let sxx = 0, syy = 0, sxy = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const a = px[(y * N + x) * 4 + 3] / 255, dx = x + 0.5 - mx, dy = y + 0.5 - my;
+        sxx += a * dx * dx; syy += a * dy * dy; sxy += a * dx * dy;
+    }
+    sxx /= w; syy /= w; sxy /= w;
+    const m = (sxx + syy) / 2, r = Math.hypot((sxx - syy) / 2, sxy);
+    return { cx: mx, cy: my, sMaj: Math.sqrt(m + r), sMin: Math.sqrt(m - r), ang: (0.5 * Math.atan2(2 * sxy, sxx - syy) * 180) / Math.PI, mass: w };
+}
+// Momen harapan dari rumus EWA analitik (varian piksel l1, l2 sepanjang sudut ang), dengan pemotongan yang sama dengan
+// shader (|p|² ≤ 4 → radius 2√2 σ, α ≥ 1/255) dan kuantisasi 8-bit.
+function expectedMoments(l1, l2, angDeg, cx, cy, N) {
+    const t = (angDeg * Math.PI) / 180, c = Math.cos(t), s = Math.sin(t);
+    let w = 0, sxx = 0, syy = 0, sxy = 0;
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+        const dx = x + 0.5 - cx, dy = y + 0.5 - cy, u = dx * c + dy * s, v = -dx * s + dy * c;
+        const p2 = (u * u) / (2 * l1) + (v * v) / (2 * l2);
+        if (p2 > 4) continue;
+        let a = Math.exp(-p2);
+        if (a < 1 / 255) continue;
+        a = Math.floor(a * 255 + 0.5) / 255;
+        w += a; sxx += a * dx * dx; syy += a * dy * dy; sxy += a * dx * dy;
+    }
+    sxx /= w; syy /= w; sxy /= w;
+    const m = (sxx + syy) / 2, r = Math.hypot((sxx - syy) / 2, sxy);
+    return { sMaj: Math.sqrt(m + r), sMin: Math.sqrt(m - r) };
+}
+
+async function testSplat(kos) {
+    const out = [];
+    for (const r of runSplatTests()) out.push({ ...r, name: `[unit] ${r.name}` });
+    const foto = kos.foto;
+    const btn = kos.menus.root.querySelector('[data-action="foto"]');
+    if (!foto) { out.push({ name: 'Mode Foto Asli dibuat bila FEATURES.splat aktif', pass: !CONFIG.FEATURES.splat && !btn, detail: 'tidak ada kos.foto' }); return out; }
+    const { renderer, camera, quality, menus } = kos;
+    const q0 = quality.name;
+    const api0 = { save: foto.api.save, fetch: foto.api.fetch };
+    const W = renderer.domElement.width, H = renderer.domElement.height;
+    // tangkap piksel frame yang benar-benar dirender loop utama (foto.render dibungkus satu frame)
+    const grab = (gx = 192, gy = 108) => new Promise((res) => {
+        const orig = foto.render, gl = renderer.getContext();
+        let n = 0;
+        foto.render = function (dt) {
+            orig.call(this, dt);
+            if (++n < 2) return;
+            foto.render = orig;
+            const px = new Uint8Array(W * H * 4);
+            gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+            const lum = new Float64Array(gx * gy), cnt = new Float64Array(gx * gy);
+            for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+                const o = (y * W + x) * 4, k = Math.min(gy - 1, Math.floor((y / H) * gy)) * gx + Math.min(gx - 1, Math.floor((x / W) * gx));
+                lum[k] += 0.2126 * px[o] + 0.7152 * px[o + 1] + 0.0722 * px[o + 2]; cnt[k]++;
+            }
+            for (let k = 0; k < lum.length; k++) lum[k] /= cnt[k];
+            res(lum);
+        };
+    });
+    // besaran gradien luminans per sel (beda pusat): tepi tetap tepi walau kecerahan/polaritas beda (lampu, kaca)
+    const edges = (L, gx = 192, gy = 108) => {
+        const e = new Float64Array((gx - 2) * (gy - 2));
+        for (let y = 1; y < gy - 1; y++) for (let x = 1; x < gx - 1; x++) {
+            const dx = L[y * gx + x + 1] - L[y * gx + x - 1], dy = L[(y + 1) * gx + x] - L[(y - 1) * gx + x];
+            e[(y - 1) * (gx - 2) + x - 1] = Math.hypot(dx, dy);
+        }
+        return e;
+    };
+    const pearson = (a, b) => {
+        let ma = 0, mb = 0; for (let i = 0; i < a.length; i++) { ma += a[i]; mb += b[i]; } ma /= a.length; mb /= b.length;
+        let sab = 0, saa = 0, sbb = 0; for (let i = 0; i < a.length; i++) { const da = a[i] - ma, db = b[i] - mb; sab += da * db; saa += da * da; sbb += db * db; }
+        return sab / Math.sqrt(saa * sbb);
+    };
+    const mem0 = { tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries };
+    // keadaan tetap untuk metrik model vs splat: 12:00 berhenti, cerah (grup lain bisa meninggalkan malam/badai)
+    const { time, weather: wx, lightingSys: sys } = kos;
+    const env0 = { minutes: time.minutes, speed: time.speed, wx: wx ? wx.target : null };
+    time.set({ minutes: 720, speed: 0 });
+    if (wx) { wx.set('cerah', { instant: true }); wx.step(2); }
+    if (sys) { sys.update(0); sys.settle(); }
+    // data uji sintetis dibuat dari tata letak bawaan kamar 01 (LAYOUT.MODE, seed kamar, tanpa acak ulang) dengan pintu
+    // tertutup; grup lain bisa mengacak ulang perabot → kembalikan dulu, pulihkan sesudahnya
+    const rg1 = kos.world.roomGroups.find((r) => r.def.number === '01');
+    const lay0 = { mode: kos.world.layoutMode, seed: rg1 && rg1.plan ? rg1.plan.seed : undefined };
+    const relaid = [];
+    if (kos.world.layoutMode !== CONFIG.LAYOUT.MODE && kos.setLayoutMode) { await kos.setLayoutMode(CONFIG.LAYOUT.MODE); relaid.push('mode'); }
+    if (rg1 && CONFIG.LAYOUT.MODE === 'procedural' && rg1.plan && rg1.plan.seed !== rg1.def.seed >>> 0 && kos.replanRoom) {
+        await kos.replanRoom('01', rg1.def.seed); relaid.push(`seed ${lay0.seed}→${rg1.def.seed >>> 0}`);
+    }
+    closeAllDoors(kos);
+    try {
+        // 1. tombol menu → mulai: berkas dimuat, mode modal, HUD disembunyikan, simulasi berhenti, label sintetis
+        if (quality.name !== 'sedang') quality.apply('sedang', { persist: false });
+        const saved = { pos: camera.position.clone(), fov: camera.fov };
+        const t0 = performance.now();
+        menus.act('foto');
+        let waited = 0;
+        while (!foto.splat && !foto.state.lastError && waited++ < 600) await nextFrames(1);
+        await foto.splat.sortNow(camera);
+        await nextFrames(3);
+        const sp = foto.splat, st = sp.stats;
+        const badge = !foto.ui.querySelector('[data-fo="badge"]').hidden;
+        const hud = getComputedStyle(document.getElementById('time-hud')).display;
+        out.push({ name: 'Menu "Mode Foto Asli" → berkas .splat dimuat, modal foto, HUD & kontrol game sembunyi, simulasi berhenti, label DATA UJI SINTETIS',
+            pass: !!btn && foto.active && currentModal() === 'foto' && document.body.classList.contains('foto-on') && !menus.simulate && hud === 'none'
+                && foto.url === (new URLSearchParams(location.search).get(CONFIG.SPLAT.URL_PARAM) || CONFIG.SPLAT.FILE) && st.total > 0
+                && badge === CONFIG.SPLAT.SYNTHETIC && foto.alignmentFile === CONFIG.SPLAT.ALIGNMENT,
+            detail: `${foto.url}: ${st.total.toLocaleString('id-ID')} splat, ${(foto.state.bytes / 1e6).toFixed(1)} MB dalam ${(performance.now() - t0).toFixed(0)} ms `
+                + `(unduh ${foto.state.loadMs.toFixed(0)} ms, tekstur ${st.buildMs.toFixed(0)} ms), label ${badge ? 'tampak' : 'tidak'}` });
+
+        // 2. batas preset: jumlah splat = min(total, splatMax); berkas diurut "terpenting dulu" jadi dipotong dari depan
+        const lim = {};
+        for (const n of ['rendah', 'sedang', 'tinggi']) {
+            quality.apply(n, { persist: false });
+            await foto.splat.sortNow(camera);
+            lim[n] = { count: foto.splat.count, inst: foto.splat.geometry.instanceCount, tex: foto.splat.texture.image.height };
+        }
+        quality.apply('sedang', { persist: false });
+        await foto.splat.sortNow(camera);
+        const P = CONFIG.QUALITY.PRESETS, tot = foto.splat.total;
+        out.push({ name: 'Batas preset: Rendah 150 rb, Sedang 300 rb, Tinggi 600 rb splat (dipotong dari splat terpenting), tekstur & instance ikut',
+            pass: ['rendah', 'sedang', 'tinggi'].every((n) => lim[n].count === Math.min(tot, P[n].splatMax) && lim[n].inst <= lim[n].count
+                && lim[n].tex === Math.ceil((2 * lim[n].count) / 2048)),
+            detail: Object.entries(lim).map(([n, v]) => `${n} ${v.count.toLocaleString('id-ID')} (terlihat ${v.inst.toLocaleString('id-ID')})`).join(' · ') + ` dari ${tot.toLocaleString('id-ID')}` });
+
+        // 3. urutan gambar = belakang → depan (selisih ≤ 1 ember 16-bit), tiap indeks sekali, splat di belakang kamera dibuang
+        camera.position.set(1.7, 1.55, 0); camera.rotation.set(-0.12, Math.PI / 2, 0, 'YXZ'); camera.updateMatrixWorld();
+        foto.setMode('fly');
+        await foto.splat.sortNow(camera);
+        {
+            const s2 = foto.splat, n = s2.geometry.instanceCount, ord = s2.geometry.getAttribute('splatIndex').array;
+            const tf = new Float32Array(s2.texture.image.data.buffer);
+            const mv = new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse, s2.mesh.matrixWorld).elements;
+            const dist = (i) => -(mv[2] * tf[i * 8] + mv[6] * tf[i * 8 + 1] + mv[10] * tf[i * 8 + 2] + mv[14]);
+            let lo = Infinity, hi = -Infinity, ahead = 0;
+            for (let i = 0; i < s2.count; i++) { const d = dist(i); if (d > CONFIG.SPLAT.NEAR) { ahead++; lo = Math.min(lo, d); hi = Math.max(hi, d); } }
+            const tol = ((hi - lo) / 65535) * 1.01 + 1e-6;
+            let mono = true, behind = 0;
+            const seen = new Uint8Array(s2.count);
+            let dup = 0;
+            for (let k = 0; k < n; k++) {
+                const i = ord[k];
+                if (seen[i]) dup++; seen[i] = 1;
+                if (dist(i) <= CONFIG.SPLAT.NEAR) behind++;
+                if (k && dist(i) > dist(ord[k - 1]) + tol) mono = false;
+            }
+            out.push({ name: 'Urutan gambar dari worker: belakang → depan (counting sort 16-bit, selisih ≤ 1 ember), tanpa duplikat, splat di belakang kamera dibuang',
+                pass: n === ahead && mono && dup === 0 && behind === 0 && s2.stats.lastSortMs < 200,
+                detail: `${n.toLocaleString('id-ID')} terlihat dari ${s2.count.toLocaleString('id-ID')} (harapan ${ahead.toLocaleString('id-ID')}), jarak ${lo.toFixed(2)}–${hi.toFixed(2)} m, `
+                    + `ember ${(tol * 1000).toFixed(3)} mm, urut ${s2.stats.lastSortMs.toFixed(1)} ms di worker` });
+        }
+
+        // 4. proyeksi EWA: satu Gaussian isotrop & satu anisotrop terputar, momen gambar vs rumus analitik
+        {
+            const N = 256, cam = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+            cam.updateMatrixWorld(); cam.updateProjectionMatrix();
+            const f = (cam.projectionMatrix.elements[5] * N) / 2, D = 5;
+            const iso = await splatMoments(renderer, cam, [{ pos: [0, 0, -D], scale: [0.1, 0.1, 0.1], rgba: [255, 255, 255, 255], quat: [1, 0, 0, 0] }], N);
+            const lIso = (f * 0.1 / D) ** 2 + 0.3;
+            const eIso = expectedMoments(lIso, lIso, 0, N / 2, N / 2, N);
+            const h = (15 * Math.PI) / 180;
+            const an = await splatMoments(renderer, cam, [{ pos: [0, 0, -D], scale: [0.3, 0.05, 0.05], rgba: [255, 255, 255, 255], quat: [Math.cos(h), 0, 0, Math.sin(h)] }], N);
+            const eAn = expectedMoments((f * 0.3 / D) ** 2 + 0.3, (f * 0.05 / D) ** 2 + 0.3, 30, N / 2, N / 2, N);
+            const off = await splatMoments(renderer, cam, [{ pos: [1, 0.5, -D], scale: [0.1, 0.1, 0.1], rgba: [255, 255, 255, 255], quat: [1, 0, 0, 0] }], N);
+            const ex = { x: N / 2 + (f * 1) / D, y: N / 2 + (f * 0.5) / D };
+            const rel = (a, b) => Math.abs(a - b) / b;
+            const errs = [rel(iso.sMaj, eIso.sMaj), rel(iso.sMin, eIso.sMin), rel(an.sMaj, eAn.sMaj), rel(an.sMin, eAn.sMin)];
+            out.push({ name: 'Proyeksi EWA (Σ\' = J·W·Σ·Wᵀ·Jᵀ + 0,3 px²): pusat ±1 px, σ piksel ≈ f·σ/D dalam 5 %, sudut sumbu panjang ±1°',
+                pass: Math.abs(iso.cx - N / 2) < 1 && Math.abs(iso.cy - N / 2) < 1 && Math.abs(off.cx - ex.x) < 1 && Math.abs(off.cy - ex.y) < 1
+                    && errs.every((e) => e < 0.05) && Math.abs(an.ang - 30) < 1,
+                detail: `isotrop σ ${iso.sMaj.toFixed(2)}/${iso.sMin.toFixed(2)} px (harap ${eIso.sMaj.toFixed(2)}; f·σ/D = ${(f * 0.1 / D).toFixed(2)}), `
+                    + `anisotrop ${an.sMaj.toFixed(2)}×${an.sMin.toFixed(2)} px @ ${an.ang.toFixed(2)}° (harap ${eAn.sMaj.toFixed(2)}×${eAn.sMin.toFixed(2)} @ 30°), `
+                    + `luar sumbu (${off.cx.toFixed(2)}, ${off.cy.toFixed(2)}) vs (${ex.x.toFixed(2)}, ${ex.y.toFixed(2)}), galat maks ${(Math.max(...errs) * 100).toFixed(2)} %` });
+        }
+
+        // 5. model vs splat: korelasi luminans 96×54 dari pose yang sama; geser 15 cm → korelasi turun (metrik peka penyelarasan)
+        {
+            foto.setCompare(true); foto.setOpacity(0);
+            const model = await grab();
+            foto.setCompare(false);
+            const splat = await grab();
+            foto.alignment = { position: [0.15, 0, 0], rotationDeg: [0, 0, 0], scale: 1 };
+            await foto.splat.sortNow(camera);
+            const shifted = await grab();
+            foto.alignment = { position: [0, 0, 0], rotationDeg: [0, 0, 0], scale: 1 };
+            await foto.splat.sortNow(camera);
+            const eM = edges(model), r0 = pearson(eM, edges(splat)), r1 = pearson(eM, edges(shifted));
+            const l0 = pearson(model, splat);
+            let mad = 0; for (let i = 0; i < model.length; i++) mad += Math.abs(model[i] - splat[i]); mad /= model.length;
+            kos.__splatSimilarity = { rEdge: r0, rEdgeShift: r1, rLum: l0, mad };
+            out.push({ name: `Model vs splat (pose sama, korelasi tepi 192×108): tepi splat menimpa tepi model (r ≥ ${CONFIG.SPLAT.TEST_MIN_EDGE_R}); geser 15 cm menurunkan r`,
+                pass: r0 >= CONFIG.SPLAT.TEST_MIN_EDGE_R && r1 < r0 - 0.05,
+                detail: `r tepi ${r0.toFixed(3)} (selaras) → ${r1.toFixed(3)} (geser 15 cm); korelasi luminans ${l0.toFixed(3)}, beda luminans rata-rata ${mad.toFixed(1)}/255 `
+                    + `(data sintetis: tanpa lampu/bayangan game, kaca tidak disampel)${relaid.length ? '; tata letak kamar 01 dikembalikan ke bawaan: ' + relaid.join(', ') : ''}` });
+        }
+
+        // 6. Bandingkan + slider transparansi
+        {
+            foto.setCompare(true);
+            const sl = foto.ui.querySelector('[data-fo="opacity"]');
+            sl.value = '25'; sl.dispatchEvent(new Event('input', { bubbles: true }));
+            const u = foto.splat.material.uniforms.uOpacity.value, op = foto.opacity, shown = !foto.ui.querySelector('[data-fo="op"]').hidden;
+            const bgOn = foto.splat.mesh.parent.background;
+            foto.setCompare(false);
+            const u2 = foto.splat.material.uniforms.uOpacity.value, bgOff = foto.splat.mesh.parent.background;
+            out.push({ name: 'Bandingkan: model 3D di bawah + splat dengan slider transparansi; mati → splat penuh di latar polos',
+                pass: shown && Math.abs(u - 0.25) < 1e-9 && op === 0.25 && bgOn === null && u2 === 1 && !!bgOff && foto.ui.querySelector('[data-fo="op"]').hidden,
+                detail: `slider 25 % → uOpacity ${u}, latar ${bgOn ? 'ada' : 'transparan (model terlihat)'} / mati: uOpacity ${u2}, latar #${bgOff ? bgOff.getHexString() : '-'}` });
+        }
+
+        // 7. penyelarasan lil-gui → ekspor alignment.json; transform terpasang ke mesh splat
+        {
+            const saves = [];
+            foto.api.save = (blob, name) => saves.push({ blob, name });
+            foto.toggleAlignPanel(true);
+            const gui = foto.gui;
+            const ctl = gui.controllersRecursive();
+            const ry = ctl.find((c) => c.property === 'ry'), sc = ctl.find((c) => c.property === 's'), x = ctl.find((c) => c.property === 'x');
+            ry.setValue(12.5); sc.setValue(1.25); x.setValue(-0.4);
+            const m = foto.splat.mesh;
+            const meshOk = Math.abs(m.rotation.y - (12.5 * Math.PI) / 180) < 1e-9 && m.scale.x === 1.25 && m.position.x === -0.4;
+            ctl.find((c) => c.property === 'ekspor').getValue().call();
+            const text = saves.length ? await saves[0].blob.text() : '{}';
+            const j = JSON.parse(text);
+            ctl.find((c) => c.property === 'reset').getValue().call();
+            const reset = foto.alignment;
+            foto.toggleAlignPanel(false);
+            out.push({ name: 'Penyelarasan (lil-gui): posisi/rotasi/skala langsung ke mesh splat; Ekspor → alignment.json (kos-splat-alignment/1); Reset → identitas',
+                pass: meshOk && saves.length === 1 && saves[0].name === 'alignment.json' && j.format === 'kos-splat-alignment/1' && j.rotationDeg[1] === 12.5
+                    && j.scale === 1.25 && j.position[0] === -0.4 && j.file === foto.url && reset.scale === 1 && reset.position.every((v) => v === 0) && gui._hidden,
+                detail: `ekspor ${text.replace(/\s+/g, ' ').slice(0, 150)}…` });
+        }
+
+        // 8. kamera: orbit (OrbitControls) & terbang (WASD + seret), HP: terbang disembunyikan
+        {
+            foto.setMode('fly');
+            const p0 = camera.position.clone(), fwd = camera.getWorldDirection(new THREE.Vector3());
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
+            const t1 = performance.now();
+            await nextFrames(20);
+            window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW', key: 'w', bubbles: true }));
+            const dt = (performance.now() - t1) / 1000, moved = camera.position.clone().sub(p0), along = moved.dot(fwd);
+            const yaw0 = foto.look.yaw, cv = renderer.domElement;
+            cv.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77, clientX: 400, clientY: 300, button: 0, buttons: 1 }));
+            window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 77, clientX: 450, clientY: 300, buttons: 1 }));
+            window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 77, clientX: 450, clientY: 300 }));
+            const dyaw = foto.look.yaw - yaw0;
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit1', key: '1', bubbles: true }));
+            const orbit = foto.mode === 'orbit' && foto.controls.enabled;
+            setTouchMode(true);
+            foto.setMode('fly');
+            const touchStay = foto.mode === 'orbit' && foto.ui.querySelector('[data-fo="fly"]').hidden && foto.ui.querySelector('[data-fo="align"]').hidden;
+            setTouchMode(false);
+            foto.setMode('orbit');
+            out.push({ name: 'Kamera: Terbang (W maju ≈ kecepatan × waktu, seret = lihat), tombol 1 → Orbit (OrbitControls); di HP hanya Orbit',
+                pass: along > 0.3 * CONFIG.SPLAT.FLY.SPEED * dt && along < 1.5 * CONFIG.SPLAT.FLY.SPEED * dt + 0.05 && Math.abs(dyaw + 50 * CONFIG.SPLAT.FLY.LOOK) < 1e-9 && orbit && touchStay,
+                detail: `maju ${along.toFixed(2)} m dalam ${dt.toFixed(2)} s (kecepatan ${CONFIG.SPLAT.FLY.SPEED} m/s), seret 50 px → Δyaw ${dyaw.toFixed(3)}, orbit ${orbit}, HP ${touchStay ? 'orbit saja' : 'TERBANG TAMPAK'}` });
+        }
+
+        // 9. Esc → keluar: splat & worker dibuang, kamera dipulihkan, kembali ke menu utama, memori GPU kembali
+        {
+            const sp9 = foto.splat, fired = new Set();
+            for (const [k, o] of [['tekstur', sp9.texture], ['geometri', sp9.geometry], ['material', sp9.material]]) o.addEventListener('dispose', () => fired.add(k));
+            const memIn = renderer.info.memory.textures;
+            window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true }));
+            const fovNow = camera.fov;          // segera setelah keluar (orbit menu utama lalu mengatur kamera sendiri)
+            await nextFrames(3);
+            out.push({ name: 'Esc → keluar: tekstur, geometri, material splat di-dispose & worker dihentikan, kamera & kelas HUD dipulihkan, kembali ke menu utama',
+                pass: !foto.active && !foto.splat && sp9.disposed && fired.size === 3 && currentModal() !== 'foto' && !document.body.classList.contains('foto-on')
+                    && foto.ui.hidden && menus.screen === 'menu' && fovNow === saved.fov,
+                detail: `dispose: ${[...fired].join(', ')}, worker ${sp9.disposed ? 'dihentikan' : 'JALAN'}; tekstur GPU ${mem0.tex} → ${memIn} (foto) → ${renderer.info.memory.textures}, layar ${menus.screen}, FOV ${fovNow} (dipulihkan)` });
+        }
+    } finally {
+        foto.api.save = api0.save; foto.api.fetch = api0.fetch;
+        if (foto.active) foto.exit();
+        time.set({ minutes: env0.minutes, speed: env0.speed });
+        if (wx && env0.wx) wx.set(env0.wx, { instant: true });
+        if (relaid.includes('mode')) await kos.setLayoutMode(lay0.mode);
+        else if (relaid.length && lay0.seed !== undefined) await kos.replanRoom('01', lay0.seed);
+        if (sys) sys.settle();
+        setTouchMode(false);
+        if (quality.name !== q0) quality.apply(q0, { persist: false });
+        if (menus.screen) menus.resume();
+        kos.player.respawn();
+        await nextFrames(2);
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
@@ -1332,6 +1641,7 @@ export const TESTS4 = {
     cuaca: (kos) => testWeather(kos),
     tur: (kos) => testTour(kos),
     hp: (kos) => testHp(kos),
+    splat: (kos) => testSplat(kos),
 };
 
 export { nextFrames };

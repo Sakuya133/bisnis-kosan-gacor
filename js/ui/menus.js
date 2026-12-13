@@ -71,6 +71,7 @@ export function createMenus(ctx) {
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
                     ${CONFIG.FEATURES.cinematic ? '<button type="button" data-action="cinematic">Tur Sinematik</button>' : ''}
                     ${CONFIG.FEATURES.cinematic && canRecord() ? '<button type="button" data-action="record">Rekam Tur</button>' : ''}
+                    ${CONFIG.FEATURES.splat ? '<button type="button" data-action="foto">Mode Foto Asli</button>' : ''}
                     <button type="button" data-action="denah">Denah 3D</button>
                     ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     ${CONFIG.FEATURES.sus ? '<button type="button" data-action="sus">Beri Penilaian</button>' : ''}
@@ -276,6 +277,7 @@ export function createMenus(ctx) {
         sus: () => { if (self.onSus) self.onSus(); },
         cinematic: () => { if (self.onCinematic) self.onCinematic({ record: false }); },
         record: () => { if (self.onCinematic) self.onCinematic({ record: true }); },
+        foto: () => { if (self.onFoto) self.onFoto(); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -440,6 +442,7 @@ export function createMenus(ctx) {
         onSus: null,            // Step 4 (F4): kuesioner SUS
         onCinematic: null,      // Step 4 (F5): tur sinematik / rekam tur
         onTouchMode: null,      // Step 4 (F8): Pengaturan → Kontrol layar sentuh berubah
+        onFoto: null,           // Step 4 (F6): Mode Foto Asli (Gaussian splat)
     };
     return self;
 }

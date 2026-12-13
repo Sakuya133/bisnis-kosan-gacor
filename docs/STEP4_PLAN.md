@@ -128,7 +128,8 @@ karangan, jadi harga diganti placeholder `[ISI HARGA]` dan data pindah ke `js/da
 - Halaman "Mode Foto Asli": orbit/terbang, Bandingkan + slider transparansi, penyelarasan lil-gui → ekspor
   `alignment.json`.
 - **Belum ada capture asli.** Untuk menguji pipeline, dibuat PLY sintetis berlabel jelas dari skrip
-  (`tools/make_test_ply.py`), bukan foto kamar. Splat asli masuk `docs/TODO_DATA.md`.
+  (`tools/make_test_ply.mjs`, mengambil sampel permukaan model kamar 01 di browser), bukan foto kamar. Splat asli
+  masuk `docs/TODO_DATA.md`.
 - F6f (opsional) dikerjakan bila waktu cukup.
 
 ### F9: laporan

@@ -2,3 +2,9 @@
 
 # Artefak sementara
 test_headless.html
+
+# Step 4 (F6): berkas splat besar hanya lokal (uji performa 600 rb), tidak di-commit
+*.local.splat
+
+# cache Python (tools/*.py)
+__pycache__/

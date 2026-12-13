@@ -46,6 +46,7 @@ import { createSusForm } from './ui/susForm.js';
 import { createWeather } from './weather/weather.js';
 import { createCinematic } from './tour/cinematic.js';
 import { createTouchControls } from './input/touch.js';
+import { createFotoMode } from './splat/fotoMode.js';
 import { detectTouch, touchPresetName } from './input/touchMath.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
@@ -84,6 +85,7 @@ let susForm = null;
 let weather = null;
 let cinematic = null;
 let touch = null;
+let foto = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -304,6 +306,11 @@ const status = (s) => loading.stage(s);
                 susForm, quality, setModelHidden, denah: menus.denah, collision, testMode: TEST_MODE });
             menus.onCinematic = (o) => cinematic.start(o);
         }
+        // Step 4 (F6): Mode Foto Asli (Gaussian splat, renderer sendiri di js/splat/)
+        if (CONFIG.FEATURES.splat) {
+            foto = createFotoMode({ renderer, scene, camera, postfx, menus, quality, setModelHidden, testMode: TEST_MODE });
+            menus.onFoto = () => foto.start();
+        }
         // Step 4 (F8): kontrol layar sentuh (joystick nipplejs, swipe, tombol Interaksi/Kamera/Menu/kontekstual)
         if (CONFIG.FEATURES.touch) {
             touch = createTouchControls({ menus, interaction, zones, roomCard, timeUI, quality, cinematic,
@@ -324,7 +331,7 @@ const status = (s) => loading.stage(s);
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, cinematic, touch, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, ao, roomStore, roomCard, ownerPanel, susForm, weather, cinematic, touch, foto, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -404,9 +411,11 @@ function animate() {
     if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (roomCard) roomCard.frame();             // kartu kamar sekali per kamar per tur (Step 4 F2)
     if (touch) touch.frame();                   // tombol layar sentuh: label Interaksi/kontekstual (Step 4 F8)
-    const touring = !!(cinematic && cinematic.active);
+    const fotoOn = !!(foto && foto.active);
+    const touring = !!(cinematic && cinematic.active) || fotoOn;     // kamera dikendalikan tur / Mode Foto Asli
     if (rig && !touring && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
-    if (touring) cinematic.update(rawDelta);    // tur sinematik: kamera, jam, cuaca, pintu, caption (Step 4 F5)
+    if (cinematic && cinematic.active) cinematic.update(rawDelta);    // tur sinematik: kamera, jam, cuaca, pintu, caption (Step 4 F5)
+    if (fotoOn) foto.update(rawDelta);          // Mode Foto Asli: orbit/terbang, urut splat (Step 4 F6)
     t2 = performance.now();
     probe.mark('kamera', t2 - t);
     t = t2;
@@ -422,7 +431,8 @@ function animate() {
     probe.mark('interaksi', t2 - t);
     t = t2;
 
-    postfx.render(rawDelta);
+    if (fotoOn) foto.render(rawDelta);          // splat saja, atau model + splat (Bandingkan)
+    else postfx.render(rawDelta);
     if (cinematic && cinematic.recording) cinematic.afterRender();     // komposit video (buffer kanvas masih utuh)
     t2 = performance.now();
     probe.mark('render', t2 - t);

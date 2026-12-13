@@ -757,3 +757,50 @@ body.touch #blocker { display: none !important; }
 	body.touch .mn-tag { margin-bottom: 8px; font-size: 12px; }
 	body.touch .mn-hints { font-size: 11px; padding-top: 8px; }
 }
+
+/* ================================================================ Step 4 (F6): Mode Foto Asli (Gaussian splat) */
+body.foto-on #crosshair, body.foto-on #interact-hint, body.foto-on #interact-popup,
+body.foto-on #time-hud, body.foto-on #time-panel, body.foto-on #light-card, body.foto-on #room-card, body.foto-on #perf-panel,
+body.foto-on .lil-gui.root:not(.fo-gui), body.foto-on #touch-ui { display: none !important; }
+/* FPS (Pengaturan → Tampilkan FPS) tetap ada di Mode Foto Asli, pindah ke kanan bawah (kiri atas = judul) */
+body.foto-on #stats-container > div { position: fixed !important; top: auto !important; left: auto !important; right: 12px; bottom: 12px; z-index: 310 !important; }
+#foto-ui { position: fixed; inset: 0; z-index: 300; pointer-events: none; color: #fff; font-size: 13.5px; }
+#foto-ui[hidden] { display: none; }
+#foto-ui .fo-top {
+	position: absolute; left: 0; right: 0; top: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+	padding: 10px 14px; background: linear-gradient(rgba(10, 12, 16, 0.85), rgba(10, 12, 16, 0)); pointer-events: auto;
+}
+#foto-ui .fo-title { font-size: 18px; font-weight: 800; color: var(--primary-color); }
+#foto-ui .fo-badge { padding: 3px 9px; border-radius: 6px; background: #b8860b; color: #111; font-weight: 800; font-size: 12px; letter-spacing: 0.02em; }
+#foto-ui .fo-badge[hidden] { display: none; }
+#foto-ui .fo-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+#foto-ui button {
+	font: inherit; font-size: 13px; color: #fff; padding: 6px 11px; cursor: pointer; min-height: 34px;
+	background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 7px;
+}
+#foto-ui button:hover { background: rgba(255, 255, 255, 0.16); }
+#foto-ui button.on { border-color: var(--primary-color); color: var(--primary-color); font-weight: 700; }
+#foto-ui button[hidden] { display: none; }
+#foto-ui .fo-seg { display: inline-flex; }
+#foto-ui .fo-seg button:first-child { border-radius: 7px 0 0 7px; }
+#foto-ui .fo-seg button:last-child { border-radius: 0 7px 7px 0; border-left: none; }
+#foto-ui .fo-seg button:only-of-type, #foto-ui .fo-seg button:first-child:nth-last-child(2):has(+ button[hidden]) { border-radius: 7px; }
+#foto-ui .fo-op { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border-radius: 7px; background: rgba(0, 0, 0, 0.45); }
+#foto-ui .fo-op[hidden] { display: none; }
+#foto-ui .fo-op input { width: min(180px, 22vw); accent-color: var(--primary-color); }
+#foto-ui .fo-op output { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+#foto-ui kbd { font: 600 10.5px ui-monospace, Menlo, Consolas, monospace; padding: 0 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+#foto-ui .fo-info, #foto-ui .fo-help {
+	position: absolute; left: 14px; padding: 5px 10px; border-radius: 7px; background: rgba(0, 0, 0, 0.5); font-size: 12.5px;
+	font-variant-numeric: tabular-nums; max-width: calc(100vw - 28px);
+}
+#foto-ui .fo-info { bottom: 44px; }
+#foto-ui .fo-help { bottom: 12px; opacity: 0.85; }
+#foto-ui .fo-info:empty { display: none; }
+#foto-ui .fo-load { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 80vw); text-align: center; }
+#foto-ui .fo-load[hidden] { display: none; }
+#foto-ui .fo-bar { height: 6px; margin-top: 10px; border-radius: 3px; background: rgba(255, 255, 255, 0.18); overflow: hidden; }
+#foto-ui .fo-bar > div { height: 100%; width: 0; background: var(--primary-color); }
+.lil-gui.root.fo-gui { top: 64px !important; right: 12px; z-index: 320; }
+body.touch #foto-ui .fo-top { padding: 8px 10px; }
+body.touch #foto-ui .fo-title { font-size: 15px; }

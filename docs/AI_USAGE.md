@@ -287,3 +287,34 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     karena dua kartu sekaligus menutupi layar 390 px; ringkasannya tetap ada di kartu detail kamar.
   - **Belum diperiksa:** **HP Android asli belum dicoba sama sekali.** AI tidak punya perangkat, jadi rasa joystick,
     kecepatan swipe, fps, panas, dan perilaku layar penuh di browser HP masih harus dicek tim (daftar di TODO_DATA).
+- **Fase F6** (Gaussian splat, Mode Foto Asli):
+  - **Riset & sumber:** AI mencari cara ekspor Scaniverse (SPZ/PLY) dan alat konversi lewat penelusuran web. Semua klaim
+    di `docs/SPLAT_CAPTURE.md` diberi tautan sumber. Langkah menu Scaniverse diberi catatan "cek lagi di aplikasi",
+    karena AI tidak bisa mencobanya di HP.
+  - **Format:** AI mengunduh `convert.py` dan `main.js` antimatter15/splat (MIT) ke folder terpisah dan membacanya untuk
+    tata letak 32 byte, lalu menulis `tools/ply_to_splat.py` versi numpy. Pemasangan `plyfile` sempat ditolak; AI
+    menggantinya dengan shim numpy kecil supaya `convert.py` asli bisa dijalankan. Keluaran keduanya dibuktikan
+    **byte demi byte sama** (20 rb splat dengan 50 nilai kembar, dan 100 rb splat).
+  - **Renderer:** AI menurunkan rumus EWA untuk konvensi kamera three.js (−Z), lalu menulis sendiri:
+    - tekstur kovarians half float;
+    - quad instanced;
+    - counting sort 16-bit di Web Worker.
+
+    Kode antimatter15 hanya dibaca sebagai rujukan dan tidak disalin.
+  - **Bug yang ditemukan dan diperbaiki saat uji:**
+    - `gl_FragColor` tidak ada di GLSL3 three r163;
+    - quad tercermin (arah sumbu minor terbalik) sehingga dibuang oleh *backface culling*.
+
+    Kebenaran proyeksi dibuktikan numerik: momen gambar satu Gaussian vs rumus analitik, galat < 0,1%.
+  - **Data uji sintetis:** dibuat AI dari model 3D (`tools/make_test_ply.mjs`) dan diberi label jelas di layar dan di
+    nama berkas. Dari screenshot, AI melihat tiga cacat lalu memperbaikinya:
+    - permukaan tak terlihat ikut disampel → dibatasi ke ruang dalam;
+    - urat gelap akibat lubang sampel acak → sampel bertingkat R2 + jitter;
+    - tekstur aliasing → level mip sesuai ukuran splat.
+  - **Uji & metrik:** AI menulis 8 uji unit dan 9 uji in-game (grup `splat`), termasuk metrik kemiripan model vs splat
+    (korelasi tepi). Metrik ini sempat gagal hanya di selftest lengkap. Penyebabnya ditelusuri: grup lain mengacak ulang
+    perabot kamar 01 (seed 11664, bawaannya 3745). Uji sekarang mengembalikan tata letak bawaan dulu.
+  - **Belum diperiksa:**
+    - **Capture asli belum ada**, jadi perbandingan "foto asli vs model" belum bisa dinilai;
+    - kotak hitam di bawah panel Penyelarasan pada screenshot Chrome headless tidak muncul di piksel kanvas, sehingga
+      diduga artefak kompositor. Ini belum dicek di browser biasa (daftar di TODO_DATA).
