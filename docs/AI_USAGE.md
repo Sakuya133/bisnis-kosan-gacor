@@ -318,3 +318,22 @@ tim bisa menilai bagian mana yang perlu ditinjau manusia.
     - **Capture asli belum ada**, jadi perbandingan "foto asli vs model" belum bisa dinilai;
     - kotak hitam di bawah panel Penyelarasan pada screenshot Chrome headless tidak muncul di piksel kanvas, sehingga
       diduga artefak kompositor. Ini belum dicek di browser biasa (daftar di TODO_DATA).
+- **Fase F9** (laporan akhir & checklist preset):
+  - **Checklist per preset:** AI menambah opsi `--quality` dan `--mobile` ke `tools/selftest.mjs`, lalu menjalankan
+    suite lengkap di Rendah, Sedang, Tinggi, dan emulasi HP. Hasilnya menunjukkan bahwa suite Step 2–4 ditulis untuk
+    preset Sedang. AI memilah tiap kegagalan:
+    - **uji yang salah mengandaikan Sedang** diperbaiki supaya membaca preset aktif: culling koridor (radius Rendah
+      8 m), ukuran peta bayangan "ikut preset", material basah Rendah (Lambert), tombol F6 AO;
+    - **fitur yang memang dimatikan preset** (env map, bayangan, isi jendela, berkas cahaya, Rekam Tur di Rendah)
+      dibiarkan gagal di suite Sedang. Kontraknya diuji terpisah oleh grup baru `preset`, yang memeriksa keadaan
+      sistem terhadap `config.js` di preset mana pun halaman dimuat.
+  - **Bug nyata yang ditemukan:**
+    - di HP, Pengaturan → Bawaan menaikkan preset ke Sedang (bawaan desktop), padahal bawaan HP adalah Rendah. Ini
+      bug F8 yang juga dibuat AI. Bug ini lolos dari uji F8 karena uji Step 2 untuk Pengaturan hanya dijalankan di
+      desktop; ketahuan saat suite lengkap dijalankan di emulasi HP;
+    - `quality.setDynamic()` tidak mengosongkan jendela ukur fps, sehingga frame lambat sebelumnya ikut menurunkan
+      skala resolusi. Ini terlihat sebagai uji resolusi dinamis yang kadang gagal di Tinggi.
+  - **Diperiksa AI tapi bukan bug:** setelah ganti preset saat berjalan, varian shader dikompilasi sekali dan pool
+    PointLight berubah ukuran (2/4/6). Ini desain Step 2/3 dan dicatat di laporan.
+  - **Laporan:** ringkasan, tabel, dan angka disusun AI dari keluaran alat uji/perf. Angka fps tetap angka headless
+    (lihat catatan L8).

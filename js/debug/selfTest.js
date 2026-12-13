@@ -3,7 +3,7 @@ import { CONFIG } from '../config.js';
 import { isStaticColliderMesh } from '../world/colliders.js';
 import { getSettings, updateSettings } from '../core/settings.js';
 import { wallpaperTexture, sheetTexture } from '../world/textures.js';
-import { currentModal } from '../ui/uiState.js';
+import { currentModal, isTouchMode } from '../ui/uiState.js';
 import { getSunPosition, localToDate } from '../lighting/timeOfDay.js';
 import { toggleSwitch } from '../world/props.js';
 import { TESTS4 } from './selfTest4.js';
@@ -723,11 +723,18 @@ function testPerf(kos, sim) {
     const nums = (p) => { z.update(p, p); return z.visibleRooms.slice().sort().join(','); };
     const rb = roomBoxes(kos);
     const c02 = rb.find((x) => x.number === '02').floor.getCenter(new THREE.Vector3()).setY(1.5);
+    // Step 4 (F9): koridor/tangga mengikuti preset.corridorRadius (Rendah 8 m) — harapan disaring jarak XZ ke kotak zona
+    const corR = q.preset.corridorRadius;
+    const xz = new THREE.Vector3();
+    const near = (want, p) => (corR === Infinity ? want : want.split(',').filter((n) => {
+        const zr = z.rooms.find((x) => x.rg.def.number === n); xz.set(p.x, (zr.box.min.y + zr.box.max.y) / 2, p.z);
+        return zr.box.distanceToPoint(xz) <= corR; }).join(','));
+    const pK1 = new THREE.Vector3(2.7, 1.5, -8), pK2 = new THREE.Vector3(2.7, 5.6, -8), pHall = new THREE.Vector3(2.6, 5.6, -20.1);
     const cases = [
         ['kamar 02', c02, '02'],
-        ['koridor lt 1', new THREE.Vector3(2.7, 1.5, -8), '01,02,03,04'],
-        ['koridor lt 2', new THREE.Vector3(2.7, 5.6, -8), '05,06,07,08'],
-        ['hall tangga lt 2', new THREE.Vector3(2.6, 5.6, -20.1), '05,06,07,08'],
+        ['koridor lt 1', pK1, near('01,02,03,04', pK1)],
+        ['koridor lt 2', pK2, near('05,06,07,08', pK2)],
+        ['hall tangga lt 2', pHall, near('05,06,07,08', pHall)],
         ['halaman depan', new THREE.Vector3(1.0, 1.5, 6.0), null],
     ];
     const bad = [];
@@ -742,12 +749,12 @@ function testPerf(kos, sim) {
     const allVisible = w.roomGroups.every((rg) => rg.slotContainer.visible);
     z.setEnabled(true);
     out.push({ name: 'culling zona: perabot hanya kamar yang bisa terlihat', pass: bad.length === 0 && allVisible,
-        detail: bad.length ? bad.join('; ') : `kamar 02 → 02 · koridor lt1 → 01–04 · lt2 → 05–08 · halaman depan → ${front} (tersembunyi ${furnitureHidden}/8) · nonaktif → semua tampil` });
+        detail: bad.length ? bad.join('; ') : `kamar 02 → 02 · koridor lt1 → ${cases[1][2]} · lt2 → ${cases[2][2]} · hall tangga lt2 → ${cases[3][2]}${corR === Infinity ? '' : ` (radius koridor ${corR} m)`} · halaman depan → ${front} (tersembunyi ${furnitureHidden}/8) · nonaktif → semua tampil` });
 
     // 5. preset kualitas
     const saved = q.name;
     q.apply('rendah', { persist: false });
-    const low = { lights: w.lightPool.lights.length, shadows: r.shadowMap.enabled, pr: r.getPixelRatio() };
+    const low = { lights: w.lightPool.lights.length, shadows: r.shadowMap.enabled, pr: r.getPixelRatio(), cap: q.preset.dprCap };   // F9: cap efektif (override sentuh: 1)
     q.apply('tinggi', { persist: false });
     let furnCast = 0;
     for (const rg of w.roomGroups) rg.slotContainer.traverse((o) => { if (o.isMesh && o.castShadow) furnCast++; });
@@ -755,7 +762,7 @@ function testPerf(kos, sim) {
     q.apply(saved, { persist: false });
     const P = CONFIG.QUALITY.PRESETS;
     const dpr = window.devicePixelRatio || 1;
-    const presetOk = low.lights === P.rendah.pointLights && !low.shadows && Math.abs(low.pr - Math.min(dpr, P.rendah.dprCap) * q.scale) < 1e-6
+    const presetOk = low.lights === P.rendah.pointLights && !low.shadows && Math.abs(low.pr - Math.min(dpr, low.cap) * q.scale) < 1e-6
         && high.lights === P.tinggi.pointLights && high.shadows && high.map === P.tinggi.shadowMapSize && high.furnCast > 0
         && w.lightPool.lights.length === P[saved].pointLights;
     out.push({ name: 'preset Rendah/Sedang/Tinggi mengubah lampu, bayangan, pixel ratio', pass: presetOk,
@@ -1174,6 +1181,7 @@ async function testMenus(kos) {
     const m = kos.menus, dn = kos.denah, root = m.root, P = kos.player;
     if (!m) return [{ name: 'menu ada', pass: false, detail: 'kos.menus kosong' }];
     const S0 = { ...getSettings() };
+    const qStart = kos.quality.name;   // F9: di mode sentuh preset aktif berasal dari touchQuality, bukan S0.quality
     let rawSettings = null;
     try { rawSettings = localStorage.getItem('kos.settings.v1'); } catch (e) { /* abaikan */ }
     const feet = () => P.getState().feet;
@@ -1264,14 +1272,17 @@ async function testMenus(kos) {
     el('showFps').checked = false; fire(el('showFps'), 'change');
     const fpsHidden = document.querySelector('#stats-container > div').style.display === 'none';
     const q0 = kos.quality.name;
+    // F9: di mode sentuh pilihan kualitas tersimpan di touchQuality dan bawaannya CONFIG.TOUCH.PRESET
+    const touchNow = isTouchMode(), qKey = touchNow ? 'touchQuality' : 'quality';
+    const qDefault = touchNow ? CONFIG.TOUCH.PRESET : CONFIG.QUALITY.DEFAULT;
     el('quality').value = 'rendah'; fire(el('quality'), 'change');
-    const qOk = kos.quality.name === 'rendah' && getSettings().quality === 'rendah';
+    const qOk = kos.quality.name === 'rendah' && getSettings()[qKey] === 'rendah';
     let stored = {};
     try { stored = JSON.parse(localStorage.getItem('kos.settings.v1') || '{}'); } catch (e) { /* abaikan */ }
-    const storedOk = stored.fov === 82 && stored.sensitivity === 1.5 && stored.headBob === false && stored.quality === 'rendah';
+    const storedOk = stored.fov === 82 && stored.sensitivity === 1.5 && stored.headBob === false && stored[qKey] === 'rendah';
     clickAction(root, 'settings', 'defaults');
     const d = getSettings();
-    const defOk = d.fov === C.FOV && d.sensitivity === 1 && d.headBob === true && d.showFps === false && kos.quality.name === CONFIG.QUALITY.DEFAULT;
+    const defOk = d.fov === C.FOV && d.sensitivity === 1 && d.headBob === true && d.showFps === false && kos.quality.name === qDefault && d[qKey] === qDefault;
     if (kos.quality.name !== q0) kos.quality.apply(q0);
     clickAction(root, 'settings', 'back');
     out.push({ name: 'Pengaturan: kualitas, FOV, sensitivitas, head-bob, tampilan FPS → settings.js + localStorage; bawaan; Kembali ke jeda',
@@ -1391,6 +1402,8 @@ async function testMenus(kos) {
     clickAction(root, 'menu', 'start');
     m.setTestMode(false);
     m.frame(0);
+    // F9: mode sentuh tanpa pointer lock → penghalang tidak pernah tampil
+    const touchUi = isTouchMode();
     const blockShown = !m.blocker.hidden;
     m.blocker.click();                    // requestPointerLock ditolak (bukan gesture asli) → tidak terjebak di penghalang
     await wait(100);
@@ -1403,12 +1416,12 @@ async function testMenus(kos) {
     m.setTestMode(true);
     m.frame(0);
     out.push({ name: 'Menu Utama dari jeda; penghalang "klik untuk melanjutkan" muncul saat bermain tanpa pointer lock, hilang setelah diklik',
-        pass: toMain && blockShown && blockGone && hiddenInPause && m.blocker.hidden && m.mode === 'play',
-        detail: `menu utama ${toMain}, penghalang tampil ${blockShown}, setelah klik ${blockGone ? 'hilang' : 'tetap'}, saat jeda tersembunyi ${hiddenInPause}` });
+        pass: toMain && blockShown === !touchUi && blockGone && hiddenInPause && m.blocker.hidden && m.mode === 'play',
+        detail: `menu utama ${toMain}, penghalang tampil ${blockShown}${touchUi ? ' (mode sentuh: harus tidak)' : ''}, setelah klik ${blockGone ? 'hilang' : 'tetap'}, saat jeda tersembunyi ${hiddenInPause}` });
 
     // pulihkan pengaturan
     updateSettings({ fov: S0.fov, sensitivity: S0.sensitivity, headBob: S0.headBob, showFps: S0.showFps });
-    if (kos.quality.name !== S0.quality) kos.quality.apply(S0.quality);
+    if (kos.quality.name !== qStart) kos.quality.apply(qStart, { persist: false });
     try { if (rawSettings === null) localStorage.removeItem('kos.settings.v1'); else localStorage.setItem('kos.settings.v1', rawSettings); } catch (e) { /* abaikan */ }
     closeAllDoors(kos);
     P.respawn();
@@ -2242,7 +2255,7 @@ async function testTimeUI(kos) {
     change($s('quality'), qName); await nextFrames(2);
     menus.resume(); await nextFrames(2);
     out.push({ name: 'Pengaturan: berkas cahaya on/off, env map on/off, kualitas bayangan 1024/2048, kecepatan waktu awal; Rendah mematikan berkas, env map, isi jendela',
-        pass: shOff && shOn && envOff && envOn && map2048 === 2048 && mapBack === 1024 && sp10 === 10 && stored === 10 && low.shDis && low.envDis && low.note && !low.shafts && !low.env && !low.fill,
+        pass: shOff && shOn && envOff && envOn && map2048 === 2048 && mapBack === kos.quality.preset.shadowMapSize && sp10 === 10 && stored === 10 && low.shDis && low.envDis && low.note && !low.shafts && !low.env && !low.fill,
         detail: `berkas ${shOff}/${shOn}, env ${envOff}/${envOn}, bayangan 2048 → ${map2048}, ikut preset → ${mapBack}, kecepatan → ${sp10} (tersimpan ${stored}); Rendah: berkas ${low.shafts}, env ${low.env}, isi jendela ${low.fill}, kotak terkunci ${low.shDis && low.envDis}` });
 
     // 7. kredit & petunjuk kontrol

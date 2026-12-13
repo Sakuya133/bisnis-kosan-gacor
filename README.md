@@ -280,8 +280,10 @@ Butuh Node 22 dan Chrome/Chromium. Server statis harus jalan di port 8123:
 
 ```bash
 python3 -m http.server 8123 --bind 127.0.0.1 &
-node tools/selftest.mjs                 # semua uji (Step 2 + Step 3: waktu, langit, bayangan, interior, berkas, profil, waktuUI)
+node tools/selftest.mjs                 # semua uji (Step 2–4); dirancang untuk preset Sedang (bawaan)
 node tools/selftest.mjs --groups menus  # satu grup
+node tools/selftest.mjs --quality rendah --groups preset   # Step 4 F9: kontrak preset (Rendah/Sedang/Tinggi)
+node tools/selftest.mjs --mobile --groups preset           # Step 4 F9: kontrak preset di emulasi HP 844×390 @3 (mode sentuh)
 node tools/perf.mjs --quality sedang    # fps, render ms, draw call, segitiga per pose
 node tools/perf.mjs --set step3 --jam 07:00,12:00,16:30,20:00   # Step 3: 3 pose × 4 jam (keadaan tunak; lihat --cool, --vsync)
 node tools/perf.mjs --set cuaca --jam 12:00 --weather hujan       # Step 4 F7: pose Step 3 + halaman depan saat hujan
@@ -299,7 +301,8 @@ node tools/planner_bench.mjs --seeds 200                                  # benc
 
 ## Dokumen
 
-- `docs/STEP4_REPORT.md`: laporan Step 4 (fitur tambahan F0–F9). `docs/STEP4_PLAN.md`: rencananya.
+- `docs/STEP4_REPORT.md`: laporan Step 4 (ringkasan akhir & checklist PASS/FAIL per preset + HP di awal; lalu detail
+  per fase F0–F9). `docs/STEP4_PLAN.md`: rencananya.
 - `docs/OWNER_GUIDE.md`: panduan Mode Pemilik untuk pemilik kos.
 - `docs/SPLAT_CAPTURE.md`: cara memotret kamar menjadi Gaussian splat (Scaniverse → PLY → `.splat`) dan menyelaraskannya.
 - `docs/TODO_DATA.md`: daftar data nyata yang masih placeholder (harga, WhatsApp, dll.).

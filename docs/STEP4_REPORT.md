@@ -2,6 +2,52 @@
 
 Branch `feat/step4-features` (dari `main` setelah PR #1). Rencana: `docs/STEP4_PLAN.md`.
 
+## Ringkasan akhir (F0–F9)
+
+Fase F0–F9 selesai dengan satu commit per fase. Urutannya F0 → F1 → F2 → F3 → F4 → F7 → F5 → F8 → F6 → F9.
+
+**Uji akhir:**
+
+- selftest **284/284** (Sedang, bawaan) dan **284/284** (Tinggi);
+- Rendah 269/284: 15 sisanya adalah uji fungsi fitur yang dimatikan preset Rendah, dibuktikan mati oleh grup `preset`;
+- `test.html` **54/54**;
+- console 0 error di semua konfigurasi.
+
+Checklist per preset + HP ada di Fase F9.
+
+| Fase | Commit | Isi | Status |
+|---|---|---|---|
+| F0 | `6b33742` | `postfx.js` menjadi satu-satunya titik render layar; rencana `STEP4_PLAN.md` | PASS |
+| F1 | `086dd3d` | Ambient occlusion N8AO 2.1.1 (CC0, di-vendor): Sedang setengah resolusi, Tinggi penuh, Rendah mati; F6 = debug | PASS |
+| F2 | `a7e1c17` | Harga & status 8 kamar (`rooms_info.json`), kartu kamar, plat pintu berwarna, booking WhatsApp (nonaktif sampai nomor asli diisi), deep link `?room=` | PASS (data: placeholder) |
+| F3 | `e96e170` | Mode Pemilik (`#admin`, PIN yang terang-terangan **bukan** pengaman): ubah data, impor/ekspor JSON | PASS |
+| F4 | `6a8d83b` | Kuesioner SUS + 3 butir kos, skor & statistik, rekap CSV, protokol uji kegunaan | PASS (teks SUS Indonesia: placeholder; uji kegunaan belum) |
+| F7 | `8ffe730` | Cuaca cerah/berawan/hujan/badai: hujan GPU, awan, permukaan basah, kilat, suara; analisis Step 3 tetap untuk langit cerah | PASS |
+| F5 | `85d5db2` | Tur sinematik 75 s (jalur dari objek dunia, 7 tata letak) + rekam `tur-kos.webm` 1920×1080 | PASS |
+| F8 | `ac95514` | Kontrol layar sentuh: joystick nipplejs (MIT), swipe, tombol Interaksi/Kamera/Menu, preset HP (Rendah + DPR 1) | PASS (emulasi; HP asli belum) |
+| F6 | `1d2c15d` | Mode Foto Asli: renderer Gaussian splat sendiri (EWA, worker counting sort, batas 150/300/600 rb), Bandingkan, Penyelarasan, `ply_to_splat.py`, panduan capture | PASS (data: **sintetis**; capture asli belum) |
+| F9 | (commit ini) | Laporan akhir, checklist preset + HP, grup uji `preset`, perbaikan resolusi dinamis | PASS |
+
+**Performa** (headless, GPU laptop NVIDIA AD107M, 1920×1080 @ 1,25, Sedang, pose Step 3; tabel lengkap di F9):
+- **Sedang:** 49–53 fps di pose Step 3; `main` (akhir Step 3) 53–56 fps. Selisihnya seluruhnya dari AO: dengan AO
+  dimatikan, HEAD sama dengan `main`.
+- **Rendah:** 112–130 fps.
+- **Tinggi:** 48–51 fps.
+- **HP emulasi:** 183–241 fps. Ini GPU laptop, bukan HP.
+- **Mode Foto Asli:** 1 draw call; Sedang 300 rb splat 59 fps, Tinggi 600 rb 51 fps (F6).
+
+**Belum selesai karena butuh data atau perangkat nyata** (semua terdaftar di `docs/TODO_DATA.md`; tidak ada yang
+dikarang):
+
+- harga, deposit, tanggal, luas kamar, nama dan nomor WhatsApp pemilik (F2);
+- PIN pemilik (F3);
+- teks SUS bahasa Indonesia dari Sharfina & Santoso (2016) dan sesi uji kegunaan (F4);
+- uji di HP Android asli (F8);
+- capture Gaussian splat kamar sungguhan (F6).
+
+Semua fitur bisa dimatikan lewat `CONFIG.FEATURES.<nama>` dan preset kualitas. Pustaka baru hanya N8AO (CC0) dan
+nipplejs (MIT), keduanya di-vendor dan tercatat di `js/data/credits.js`.
+
 ## Cara mengukur
 
 - **Perf:** `node tools/perf.mjs --set step3 --jam 12:00 --cool 10000 --quality sedang`, Chrome headless dengan GPU
@@ -1252,3 +1298,206 @@ render sungguhan.
 - **Rendah pada data sintetis** hanya memuat lapis kasar (σ 3 cm). Lubang kecil di antara cakram tampak sebagai bintik
   gelap (gambar Rendah vs Tinggi di atas). Pada capture asli, kepadatan splat mengikuti detail sehingga hasilnya akan
   berbeda.
+
+## Fase F9 — Laporan akhir & checklist per preset — PASS
+
+### Yang dikerjakan
+
+- **`tools/selftest.mjs`: dua opsi baru.**
+  - `--quality rendah|sedang|tinggi`: preset ditulis ke localStorage **sebelum** halaman dimuat, sama seperti
+    `perf.mjs`. Akibatnya antialias, pool lampu, dan warmup shader mengikuti preset itu sejak awal.
+  - `--mobile`: emulasi HP 844×390 @ 3, layar sentuh, landscape. `--quality` lalu mengisi `touchQuality`.
+  - Baris akhir mencetak preset, pixel ratio, dan mode sentuh.
+- **Grup uji baru `preset`** (`js/debug/selfTest4.js`, 7 uji, ditambah 1 di mode sentuh). Grup ini tidak mengganti
+  preset. Ia memeriksa keadaan sistem terhadap `CONFIG.QUALITY.PRESETS` (+ `CONFIG.TOUCH.OVERRIDE` di mode sentuh)
+  untuk preset yang aktif saat halaman dimuat:
+  - pixel ratio, antialias, dan `camera.far`;
+  - bayangan matahari, ukuran peta, bayangan perabot;
+  - pool PointLight, 2 RectAreaLight, isi jendela;
+  - env map dan berkas cahaya;
+  - AO;
+  - jumlah tetes hujan dan jenis material basah;
+  - tombol Rekam Tur dan batas splat;
+  - di mode sentuh: preset `touchQuality` + override.
+- **Uji yang ternyata mengandaikan Sedang** sekarang membaca preset aktif:
+  - culling koridor: Rendah memakai `corridorRadius` 8 m;
+  - ukuran peta bayangan "ikut preset";
+  - material basah Rendah: Lambert ringan, bukan PBR;
+  - tombol F6 AO: diuji di preset muat. Warmup saat muat hanya mencakup preset itu; lihat catatan aturan 4 di bawah.
+- **Dua bug nyata yang ditemukan dan diperbaiki:**
+  - **Pengaturan → Bawaan di HP menaikkan preset ke Sedang** (bug F8).
+    - `resetDefaults()` selalu menerapkan preset bawaan desktop. Di mode sentuh, pilihan itu tersimpan sebagai
+      `touchQuality = 'sedang'`, padahal bawaan HP adalah `CONFIG.TOUCH.PRESET` (Rendah).
+    - Sekarang bawaan mengikuti mode. Uji `menus` memeriksanya di desktop dan di `--mobile`.
+  - **`quality.setDynamic()` tidak mengosongkan jendela ukur fps.**
+    - Dampaknya: frame lambat sebelum resolusi dinamis diaktifkan ulang ikut menurunkan skala. Uji resolusi dinamis
+      di Tinggi kadang turun 2 langkah sekaligus (1 → 0,8).
+    - Sekarang akumulator dikosongkan saat diubah. Run Tinggi berikutnya: 1 → 0,9 → 0,75 → 1, sesuai rancangan.
+- **Uji yang mengandaikan desktop**, ketahuan saat suite dijalankan di emulasi HP:
+  - uji AO tidak lagi crash: override sentuh memaksa AO mati, jadi pass N8AO tidak pernah dibuat;
+  - uji `menus` memakai `touchQuality` dan bawaan HP di mode sentuh, dan memulihkan preset aktif, bukan
+    `settings.quality`. Pemulihan yang salah inilah yang diam-diam membuat sisa suite HP berjalan di Sedang;
+  - penghalang pointer lock memang tidak tampil di mode sentuh;
+  - uji preset Step 2 memakai `dprCap` efektif (override sentuh = 1);
+  - uji Terbang Mode Foto memakai jalur desktop sebentar. Di HP, seret sintetis mengenai OrbitControls, yang
+    menolak `setPointerCapture` untuk pointer palsu: 1 error console;
+  - grup `hp` memulihkan mode sentuh bila mode itu aktif di awal.
+- **Dokumen:**
+  - ringkasan akhir di awal laporan ini;
+  - README (alat uji, daftar dokumen);
+  - `docs/AI_USAGE.md` (F9);
+  - `docs/TODO_DATA.md` dicek ulang: tidak ada data nyata baru yang dikarang; semua placeholder F2–F8 dan tugas
+    capture F6 masih terdaftar.
+
+### Checklist PASS/FAIL per preset + HP
+
+Sumber bukti:
+
+- grup `preset` dan suite lengkap per preset (`--quality`);
+- grup `hp` di desktop;
+- uji e2e sentuh F8 (CDP `Input.dispatchTouchEvent` di emulasi HP);
+- perf F9 di bawah.
+
+HP = emulasi Chrome 844×390 @ 3, preset bawaan sentuh Rendah + override (DPR 1, AO dan berkas cahaya mati).
+"mati" = dimatikan oleh preset, sesuai `config.js`, dan terverifikasi mati.
+
+| Fitur | Rendah | Sedang | Tinggi | HP (emulasi) |
+|---|---|---|---|---|
+| Muat + console 0 error | PASS | PASS | PASS | PASS |
+| Jalan, tabrakan, tangga, pintu, menu (Step 2) | PASS | PASS | PASS | PASS: joystick 5,55 m, joystick + swipe bersamaan, tombol kamera & menu |
+| Pixel ratio · antialias · jarak pandang | PASS: 0,8 · mati · 90 m | PASS: ≤ 1,25 · nyala · 200 m | PASS: ≤ 1,5 · nyala · 400 m | PASS: 1 · mati · 90 m |
+| Bayangan matahari | PASS: mati | PASS: 1024 | PASS: 2048 + perabot | PASS: mati |
+| Lampu (pool PointLight · RectAreaLight · isi jendela) | PASS: 2 · 2 · mati | PASS: 4 · 2 · nyala | PASS: 6 · 2 · nyala | PASS: 2 · 2 · mati |
+| Siang–malam, jam sinar, indeks terang (Step 3) | PASS | PASS | PASS | PASS |
+| Env map · berkas cahaya | PASS: mati · mati | PASS: nyala · nyala | PASS: nyala · nyala | PASS: mati · mati |
+| F1 AO | PASS: mati | PASS: setengah resolusi | PASS: resolusi penuh | PASS: mati (override) |
+| F2 harga, status, booking WhatsApp, deep link | PASS | PASS | PASS | PASS |
+| F3 Mode Pemilik | PASS | PASS | PASS | PASS |
+| F4 kuesioner SUS + rekap | PASS | PASS | PASS | PASS |
+| F7 cuaca (tetes hujan · material basah) | PASS: 3000 · Lambert | PASS: 7000 · PBR | PASS: 12000 · PBR | PASS: 3000 · Lambert |
+| F5 tur sinematik | PASS | PASS | PASS | PASS |
+| F5 rekam video | PASS: tombol nonaktif + keterangan | PASS: 1920×1080 webm | PASS: 1920×1080 webm | PASS: nonaktif (Rendah) |
+| F8 kontrol sentuh | — (desktop) | — | — | PASS (e2e + grup `hp`) |
+| F6 Mode Foto Asli (batas splat) | PASS: 150 rb | PASS: 300 rb | PASS: 600 rb (berkas lokal; repo 300 rb) | PASS: 150 rb, Orbit/Bandingkan saja |
+| fps headless, terendah dari 3 pose × 12:00/20:00 (GPU laptop) | 112 | 49,1 | 47,8 | 183 (bukan fps HP) |
+| **Belum bisa diuji** | | | | **HP Android asli**: rasa joystick, panas, fps sungguhan (TODO_DATA F8) |
+
+### Hasil suite per konfigurasi
+
+| Konfigurasi | Suite lengkap | Grup `preset` | Kegagalan |
+|---|---|---|---|
+| Sedang (bawaan) | **284/284** | 7/7 | — |
+| Tinggi | **284/284** | 7/7 | — |
+| Rendah | 269/284 | 7/7 | 15. Semuanya uji fitur yang **dimatikan preset Rendah**; rinciannya di bawah. |
+| HP (`--mobile`) | 258/277 | 8/8 | 19 = 15 yang sama dengan Rendah + 4 uji grup `hp` (lihat di bawah). |
+
+Untuk semua konfigurasi: `test.html` 54/54, error console 0.
+
+- **Rendah, 15 kegagalan yang sesuai desain:**
+  - env map (`envMap: false`): langit ×1;
+  - bayangan (`shadows: false`): ×1;
+  - isi cahaya jendela (`windowFill: false`): interior ×3;
+  - berkas cahaya (`shafts: false`): berkas ×6, profil ×1;
+  - kotak Pengaturan berkas/env map terkunci: waktuUI ×1;
+  - Rekam Tur (`tourRecord: false`): tur ×2.
+
+  Uji-uji ini memeriksa **fungsi** fitur (mis. "berkas dari jendela kamar 05 pukul 07:00"), sehingga tidak bisa lulus
+  saat fiturnya mati. Bahwa fitur itu memang mati di Rendah dibuktikan oleh grup `preset`.
+- **HP:**
+  - 15 kegagalan identik dengan Rendah, karena preset HP adalah Rendah;
+  - 4 lainnya adalah uji grup `hp` yang **dirancang dimulai dari desktop** ("pointer: fine → mode sentuh mati") lalu
+    menyalakan mode sentuh. Di emulasi HP, titik awalnya sudah sentuh.
+
+  Perilaku HP sendiri dibuktikan oleh tiga hal:
+  - grup `preset` (8/8);
+  - uji e2e sentuh: joystick, joystick + swipe bersamaan, tombol kamera dan menu, tanpa penghalang;
+  - grup `hp` di desktop (lulus di suite Sedang/Tinggi).
+
+### Catatan aturan 4 (jumlah lampu) dan ganti preset
+
+Di dalam satu preset, jumlah lampu dan program shader tetap.
+
+- Uji yang memeriksa jumlah program lulus di Sedang dan Tinggi sebagai preset muat:
+  - siklus 24 jam (langit);
+  - lampu interior;
+  - toggle berkas cahaya;
+  - UI waktu;
+  - toggle AO;
+  - plat pintu (F2);
+  - ganti cuaca dan kilat.
+
+  Contoh Tinggi: 220 → 220, kilat 222 → 222.
+- **Mengganti preset saat berjalan** (Pengaturan → Kualitas) mengubah ukuran pool PointLight (2/4/6) dan mengompilasi
+  varian shader **sekali**.
+  - Terukur ±17–20 program, mis. Tinggi → Sedang: 172 → 189.
+  - Ini rancangan Step 2 Fase F: Rendah sengaja tidak membawa 6 PointLight berintensitas 0, karena loop lampu per
+    piksel tetap dibayar.
+  - Kalimat laporan Step 3 "pool … dibuat sekali saat muat" berlaku per preset.
+- Antialias tetap baru berlaku setelah muat ulang (batas WebGL).
+
+### Performa akhir
+
+Alat dan keadaan: `node tools/perf.mjs --set step3 --jam 12:00,20:00 --cool 10000`, Chrome headless dengan GPU asli
+(NVIDIA AD107M), 1920×1080 @ DPR 1,25, keadaan tunak.
+
+- 2 run per konfigurasi.
+- `main` (akhir Step 3, commit `2e16385`) dilayani dari worktree terpisah di port 8124. Run `main` dan HEAD
+  berselang-seling: run 1 HEAD dulu, run 2 `main` dulu.
+
+**Step 4 keseluruhan, Sedang: `main` → HEAD (F9)**
+
+| Pose, jam | fps `main` | fps HEAD | draw call | segitiga | render ms `main` / HEAD |
+|---|---|---|---|---|---|
+| koridor-spawn 12:00 | 54,9 (54,6–55,2) | 51,7 (51,2–52,1) | 284 → 292 | +8 | 1,35 / 1,65 |
+| kamar-01 12:00 | 55,5 (55,5–55,6) | 49,1 (48,9–49,3) | 186 → 195 | +9 | 1,10 / 1,95 |
+| denah-lt1 12:00 | 53,0 (53,0–53,1) | 50,8 (50,4–51,1) | 406 → 414 | +8 | 1,90 / 1,95 |
+| koridor-spawn 20:00 | 55,2 (55,1–55,4) | 51,8 (51,4–52,1) | 285 → 293 | +8 | 1,50 / 1,85 |
+| kamar-01 20:00 | 54,5 (54,4–54,6) | 53,0 (52,7–53,3) | 185 → 193 | +8 | 1,05 / 1,15 |
+| denah-lt1 20:00 | 53,4 (53,2–53,6) | 51,8 (51,7–51,9) | 407 → 415 | +8 | 1,60 / 1,80 |
+
+**Atribusi: HEAD dengan AO dimatikan** (Pengaturan → Ambient occlusion (AO) mati), Sedang 12:00, 2 run berselang-seling
+dengan `main`:
+
+| Pose | fps `main` | fps HEAD tanpa AO | draw call | render ms `main` / HEAD |
+|---|---|---|---|---|
+| koridor-spawn | 53,8 (53,7–53,8) | 54,4 (53,8–55,0) | 284 → 284 | 1,35 / 1,55 |
+| kamar-01 | 54,0 (53,9–54,0) | 54,4 (54,2–54,6) | 186 → 186 | 1,10 / 1,15 |
+| denah-lt1 | 51,3 (50,9–51,8) | 53,3 (53,3–53,4) | 406 → 406 | 2,05 / 1,85 |
+
+Tanpa AO, HEAD sama dengan `main`: draw call identik, fps sama atau sedikit lebih tinggi.
+
+- Jadi **seluruh selisih Step 4 di Sedang berasal dari AO setengah resolusi**:
+  - +8–9 draw call (pass AO, OutputPass, overlay, FXAA);
+  - render naik 0,05–0,85 ms;
+  - fps headless turun 1,5–6,4. Penurunan terbesar di kamar-01 12:00, tempat permukaan dekat memenuhi layar.
+
+  Angka ini sejalan dengan pengukuran F1 (kamar-01: 53,8 → 51,2 fps, 1,1 → 2,0 ms).
+- Fitur Step 4 lainnya tidak menambah biaya dalam keadaan bawaan, yaitu cuaca cerah, tanpa tur, dan di luar Mode Foto.
+  Fitur itu meliputi harga/kartu kamar, Mode Pemilik, SUS, kode cuaca, tur, kontrol sentuh, dan Mode Foto.
+
+**Per preset (HEAD)**, fps rata-rata 2 run:
+
+| Pose, jam | Rendah (pr 0,8) | Sedang (pr 1,25) | Tinggi (pr 1,25¹) | HP emulasi² |
+|---|---|---|---|---|
+| koridor-spawn 12:00 | 119,2 · 232 dc | 51,7 · 292 dc | 50,2 · 291 dc | 205,1 · 236 dc |
+| kamar-01 12:00 | 130,3 · 184 dc | 49,1 · 195 dc | 47,8 · 194 dc | 241,2 · 184 dc |
+| denah-lt1 12:00 | 112,5 · 406 dc | 50,8 · 414 dc | 51,1 · 413 dc | 183,2 · 406 dc |
+| koridor-spawn 20:00 | 120,1 · 233 dc | 51,8 · 293 dc | 50,9 · 292 dc | 192,9 · 237 dc |
+| kamar-01 20:00 | 128,2 · 185 dc | 53,0 · 193 dc | 50,2 · 192 dc | 238,1 · 185 dc |
+| denah-lt1 20:00 | 112,3 · 407 dc | 51,8 · 415 dc | 51,0 · 414 dc | 183,9 · 407 dc |
+
+¹ `dprCap` Tinggi 1,5, tetapi DPR layar uji 1,25, jadi jumlah pikselnya sama dengan Sedang. Selisih Tinggi berasal
+dari AO resolusi penuh, peta bayangan 2048 + bayangan perabot, dan 6 PointLight.
+
+² 844×390 @ DPR 3, mode sentuh: Rendah + DPR 1, AO dan berkas cahaya mati. Ini GPU laptop yang sama, **bukan** fps
+HP. Mode Foto Asli di emulasi HP (150 rb splat, 1 draw call, urut 3–6 ms di worker): Orbit 700 fps, Bandingkan
+283 fps.
+
+**Kesimpulan:**
+
+- Rendah dan HP jauh di atas 50 fps di GPU ini. Sedang dan Tinggi berada di sekitar 50 fps headless; yang terendah
+  kamar-01 12:00, Sedang 49,1 dan Tinggi 47,8.
+- Seperti catatan L8, angka headless tidak membuktikan target ≥ 50 fps di laptop pengguna, ke arah mana pun.
+- Bila tim mengukur < 50 fps di laptop target, ada dua tuas tanpa mengubah kode:
+  - **Pengaturan → Ambient occlusion (AO): mati**, menghemat sebagian besar selisih Step 4 (lihat di atas);
+  - resolusi dinamis, yang turun otomatis bila fps < 40.

@@ -79,8 +79,16 @@ function roomView(kos, number = '01') {
 async function testAO(kos) {
     const out = [];
     const { ao, postfx, renderer: r, quality, scene } = kos;
-    const lights0 = JSON.stringify(countLights(scene));
     const q0 = quality.name;
+    // F9: mode sentuh memaksa ao 'off' lewat override (CONFIG.TOUCH.OVERRIDE) di preset mana pun → pass AO tidak dibuat
+    if (kos.touch && kos.touch.active && CONFIG.TOUCH.OVERRIDE.ao === 'off') {
+        quality.apply('sedang', { persist: false }); await nextFrames(2);
+        const st = { ao: ao.enabled, postfx: postfx.active, n8ao: !!ao.n8ao };
+        quality.apply(q0, { persist: false }); await nextFrames(2);
+        out.push({ name: 'Mode sentuh: AO mati di semua preset (override), render langsung tanpa composer',
+            pass: !st.ao && !st.postfx && !ao.enabled && !postfx.active, detail: `Sedang + override: ${JSON.stringify(st)}; kembali ${q0}` });
+        return out;
+    }
     if (q0 !== 'sedang') quality.apply('sedang', { persist: false });
     ao.setDebug(true);
     await nextFrames(3);
@@ -176,7 +184,14 @@ async function testAO(kos) {
         pass: !rendah.en && !rendah.active && tinggi.en && !tinggi.half && sedang.en && sedang.half,
         detail: `Rendah ${JSON.stringify(rendah)}, Sedang ${JSON.stringify(sedang)}, Tinggi ${JSON.stringify(tinggi)}` });
 
-    // 6. F6 membandingkan nyala/mati; tidak menambah lampu/program setelah warmup
+    // 6. F6 membandingkan nyala/mati; tidak menambah lampu/program setelah warmup.
+    // F9: warmup saat muat hanya mencakup preset muat; ganti preset di Pengaturan memang mengompilasi varian sekali dan
+    // mengubah ukuran pool PointLight (2/4/6). Jadi toggle diuji di preset muat; bila preset itu tanpa AO (Rendah),
+    // di Sedang setelah satu siklus pemanasan.
+    const aoPreset = CONFIG.QUALITY.PRESETS[q0].ao !== 'off' ? q0 : 'sedang';
+    if (quality.name !== aoPreset) { quality.apply(aoPreset, { persist: false }); await nextFrames(2); }
+    if (aoPreset !== q0) for (let i = 0; i < 2; i++) { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F6', key: 'F6' })); await nextFrames(2); }
+    const lightsA = JSON.stringify(countLights(scene));
     const prog0 = r.info.programs.length;
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F6', key: 'F6' }));
     await nextFrames(2);
@@ -186,10 +201,10 @@ async function testAO(kos) {
     out.push({ name: 'Tombol F6 mematikan/menyalakan AO (debug)', pass: off.dbg === false && off.active === false && ao.debugOn && postfx.active,
         detail: `setelah F6: ${JSON.stringify(off)}; F6 lagi: nyala ${ao.debugOn}` });
     out.push({ name: 'AO tidak menambah lampu; toggle tidak memicu program shader baru',
-        pass: JSON.stringify(countLights(scene)) === lights0 && r.info.programs.length === prog0,
-        detail: `lampu ${JSON.stringify(countLights(scene))}; program ${prog0} → ${r.info.programs.length} (warmup AO: ${ao.warmedPrograms})` });
+        pass: JSON.stringify(countLights(scene)) === lightsA && r.info.programs.length === prog0,
+        detail: `preset ${aoPreset}${aoPreset !== q0 ? ` (muat ${q0}: tanpa AO, dipanaskan dulu)` : ''}: lampu ${JSON.stringify(countLights(scene))}; program ${prog0} → ${r.info.programs.length} (warmup AO saat muat: ${ao.warmedPrograms})` });
 
-    if (q0 !== 'sedang') quality.apply(q0, { persist: false });
+    if (quality.name !== q0) quality.apply(q0, { persist: false });
     return out;
 }
 
@@ -848,7 +863,9 @@ async function testWeather(kos) {
         fresh('badai');
         const mb = sys.meter.measureOnce('01', 600);
         sys.update(0);
-        const restored = w.rain.mesh.visible && w.wetTargets.every((t) => t.mesh.material === t.pbr);
+        // F9: preset tanpa wetPbr (Rendah) memakai material basah Lambert (t.lite)
+        const wetMat = (t) => (kos.quality.preset.wetPbr !== false ? t.pbr : t.lite);
+        const restored = w.rain.mesh.visible && w.wetTargets.every((t) => t.mesh.material === wetMat(t));
         out.push({ name: 'Pengukur terang (L6) saat badai = saat cerah: cuaca dinetralkan selama pengukuran, lalu kembali',
             pass: Math.abs(mc.luma - mb.luma) < 1e-6 && mc.index === mb.index && restored,
             detail: `kamar 01 10:00 cerah ${mc.luma} / badai ${mb.luma} (indeks ${mb.index}); setelahnya hujan & basah kembali ${restored}` });
@@ -1139,6 +1156,7 @@ async function testHp(kos) {
     const q0 = quality.name;
     const pr0 = renderer.getPixelRatio();
     const fs0 = tc.api.requestFullscreen;
+    const touch0 = tc.active;       // F9: di perangkat sentuh (selftest --mobile) mode sentuh dipulihkan setelah grup ini
     const setMode = (v) => { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); };
     const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, w: r.width, h: r.height }; };
     const ptr = (el, type, x, y, id = 41) => el.dispatchEvent(new PointerEvent(type, {
@@ -1314,7 +1332,7 @@ async function testHp(kos) {
     } finally {
         tc.api.requestFullscreen = fs0;
         updateSettings({ touchMode: s0.touchMode, touchQuality: s0.touchQuality });
-        if (tc.active) tc.disable();
+        if (touch0 && !tc.active) tc.enable(); else if (!touch0 && tc.active) tc.disable();
         if (quality.name !== q0) quality.apply(q0, { persist: false });
         if (kos.roomCard) { kos.roomCard.closeDetail({ restore: false }); kos.roomCard.hideMini(); }
         if (kos.timeUI) kos.timeUI.closePanel();
@@ -1578,6 +1596,10 @@ async function testSplat(kos) {
 
         // 8. kamera: orbit (OrbitControls) & terbang (WASD + seret), HP: terbang disembunyikan
         {
+            // F9: di perangkat sentuh (selftest --mobile) Terbang dipaksa Orbit, dan seret sintetis akan mengenai
+            // OrbitControls (setPointerCapture menolak pointer palsu) → jalur desktop dulu, mode sentuh dipulihkan
+            const touch0 = isTouchMode();
+            if (touch0) setTouchMode(false);
             foto.setMode('fly');
             const p0 = camera.position.clone(), fwd = camera.getWorldDirection(new THREE.Vector3());
             window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW', key: 'w', bubbles: true }));
@@ -1595,7 +1617,7 @@ async function testSplat(kos) {
             setTouchMode(true);
             foto.setMode('fly');
             const touchStay = foto.mode === 'orbit' && foto.ui.querySelector('[data-fo="fly"]').hidden && foto.ui.querySelector('[data-fo="align"]').hidden;
-            setTouchMode(false);
+            setTouchMode(touch0);
             foto.setMode('orbit');
             out.push({ name: 'Kamera: Terbang (W maju ≈ kecepatan × waktu, seret = lihat), tombol 1 → Orbit (OrbitControls); di HP hanya Orbit',
                 pass: along > 0.3 * CONFIG.SPLAT.FLY.SPEED * dt && along < 1.5 * CONFIG.SPLAT.FLY.SPEED * dt + 0.05 && Math.abs(dyaw + 50 * CONFIG.SPLAT.FLY.LOOK) < 1e-9 && orbit && touchStay,
@@ -1632,6 +1654,85 @@ async function testSplat(kos) {
     return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Step 4 (F9): kontrak preset kualitas. Tanpa ganti preset: memeriksa bahwa keadaan sistem cocok dengan preset yang
+// AKTIF saat halaman dimuat (quality.preset sudah termasuk override mode sentuh). Jalankan per preset:
+//   node tools/selftest.mjs --quality rendah|sedang|tinggi   ·   --mobile [--quality …]
+async function testPreset(kos) {
+    const out = [];
+    const { renderer: r, quality, scene, camera, world: w } = kos;
+    const P = quality.preset, S = getSettings();
+    const touch = !!(kos.touch && kos.touch.active);
+    const tag = `${quality.name}${touch ? ' + mode sentuh' : ''}`;
+    await nextFrames(2);
+
+    // 1. render: pixel ratio, antialias (ditentukan saat WebGLRenderer dibuat), jarak pandang
+    const pr = r.getPixelRatio(), base = Math.min(window.devicePixelRatio || 1, P.dprCap);
+    const aa = r.getContext().getContextAttributes().antialias;
+    out.push({ name: `Render (${tag}): pixel ratio = min(DPR, dprCap) × skala dinamis [dynMin, 1]; antialias & camera.far sesuai preset`,
+        pass: pr <= base + 1e-3 && pr >= base * P.dynMin - 1e-3 && aa === !!P.antialias && camera.far === P.cameraFar,
+        detail: `pixel ratio ${pr.toFixed(3)} (dasar ${base.toFixed(2)}, min ${(base * P.dynMin).toFixed(3)}), antialias ${aa} (preset ${!!P.antialias}), far ${camera.far} (preset ${P.cameraFar})` });
+
+    // 2. bayangan
+    const sun = kos.lighting.sun;
+    const wantMap = S.shadowMap || P.shadowMapSize;
+    let furn = 0, furnBad = 0;
+    for (const rg of w.roomGroups) rg.slotContainer.traverse((o) => { if (o.isMesh) { furn++; if (o.castShadow !== !!P.furnitureShadows) furnBad++; } });
+    out.push({ name: `Bayangan (${tag}): shadowMap & matahari ${P.shadows ? 'nyala' : 'mati'}, peta ${P.shadowMapSize}, bayangan perabot ${P.furnitureShadows ? 'nyala' : 'mati'}`,
+        pass: r.shadowMap.enabled === !!P.shadows && sun.castShadow === !!P.shadows && sun.shadow.mapSize.x === wantMap && furnBad === 0,
+        detail: `shadowMap ${r.shadowMap.enabled}, matahari ${sun.castShadow}, peta ${sun.shadow.mapSize.x} (harap ${wantMap}), perabot castShadow salah ${furnBad}/${furn}` });
+
+    // 3. lampu: pool PointLight per preset, 2 RectAreaLight tetap ada (isi jendela: visible + intensitas)
+    const lights = countLights(scene), sys = kos.lightingSys;
+    const fillOn = sys.interior.fillEnabled;
+    out.push({ name: `Lampu (${tag}): pool ${P.pointLights} PointLight, 2 RectAreaLight, isi cahaya jendela ${P.windowFill === false ? 'mati' : 'nyala'}`,
+        pass: w.lightPool.lights.length === P.pointLights && (lights.PointLight || 0) === P.pointLights && lights.RectAreaLight === 2 && fillOn === (P.windowFill !== false),
+        detail: `lampu ${JSON.stringify(lights)}, pool ${w.lightPool.lights.length}, isi jendela ${fillOn}` });
+
+    // 4. langit & berkas cahaya (pengaturan pengguna bawaan: nyala)
+    const envWant = P.envMap !== false && S.envMap !== false, shWant = P.shafts !== false && S.shafts !== false;
+    out.push({ name: `Langit & berkas (${tag}): env map ${envWant ? 'nyala' : 'mati'}, berkas cahaya ${shWant ? 'nyala' : 'mati'}`,
+        pass: sys.sky.envActive === envWant && sys.shafts.enabled === shWant,
+        detail: `env map ${sys.sky.envActive} (preset ${P.envMap !== false}, pengaturan ${S.envMap !== false}), berkas ${sys.shafts.enabled} (preset ${P.shafts !== false}, pengaturan ${S.shafts !== false})` });
+
+    // 5. AO
+    const ao = kos.ao, aoWant = CONFIG.FEATURES.ao && P.ao !== 'off' && S.ao !== false;
+    const half = ao && ao.n8ao ? ao.n8ao.configuration.halfRes : null;
+    out.push({ name: `AO (${tag}): ${aoWant ? (P.ao === 'half' ? 'setengah resolusi' : 'resolusi penuh') : 'mati, render langsung'}`,
+        pass: !!(ao && ao.enabled) === aoWant && kos.postfx.active === aoWant && (!aoWant || half === (P.ao === 'half')),
+        detail: `AO ${ao && ao.enabled}, postfx ${kos.postfx.active}, halfRes ${half} (preset '${P.ao}')` });
+
+    // 6. cuaca: jumlah tetes hujan, material basah PBR / Lambert
+    const wt = kos.weather;
+    if (wt) {
+        const prevW = wt.target;
+        const drops = wt.rain.drawCount;
+        wt.set('hujan', { instant: true }); wt.step(2); sys.update(0);
+        const wetOk = wt.wetTargets.every((t) => t.mesh.material === (P.wetPbr !== false ? t.pbr : t.lite));
+        const kinds = [...new Set(wt.wetTargets.map((t) => t.mesh.material.type))].join('/');
+        wt.set(prevW, { instant: true }); wt.step(2); sys.update(0);
+        out.push({ name: `Cuaca (${tag}): ${P.rainDrops} tetes hujan, material basah ${P.wetPbr !== false ? 'PBR' : 'Lambert ringan'}`,
+            pass: drops === P.rainDrops && wetOk,
+            detail: `tetes ${drops}, ${wt.wetTargets.length} permukaan basah: ${kinds}; cuaca kembali ${wt.target}` });
+    }
+
+    // 7. Rekam Tur & Mode Foto Asli
+    const btn = kos.menus.root.querySelector('[data-action="record"]');
+    const recWant = P.tourRecord !== false;
+    out.push({ name: `Rekam Tur (${tag}): tombol ${recWant ? 'aktif' : 'nonaktif + keterangan'}; batas splat Mode Foto ${P.splatMax.toLocaleString('id-ID')}`,
+        pass: !!btn && btn.disabled === !recWant && (recWant || !!btn.title) && P.splatMax === CONFIG.QUALITY.PRESETS[quality.name].splatMax,
+        detail: `tombol ${btn ? (btn.disabled ? 'nonaktif' : 'aktif') : 'tidak ada'}${btn && btn.title ? ` ("${btn.title}")` : ''}, splatMax ${P.splatMax}` });
+
+    // 8. mode sentuh: preset dari touchQuality / CONFIG.TOUCH.PRESET + override (DPR 1, AO & berkas mati)
+    if (touch) {
+        const O = CONFIG.TOUCH.OVERRIDE;
+        out.push({ name: `Mode sentuh: preset ${touchPresetName(S)} + override ${JSON.stringify(O)}`,
+            pass: quality.name === touchPresetName(S) && Object.entries(O).every(([k, v]) => P[k] === v),
+            detail: `preset ${quality.name}, dprCap ${P.dprCap}, ao '${P.ao}', berkas ${P.shafts}` });
+    }
+    return out;
+}
+
 export const TESTS4 = {
     postfx: (kos) => testPostfx(kos),
     ao: (kos) => testAO(kos),
@@ -1642,6 +1743,7 @@ export const TESTS4 = {
     tur: (kos) => testTour(kos),
     hp: (kos) => testHp(kos),
     splat: (kos) => testSplat(kos),
+    preset: (kos) => testPreset(kos),
 };
 
 export { nextFrames };

@@ -265,7 +265,9 @@ export function createMenus(ctx) {
         const d = SETTINGS_DEFAULTS;
         updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps,
             shafts: d.shafts, envMap: d.envMap, shadowMap: d.shadowMap, timeSpeed: d.timeSpeed, ao: d.ao, weatherVolume: d.weatherVolume });
-        if (quality.name !== d.quality) quality.apply(d.quality);
+        // F9: di mode sentuh bawaannya CONFIG.TOUCH.PRESET (tersimpan di touchQuality), bukan preset desktop
+        const defQ = isTouchMode() ? CONFIG.TOUCH.PRESET : d.quality;
+        if (quality.name !== defQ) quality.apply(defQ);
         syncSettings();
     }
 
