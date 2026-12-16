@@ -8,9 +8,33 @@ export const CONFIG = {
         ROOM_PITCH: 4.0,           // jarak antar-kamar di kit (m, sebelum skala): offset kamar k = -k·PITCH·SCALE
     },
 
+    // Fase E: lantai 2 (kamar 05–08 di atas 01–04) + tangga U di ujung utara koridor
     FLOORS: {
-        COUNT: 1,
-        HEIGHT: 4.1,               // tinggi satu lantai (m)
+        COUNT: 2,
+        HEIGHT: 4.1,               // jarak antar-lantai (m)
+        SEED_OFFSET: 100,          // seed kamar lantai 2 = seed kamar di bawahnya + 100
+        FILL_EPS: 0.005,           // kotak pengisi celah eksterior dijauhkan dari bidang lantai/plafon (z-fighting)
+        BELT: { BELOW: 0.05, ABOVE: 0.05, OUT: 0.02 },   // sabuk di garis lantai antar-lantai (luar dinding)
+    },
+    STAIRS: {
+        RISERS: 11,                // per flight; tinggi anak tangga = LANDING_Y / RISERS ≈ 0,186
+        TREAD: 0.27,
+        WIDTH: 1.1,
+        LANDING_Y: 2.05,
+        LANDING_DEPTH: 1.2,
+        CORE_WALL: 0.2,            // dinding tengah di antara dua flight
+        HALL_DEPTH: 1.12,          // ruang datar di kaki flight 1 (lantai 1) dan di puncak flight 2 (lantai 2)
+        WALL: 0.15,                // tebal dinding menara tangga
+        SLAB: 0.2,                 // tebal pelat lantai 2 di atas hall
+        RAMP_DROP: 1 / 3,          // bidang collider miring diturunkan 1/3 tinggi anak tangga dari garis hidung tangga
+        ROOF_ABOVE: 0.1,           // atap menara di atas puncak dinding kamar lantai 2
+        HEADROOM_MIN: 2.1,
+    },
+    RAILING: {
+        HEIGHT: 1.0,               // tinggi visual
+        COLLIDER_HEIGHT: 1.5,      // collider lebih tinggi dari visual: tidak bisa dilompati
+        POST_SPACING: 1.2,
+        BAR: 0.05,
     },
 
     // ---------------------------------------------------------------- fisika & pemain
