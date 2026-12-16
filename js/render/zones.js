@@ -65,6 +65,17 @@ export function createZones(world, { getPreset, onChange } = {}) {
         names.push(`luar lt ${f}`);
     }
 
+    // Step 3: jenis zona satu titik tanpa mengubah culling. kind: 'kamar' | 'koridor' | 'tangga' | 'luar'.
+    function classify(p) {
+        const r = rooms.find((x) => x.box.containsPoint(p));
+        if (r) return { kind: 'kamar', room: r.rg, number: r.rg.def.number, floor: r.floor };
+        const c = corridors.find((x) => x.box.containsPoint(p));
+        if (c) return { kind: 'koridor', room: null, number: null, floor: c.floor };
+        if (stairsBox && stairsBox.containsPoint(p)) return { kind: 'tangga', room: null, number: null, floor: floorOfY(p.y - 1.0) };
+        return { kind: 'luar', room: null, number: null, floor: floorOfY(p.y - 1.0) };
+    }
+    let here = { kind: 'luar', room: null, number: null, floor: 1 };
+
     function apply(set) {
         for (const r of rooms) {
             const v = set.has(r.rg);
@@ -77,7 +88,9 @@ export function createZones(world, { getPreset, onChange } = {}) {
         get enabled() { return enabled; },
         get visibleRooms() { return [...visible].map((rg) => rg.def.number); },
         get zone() { return zoneNames.join(' + '); },
-        rooms, corridors, stairsBox,
+        rooms, corridors, stairsBox, classify,
+        // zona kepala pemain (atau kamera bila tanpa kepala), diperbarui di update() selama zona aktif
+        get here() { return here; },
         // slotContainer baru diisi (R): terapkan ulang himpunan yang berlaku
         refresh() { apply(visible); },
         setEnabled(on) {
@@ -87,6 +100,7 @@ export function createZones(world, { getPreset, onChange } = {}) {
         // dipanggil tiap frame; mengembalikan true bila himpunan kamar terlihat berubah
         update(camPos, headPos) {
             if (!enabled) return false;
+            here = classify(headPos || camPos);
             const next = new Set();
             zoneNames.length = 0;
             addFor(camPos, next, zoneNames);

@@ -20,9 +20,10 @@ export const CREDITS = {
     ],
 
     pustaka: [
-        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils (di-vendor di vendor/three/)' },
+        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, Sky (model langit Preetham), RectAreaLightUniformsLib (di-vendor di vendor/three/)' },
         { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
+        { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },
     ],
 
     referensi: [
@@ -38,6 +39,16 @@ export const CREDITS = {
         { topik: '[lengkapi topik]', sumber: 'Undersander 2013 — [lengkapi judul & sumber]' },
         { topik: 'Kustomisasi warna/material per objek', sumber: 'Codrops 2019, "How to Build a Color Customizer App for a 3D Model with Three.js"' },
         { topik: 'Skala arsitektur (pintu 110–140 cm)', sumber: 'World of Level Design — panduan skala' },
+        { topik: 'Langit siang (Step 3)', sumber: 'Preetham, Shirley & Smits 1999, "A Practical Analytic Model for Daylight", SIGGRAPH \'99, doi:10.1145/311535.311545; implementasi three.js examples/jsm/objects/Sky.js' },
+        { topik: 'Suhu warna cahaya (Kelvin → RGB)', sumber: 'Tanner Helland 2012, "How to Convert Temperature (K) to RGB: Algorithm and Sample Code", tannerhelland.com' },
+        { topik: 'Env map PMREM tanpa regenerasi tiap frame', sumber: 'Forum three.js: "Bad performances when animating a PMREMGenerator environment" (discourse.threejs.org/t/48043)' },
+        { topik: 'Isi cahaya jendela (RectAreaLight three.js, Step 3 L4)', sumber: 'Heitz, Dupuy, Hill & Neubelt 2016, "Real-Time Polygonal-Light Shading with Linearly Transformed Cosines", ACM TOG 35(4) (SIGGRAPH 2016)' },
+        { topik: 'Berkas cahaya geometri sebagai pengganti god rays (Step 3 L5)', sumber: 'Forum three.js: "How do I get dynamic realistic sun rays in WebGPU?" (discourse.threejs.org/t/66430)' },
+        { topik: 'Analisis jam sinar matahari per kamar (Step 3 L6)', sumber: 'Building Sunlight Simulator (SeanWong17, github.com/SeanWong17/building-sunlight-simulator) — raycast titik sampel tiap 6 menit; SunForm (JakeWhiteArchitecture, github.com/JakeWhiteArchitecture/sunform)' },
+        { topik: 'Penetrasi sinar langsung lewat bukaan', sumber: 'RadVR — "A 6DOF Virtual Reality Daylighting Analysis Tool", arXiv:1907.01652' },
+        { topik: 'Jumlah lampu tetap, kompilasi ulang shader, frustum bayangan (Step 3)', sumber: 'Discover three.js — Tips and Tricks (discoverthreejs.com/tips-and-tricks)' },
+        { topik: 'Alternatif melubangi dinding untuk jendela (dipertimbangkan, tidak dipakai)', sumber: 'three-bvh-csg (Garrett Johnson, github.com/gkjohnson/three-bvh-csg)' },
+        { topik: 'Bocor cahaya bayangan di sambungan dinding (penghalang tebal, bias)', sumber: 'Forum three.js: "Directional light shadow weird edges / light leaks inside" (discourse.threejs.org/t/62402)' },
     ],
 
     ai: [
@@ -55,6 +66,9 @@ export const CONTROL_HINTS = [
     ['V', 'first / third person'],
     ['R', 'acak ulang isi kamar'],
     ['L', 'denah 2D kamar (overlay)'],
+    ['T', 'panel waktu (jam, kecepatan, tanggal)'],
+    ['[ / ]', 'mundur / maju 30 menit'],
+    ['1–4', 'di kartu profil cahaya: lihat jam 07:00 / 12:00 / 16:30 / 20:00'],
     ['F3 / F4', 'panel performa / collider'],
     ['G', 'sembunyikan panel debug'],
     ['Esc', 'menu jeda'],

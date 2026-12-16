@@ -32,6 +32,10 @@ import { createCustomPanel } from './ui/customPanel.js';
 import { currentModal } from './ui/uiState.js';
 import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
+import { createTimeOfDay } from './lighting/timeOfDay.js';
+import { createLightingSystem } from './lighting/lightingSystem.js';
+import { createTimeUI } from './ui/timeUI.js';
+import { prepareOpenings } from './lighting/openings.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -40,6 +44,8 @@ const clock = new THREE.Clock();
 const scene = setupScene();
 const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
+// Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur dan menu utama; berhenti di menu jeda.
+const time = createTimeOfDay();
 let colliderView = null;
 let layoutOverlay = null;
 let quality = null;
@@ -48,13 +54,15 @@ let rig = null;
 let customizer = null;
 let customPanel = null;
 let menus = null;
+let lightingSys = null;
+let timeUI = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
 const kos = {
     ready: false,
     archScale: CONFIG.ARCH.SCALE,
-    renderer, scene, camera, probe,
+    renderer, scene, camera, probe, time,
     world: null, collision: null, interaction: null,
     setPose: (p) => setPlayerPose(p),
     player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
@@ -170,6 +178,9 @@ const status = (s) => loading.stage(s);
         setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
         addProps(world);
+        // Step 3 (L3): lubang jendela di dinding visual, kaca tanpa bayangan, gorden kamar 01 dibuka (sebelum merge)
+        const openingsInfo = prepareOpenings(world);
+        console.log('[main] Bukaan cahaya:', JSON.stringify(openingsInfo.report));
         status('Menyiapkan pencahayaan & collision…');
         const lighting = setupLighting(scene, world);
         collision = createCollisionSystem(world);
@@ -189,6 +200,24 @@ const status = (s) => loading.stage(s);
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
         });
+        // Step 3: langit, matahari/bulan, env map, exposure 
+        status('Menyiapkan langit & siklus waktu…');
+        lightingSys = createLightingSystem({
+            renderer, scene, camera, time, lighting, world, zones, quality,
+            getMode: () => (menus ? menus.mode : 'orbit'),
+        });
+        // Step 3 (L7): pengaturan pencahayaan & kecepatan waktu bawaan (localStorage) → subsistem
+        const applyLightSettings = (s, only) => {
+            const has = (k) => !only || k in only;
+            if (has('shafts')) lightingSys.shafts.setEnabled(s.shafts);
+            if (has('envMap')) lightingSys.sky.setEnvEnabled(s.envMap);
+            if (has('shadowMap')) lightingSys.shadows.setMapOverride(s.shadowMap);
+            if (has('timeSpeed')) time.set({ speed: s.timeSpeed, silent: !only });
+        };
+        applyLightSettings(getSettings());
+        window.addEventListener('settings-change', (e) => applyLightSettings(e.detail.settings, e.detail.changed));
+        // L6: jam sinar langsung 8 kamar untuk tanggal hari ini (±20 ms) di balik layar muat
+        lightingSys.analysis.analyze();
         // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
         customizer = createRoomCustomizer(world);
         customPanel = createCustomPanel(customizer, {
@@ -204,14 +233,17 @@ const status = (s) => loading.stage(s);
         menus = createMenus({
             renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi: lighting.hemi,
             player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
+            lightingSys, time,
             testMode: TEST_MODE,
         });
+        // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar
+        timeUI = createTimeUI({ time, sys: lightingSys, menus, zones, renderer, testMode: TEST_MODE });
         loading.done();
         menus.start();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, loading, lighting, testMode: TEST_MODE,
+            menus, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -262,6 +294,9 @@ function animate() {
     const octrees = collision ? collision.octrees() : [];
     const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama
 
+    // jam dunia: dt nyata (dibatasi 0,25 s supaya tab yang lama tidak aktif tidak melompat berjam-jam)
+    if (!menus || menus.mode !== 'play' || menus.simulate) time.advance(Math.min(frameDelta, 0.25));
+
     let t = performance.now();
     if (simulate) {
         for (let i = 0; i < STEPS_PER_FRAME; i++) {
@@ -282,6 +317,7 @@ function animate() {
     t = t2;
 
     if (menus) menus.frame(rawDelta);           // kamera orbit menu utama, penghalang pointer lock
+    if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     t2 = performance.now();
     probe.mark('kamera', t2 - t);
@@ -290,6 +326,7 @@ function animate() {
     if (colliderView) colliderView.update(rawDelta);
     if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
     if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
+    if (lightingSys) lightingSys.update(rawDelta);
     if (quality) quality.update(frameDelta);
     if (layoutOverlay) layoutOverlay.update(rawDelta);
     t2 = performance.now();
