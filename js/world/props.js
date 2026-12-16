@@ -1,0 +1,156 @@
+import * as THREE from 'three';
+import { CONFIG } from '../config.js';
+import { requestLightRefresh } from './lighting.js';
+import { visualBoxIn } from './colliders.js';
+
+const PR = CONFIG.PROPS;
+const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
+
+// Plat nomor (CanvasTexture)
+function drawPlate(c, num) {
+    const g = c.getContext('2d');
+    g.fillStyle = '#1d1d1f'; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = '#c8a24a'; g.fillRect(6, 6, c.width - 12, c.height - 12);
+    g.fillStyle = '#1d1d1f';
+    g.font = 'bold 120px Arial, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(num, c.width / 2, c.height / 2 + 6);
+}
+
+function numberPlateTexture(num) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 192;
+    drawPlate(c, num);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return tex;
+}
+
+export function addProps(world) {
+    addDoorPlates(world);
+    addCeilingLamps(world);
+    addWallSwitches(world);
+}
+
+function addDoorPlates(world) {
+    world.root.traverse((o) => {
+        if (o.name !== 'door_room_plate') return;
+        const num = o.userData.roomNumber || '00';
+        const tex = numberPlateTexture(num);
+        const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0.1 });
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(PR.PLATE.W, PR.PLATE.H), mat);
+
+        plane.rotation.y = Math.PI / 2;
+        plane.position.set(0.02, 0, 0);
+        plane.name = `plate_number_${num}`;
+        o.add(plane);
+    });
+}
+
+function addCeilingLamps(world) {
+    const diskGeo = new THREE.CylinderGeometry(0.14, 0.16, 0.05, 20);
+    const bulbGeo = new THREE.SphereGeometry(0.07, 16, 12);
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0xECECEC, roughness: 0.7 });
+
+    for (const L of world.lights) {
+        const fixture = new THREE.Group();
+        fixture.position.copy(L.worldPos);
+
+        fixture.position.y -= 0.05;
+
+        const disk = new THREE.Mesh(diskGeo, baseMat);
+        fixture.add(disk);
+
+        const bulbMat = new THREE.MeshStandardMaterial({
+            color: 0xfff4d6, emissive: 0xffe9b0, emissiveIntensity: L.on ? BULB_ON : 0.0, roughness: 1,
+        });
+        const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+        bulb.position.y = -0.05;
+        fixture.add(bulb);
+
+        fixture.name = `lamp_${L.name}`;
+        world.root.add(fixture);
+        L.bulbMesh = bulb;
+        L.bulbMat = bulbMat;
+    }
+}
+
+// Saklar di dinding bagian dalam, di sisi GAGANG pintu kamar (ujung daun yang jauh dari engsel), sejauh GAP dari
+// tepi daun. Posisi diturunkan dari bbox daun pintu, jadi ikut ARCH.SCALE dan tidak jatuh di lubang pintu
+// (Step 1: saklar tetap di (1,47; 1,1; 1,3), tepat di dalam bukaan pintu).
+const _box = new THREE.Box3();
+const _hinge = new THREE.Vector3();
+const _center = new THREE.Vector3();
+export function switchPoseFor(rg) {
+    let door = null;
+    rg.group.traverse((o) => { if (!door && o.name === 'door_room') door = o; });
+    if (!door) return null;
+    rg.group.updateMatrixWorld(true);
+    visualBoxIn(door, rg.group, _box);             // daun tertutup, di ruang lokal grup kamar
+    if (_box.isEmpty()) return null;
+    _hinge.setFromMatrixPosition(door.matrixWorld);
+    rg.group.worldToLocal(_hinge);
+    _box.getCenter(_center);
+    const sx = _box.max.x - _box.min.x, sz = _box.max.z - _box.min.z;
+    const alongZ = sz >= sx;                        // sumbu dinding = sumbu panjang daun
+    const SW = PR.SWITCH;
+    const pos = new THREE.Vector3(0, SW.HEIGHT, 0);
+    let rotY;
+    if (alongZ) {
+        const latch = Math.abs(_box.min.z - _hinge.z) > Math.abs(_box.max.z - _hinge.z) ? _box.min.z : _box.max.z;
+        const dir = Math.sign(latch - _hinge.z) || -1;
+        pos.z = latch + dir * (SW.GAP + SW.W / 2);
+        const inward = Math.sign(0 - _hinge.x) || -1; // pusat kamar = titik asal grup
+        pos.x = _hinge.x + inward * (SW.D / 2 + 0.002);
+        rotY = inward < 0 ? -Math.PI / 2 : Math.PI / 2;
+    } else {
+        const latch = Math.abs(_box.min.x - _hinge.x) > Math.abs(_box.max.x - _hinge.x) ? _box.min.x : _box.max.x;
+        const dir = Math.sign(latch - _hinge.x) || -1;
+        pos.x = latch + dir * (SW.GAP + SW.W / 2);
+        const inward = Math.sign(0 - _hinge.z) || -1;
+        pos.z = _hinge.z + inward * (SW.D / 2 + 0.002);
+        rotY = inward < 0 ? Math.PI : 0;
+    }
+    return { pos, rotY };
+}
+
+function addWallSwitches(world) {
+    const SW = PR.SWITCH;
+    const geo = new THREE.BoxGeometry(SW.W, SW.H, SW.D);
+    const mat = new THREE.MeshStandardMaterial({ color: 0xF0F0F0, roughness: 0.6 });
+
+    world.switches = [];
+    for (const rg of world.roomGroups) {
+        const num = rg.def.number;
+
+        const roomLights = world.lights.filter((l) => l.roomNumber === num && (l.kind === 'room' || l.kind === 'bath'));
+        if (roomLights.length === 0) continue;
+        const pose = switchPoseFor(rg);
+        if (!pose) { console.warn(`[props] pintu kamar ${num} tidak ditemukan; saklar dilewati`); continue; }
+
+        const sw = new THREE.Mesh(geo, mat.clone());
+        sw.position.copy(pose.pos);
+        sw.rotation.y = pose.rotY;
+        sw.name = `switch_${num}`;
+        sw.userData.isSwitch = true;
+        sw.userData.roomNumber = num;
+        rg.group.add(sw);
+
+        const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true };
+        sw.userData.switchRef = entry;
+        world.switches.push(entry);
+    }
+}
+
+export function toggleSwitch(entry) {
+    entry.on = !entry.on;
+    for (const L of entry.lights) {
+        L.on = entry.on;
+        if (L.pointLight && !entry.on) L.pointLight.intensity = 0;   // pool diisi ulang di frame berikutnya
+        if (L.bulbMat) L.bulbMat.emissiveIntensity = entry.on ? BULB_ON : 0.0;
+    }
+
+    entry.mesh.material.color.set(entry.on ? 0xF0F0F0 : 0x9aa0a6);
+    requestLightRefresh();
+}

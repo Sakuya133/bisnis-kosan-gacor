@@ -1,88 +1,238 @@
 import * as THREE from 'three';
-import Stats from 'three/addons/libs/stats.module.js';
-import { Octree } from 'three/addons/math/Octree.js';
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 
+import { CONFIG } from './config.js';
 import { setupScene, camera, renderer, stats } from './core/sceneSetup.js';
-import { playerCollider, playerVelocity, playerDirection, keyStates, initPlayerControls, updatePlayer, teleportPlayerIfOob } from './core/player.js';
-import { worldOctree, spheres, initSpheres, updateSpheres } from './physics/physics.js';
-import { loadCollisionWorld, visibilitySettings } from './utils/loader.js';
+import {
+    playerCollider, playerVelocity, playerDirection, keyStates,
+    initPlayerControls, updatePlayer, teleportPlayerIfOob, setPlayerSpawn, setPlayerPose,
+    getPlayerState, getHeadPosition, setLook, respawn, setViewMode, applyLookDelta,
+} from './core/player.js';
+import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
+import { visibilitySettings } from './utils/loader.js';
 
+import { assembleKos, fillAllRooms, planFor, buildRoom } from './world/assembleKos.js';
+import { applyMaterials } from './world/materials.js';
+import { addProps } from './world/props.js';
+import { setupLighting } from './world/lighting.js';
+import { createCollisionSystem } from './world/collision.js';
+import { initInteraction } from './interact/interaction.js';
+import { createPerfProbe } from './debug/perfProbe.js';
+import { createColliderView } from './debug/colliderView.js';
+import { createLayoutOverlay } from './debug/layoutOverlay.js';
+import { getSettings } from './core/settings.js';
+import { initShadows, requestShadowUpdate, shadowRequestCount } from './render/shadows.js';
+import { mergeWorld } from './render/mergeStatic.js';
+import { createZones } from './render/zones.js';
+import { createQuality } from './render/quality.js';
+import { createCameraRig } from './core/cameraRig.js';
+import { currentModal } from './ui/uiState.js';
+import { initLoadingScreen } from './ui/loading.js';
+import { createMenus } from './ui/menus.js';
+
+// Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
+const loading = initLoadingScreen();
+const TEST_MODE = new URLSearchParams(location.search).has(CONFIG.MENU.TEST_PARAM);
 const clock = new THREE.Clock();
-const scene = setupScene(); // Get the scene from sceneSetup
+const scene = setupScene();
+const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
+const probe = createPerfProbe(renderer, scene);
+let colliderView = null;
+let layoutOverlay = null;
+let quality = null;
+let zones = null;
+let rig = null;
+let menus = null;
+const _head = new THREE.Vector3();
 
-const STEPS_PER_FRAME = 5;
+// Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
+const kos = {
+    ready: false,
+    archScale: CONFIG.ARCH.SCALE,
+    renderer, scene, camera, probe,
+    world: null, collision: null, interaction: null,
+    setPose: (p) => setPlayerPose(p),
+    player: { collider: playerCollider, velocity: playerVelocity, keyStates, update: updatePlayer, getState: getPlayerState, setLook, teleportIfOob: teleportPlayerIfOob, respawn, setViewMode, applyLookDelta },
+};
+window.__kos = kos;
 
-// --- Initialization ---
-
-initSpheres(scene); // Pass scene to sphere initialization
+initSpheres(scene);
 initPlayerControls(scene, camera, playerCollider, playerDirection, spheres);
 
-// Helper function to save settings to localStorage
 function saveSettings() {
-    try {
-        localStorage.setItem('visibilitySettings', JSON.stringify(visibilitySettings));
-        console.log('Saved visibility settings to localStorage');
-    } catch (error) {
-        console.warn('Failed to save settings to localStorage:', error);
-    }
+    try { localStorage.setItem('visibilitySettings', JSON.stringify(visibilitySettings)); } catch (e) {  }
 }
-
-// Load saved visibility settings from localStorage if available
 try {
-    const savedSettings = localStorage.getItem('visibilitySettings');
-    if (savedSettings) {
-        const parsedSettings = JSON.parse(savedSettings);
-        // Only apply saved settings that exist in our visibilitySettings object
-        Object.keys(parsedSettings).forEach(key => {
-            if (key in visibilitySettings) {
-                visibilitySettings[key] = parsedSettings[key];
-            }
-        });
-        console.log('Loaded visibility settings from localStorage');
+    const saved = localStorage.getItem('visibilitySettings');
+    if (saved) {
+        const parsed = JSON.parse(saved);
+        Object.keys(parsed).forEach((k) => { if (k in visibilitySettings) visibilitySettings[k] = parsed[k]; });
     }
-} catch (error) {
-    console.warn('Failed to load settings from localStorage:', error);
-}
-
-// Set initial camera far plane from visibility settings
+} catch (e) {  }
 camera.far = visibilitySettings.cameraFar;
 camera.updateProjectionMatrix();
 
-// Load the world model and build Octree
-loadCollisionWorld(scene, worldOctree, './assets/low_poly_industrial_zone.glb', renderer, camera) // Pass renderer and camera
-    .then(() => {
-        console.log('Collision world loaded and Octree built.');
-        // Start animation loop only after the world is loaded
+let collision = null;
+let interaction = null;
+let world = null;
+let seedBump = 0;
+let reshuffling = false;
+
+function afterFurnitureChange() {
+    world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
+    scene.updateMatrixWorld(true);
+    collision.rebuildFurniture();
+    if (quality) quality.afterFurnitureChange();       // bayangan perabot ikut preset + render ulang peta bayangan
+    if (zones) zones.refresh();
+    if (layoutOverlay) layoutOverlay.refresh(true);
+}
+
+// R: semua kamar direncanakan ulang dengan seed baru (seed kamar + bump·SEED_BUMP), collider perabot dibangun ulang.
+async function refillRooms(bump) {
+    if (!world || reshuffling) return;
+    reshuffling = true;
+    try {
+        const t0 = performance.now();
+        await fillAllRooms(world, bump);
+        seedBump = bump;
+        afterFurnitureChange();
+        const plans = world.roomGroups.map((rg) => rg.plan);
+        const ms = plans.reduce((a, p) => a + (p.ms || 0), 0);
+        console.log(`[main] Kamar diacak ulang (seedBump=${bump}, mode ${world.layoutMode}): planner ${ms.toFixed(0)} ms total, ` +
+            `total ${(performance.now() - t0).toFixed(0)} ms, fallback ${plans.filter((p) => p.fallback).length}.`);
+    } catch (e) {
+        console.error('[main] Gagal mengacak ulang:', e);
+    } finally {
+        reshuffling = false;
+    }
+}
+const reshuffle = () => refillRooms(seedBump + 1);
+
+// Satu kamar dengan seed tertentu (untuk alat uji & tangkapan layar).
+async function replanRoom(number, seed) {
+    const rg = world.roomGroups.find((r) => r.def.number === number);
+    if (!rg) throw new Error(`kamar ${number} tidak ada`);
+    const plan = planFor(world, rg, world.dims, 0, seed);
+    await buildRoom(world, rg, plan);
+    afterFurnitureChange();
+    return plan;
+}
+
+function setLayoutMode(mode) {
+    if (!world || (mode !== 'procedural' && mode !== 'preset')) return null;
+    world.layoutMode = mode;
+    return refillRooms(seedBump);     // seed sama, hanya mode yang berganti
+}
+
+function setupGUI() {
+    try {
+        const gui = new GUI({ width: 240 });
+        const ctrl = {
+            view: visibilitySettings.viewMode || 'third',
+            reshuffle: () => reshuffle(),
+            viewDistance: visibilitySettings.cameraFar,
+        };
+        const f = gui.addFolder('Kontrol');
+        f.add(ctrl, 'view', { 'Third Person': 'third', 'First Person': 'first' })
+            .name('Kamera')
+            .onChange((v) => { window.dispatchEvent(new CustomEvent('player-view-change', { detail: v })); saveSettings(); });
+        f.add(ctrl, 'viewDistance', 100, 2000).name('Jarak Pandang')
+            .onChange((v) => { camera.far = v; camera.updateProjectionMatrix(); visibilitySettings.cameraFar = v; saveSettings(); });
+        f.add(ctrl, 'reshuffle').name('Acak ulang kamar (R)');
+        if (quality) {
+            ctrl.quality = quality.name;
+            const opts = Object.fromEntries(quality.presets.map((p) => [p.label, p.key]));
+            f.add(ctrl, 'quality', opts).name('Kualitas').onChange((v) => quality.apply(v));
+        }
+        f.open();
+
+        const applyVis = (show) => { gui.domElement.style.display = show ? '' : 'none'; };
+        applyVis(visibilitySettings.showGUI !== false);
+        window.addEventListener('gui-visibility-toggle', (e) => applyVis(!!e.detail?.showGUI));
+    } catch (e) {
+        console.warn('GUI tidak bisa diinisialisasi:', e);
+    }
+}
+
+const status = (s) => loading.stage(s);
+
+(async () => {
+    try {
+        status('Merakit kamar & memuat model…');
+        world = await assembleKos(scene);
+        status('Memasang material…');
+        applyMaterials(world.root);
+        addProps(world);
+        status('Menyiapkan pencahayaan & collision…');
+        const lighting = setupLighting(scene, world);
+        collision = createCollisionSystem(world);
+        rig = createCameraRig(camera, () => collision.octrees());
+        colliderView = createColliderView(scene, collision, camera);
+        layoutOverlay = createLayoutOverlay(world, (out) => { out.x = playerCollider.end.x; out.z = playerCollider.end.z; return out; });
+        interaction = initInteraction(scene, camera, world, collision, getHeadPosition);
+        // Fase F: gabung mesh statis per material SETELAH collider dibangun, lalu kualitas/bayangan/zona
+        status('Mengoptimalkan scene…');
+        const merge = mergeWorld(world);
+        world.mergeReport = merge;
+        console.log(`[main] Mesh statis digabung: ${merge.before} → ${merge.after} mesh.`);
+        initShadows(renderer);
+        quality = createQuality({ renderer, camera, sun: lighting.sun, world });
+        quality.apply(getSettings().quality, { persist: false });
+        zones = createZones(world, {
+            getPreset: () => quality.preset,
+            onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
+        });
+        zones.refresh();
+        setPlayerSpawn(world.spawn, world.spawnLookDir);
+        setupGUI();
+        // Fase I: menu utama/jeda/pengaturan/kredit
+        status('Menyiapkan menu…');
+        menus = createMenus({
+            renderer, camera, world, zones, quality, rig, stats, hemi: lighting.hemi,
+            player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
+            testMode: TEST_MODE,
+        });
+        loading.done();
+        menus.start();
+        console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
+        Object.assign(kos, {
+            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig,
+            menus, loading, lighting, testMode: TEST_MODE,
+            shadowRequests: shadowRequestCount, requestShadowUpdate,
+            reshuffle, replanRoom, setLayoutMode,
+            // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
+            plannerFixture: () => ({
+                generated: new Date().toISOString(), archScale: CONFIG.ARCH.SCALE, catalog: world.dims,
+                rooms: world.roomGroups.map((rg) => ({ number: rg.def.number, seed: rg.def.seed, features: rg.features })),
+            }),
+        });
         renderer.setAnimationLoop(animate);
-    })
-    .catch(error => {
-        console.error('Error loading collision world:', error);
-    });
-
-
-// --- Event Listeners ---
+        kos.ready = true;
+    } catch (err) {
+        console.error('[main] Gagal merakit kos:', err);
+        const lp = document.querySelector('.loading-text');
+        if (lp) lp.textContent = 'Gagal memuat kos — cek console.';
+    }
+})();
 
 window.addEventListener('resize', onWindowResize);
-
-// Add keyboard shortcuts for visibility toggles
 window.addEventListener('keydown', (event) => {
+    if (currentModal() && !/^F\d+$/.test(event.code)) return;     // panel/menu terbuka
     if (event.key === 'g' || event.key === 'G') {
         visibilitySettings.showGUI = !visibilitySettings.showGUI;
         visibilitySettings.showUI = visibilitySettings.showGUI;
-
         const uiWrapper = document.getElementById('ui-wrapper');
         if (uiWrapper) {
             uiWrapper.style.opacity = visibilitySettings.showUI ? '1' : '0';
             uiWrapper.style.pointerEvents = visibilitySettings.showUI ? 'auto' : 'none';
         }
-
         saveSettings();
-
-        window.dispatchEvent(new CustomEvent('gui-visibility-toggle', {
-            detail: { showGUI: visibilitySettings.showGUI }
-        }));
+        window.dispatchEvent(new CustomEvent('gui-visibility-toggle', { detail: { showGUI: visibilitySettings.showGUI } }));
     }
+    if ((event.key === 'r' || event.key === 'R') && !event.repeat) reshuffle();
+    if (event.code === 'F3') { event.preventDefault(); probe.toggle(); }
+    if (event.code === 'F4') { event.preventDefault(); if (colliderView) colliderView.toggle(); }
+    if (event.code === 'KeyL' && !event.repeat && layoutOverlay) layoutOverlay.toggle();
 });
 
 function onWindowResize() {
@@ -91,50 +241,62 @@ function onWindowResize() {
     renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
-// --- Animation Loop ---
-
 function animate() {
-    const deltaTime = Math.min(0.05, clock.getDelta()) / STEPS_PER_FRAME;
+    const frameDelta = clock.getDelta();
+    const rawDelta = Math.min(CONFIG.PHYSICS.MAX_FRAME_DELTA, frameDelta);
+    const deltaTime = rawDelta / STEPS_PER_FRAME;
+    const octrees = collision ? collision.octrees() : [];
+    const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama
 
-    for (let i = 0; i < STEPS_PER_FRAME; i++) {
-        // Player controls are handled internally by player.js via event listeners
-        updatePlayer(deltaTime, worldOctree);
-        updateSpheres(deltaTime, worldOctree, spheres, playerCollider, playerVelocity); // Pass necessary state
-        teleportPlayerIfOob(camera, playerCollider); // Pass necessary state
+    let t = performance.now();
+    if (simulate) {
+        for (let i = 0; i < STEPS_PER_FRAME; i++) {
+            updatePlayer(deltaTime, octrees);
+            teleportPlayerIfOob(camera, playerCollider);
+        }
     }
+    let t2 = performance.now();
+    probe.mark('pemain', t2 - t);
+    t = t2;
+    if (simulate) {
+        for (let i = 0; i < STEPS_PER_FRAME; i++) {
+            updateSpheres(deltaTime, octrees, spheres, playerCollider, playerVelocity);
+        }
+    }
+    t2 = performance.now();
+    probe.mark('bola', t2 - t);
+    t = t2;
+
+    if (menus) menus.frame(rawDelta);           // kamera orbit menu utama, penghalang pointer lock
+    if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
+    t2 = performance.now();
+    probe.mark('kamera', t2 - t);
+    t = t2;
+    if (interaction) interaction.update(rawDelta);
+    if (colliderView) colliderView.update(rawDelta);
+    if (zones) { getHeadPosition(_head); zones.update(camera.position, _head); }
+    if (world && world.lightPool) world.lightPool.update(rawDelta, menus ? menus.lightProbe : camera);
+    if (quality) quality.update(frameDelta);
+    if (layoutOverlay) layoutOverlay.update(rawDelta);
+    t2 = performance.now();
+    probe.mark('interaksi', t2 - t);
+    t = t2;
 
     renderer.render(scene, camera);
+    t2 = performance.now();
+    probe.mark('render', t2 - t);
     stats.update();
+    probe.frame(frameDelta);
 }
 
-// --- Initial Setup ---
-// Append renderer to the container
 const container = document.getElementById('container');
-if (container) {
-    container.appendChild(renderer.domElement);
-} else {
-    console.error("Container element 'container' not found.");
-}
-
-// Append stats to the stats container
+if (container) container.appendChild(renderer.domElement);
 const statsContainer = document.getElementById('stats-container');
-if (statsContainer) {
-    statsContainer.appendChild(stats.domElement);
-} else {
-    console.error("Stats container element 'stats-container' not found.");
-}
+if (statsContainer) statsContainer.appendChild(stats.domElement);
 
-// Set UI wrapper visibility based on settings
 const uiWrapper = document.getElementById('ui-wrapper');
 if (uiWrapper) {
-    // Add showUI property to visibilitySettings if it doesn't exist
-    if (typeof visibilitySettings.showUI === 'undefined') {
-        visibilitySettings.showUI = true; // Default to visible
-    }
-
-    // Apply the visibility setting
+    if (typeof visibilitySettings.showUI === 'undefined') visibilitySettings.showUI = true;
     uiWrapper.style.opacity = visibilitySettings.showUI ? '1' : '0';
     uiWrapper.style.pointerEvents = visibilitySettings.showUI ? 'auto' : 'none';
-} else {
-    console.error("UI wrapper element 'ui-wrapper' not found.");
 }

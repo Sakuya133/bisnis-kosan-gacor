@@ -1,0 +1,48 @@
+{
+  "_note": "preset = map slot_name -> asset_name. Konflik: bed_main tidak boleh bersama bed_L/bed_R/nightstand/headpanel.",
+  "Twin": {
+    "slot_bed_L": "bed_single",
+    "slot_bed_R": "bed_single",
+    "slot_nightstand": "nightstand",
+    "slot_headpanel": "headboard_panel",
+    "slot_wardrobe": "wardrobe_2door",
+    "slot_desk": "desk",
+    "slot_chair": "chair",
+    "slot_ac": "ac_split"
+  },
+  "Single": {
+    "slot_bed_L": "bed_single",
+    "slot_wallshelf": "wall_shelf",
+    "slot_wardrobe": "wardrobe_tall",
+    "slot_desk": "desk",
+    "slot_chair": "chair"
+  },
+  "Double": {
+    "slot_bed_main": "bed_double",
+    "slot_wardrobe": "wardrobe_sliding",
+    "slot_desk": "desk",
+    "slot_chair": "chair",
+    "slot_shelf_float": "shelf_floating",
+    "slot_ac": "ac_split"
+  },
+  "SinglePlus": {
+    "slot_bed_R": "bed_single",
+    "slot_nightstand": "nightstand",
+    "slot_wardrobe": "wardrobe_sliding",
+    "slot_desk": "desk",
+    "slot_chair": "chair",
+    "slot_ac": "ac_split"
+  },
+  "bath_1": {
+    "slot_toilet": "toilet_duduk",
+    "slot_water": "gentong",
+    "slot_shower": "shower_column",
+    "slot_bathmat": "bath_mat"
+  },
+  "bath_2": {
+    "slot_toilet": "toilet_jongkok",
+    "slot_water": "bak_putih",
+    "slot_shower": "shower_glass",
+    "slot_bathmat": "bath_mat"
+  }
+}

@@ -1,34 +1,51 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
     <title>Bisnis Kosan Gacor</title>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0, viewport-fit=cover">
+    <link rel="icon" href="data:,">
     <link type="text/css" rel="stylesheet" href="style.css">
+    <script>
+        (function () {
+            function show(msg) {
+                var p = document.querySelector('.loading-progress');
+                var t = document.querySelector('.loading-text');
+                if (t) t.textContent = 'Gagal memuat';
+                if (p) { p.style.color = '#ff6b6b'; p.style.maxWidth = '90vw'; p.style.whiteSpace = 'pre-wrap'; p.textContent = String(msg).slice(0, 300); }
+            }
+            window.addEventListener('error', function (e) {
+                if (e && e.target && (e.target.src || e.target.href)) show('Tidak bisa memuat: ' + (e.target.src || e.target.href));
+                else if (e && e.message) show(e.message + (e.filename ? '\n' + e.filename + ':' + e.lineno : ''));
+            }, true);
+            window.addEventListener('unhandledrejection', function (e) {
+                show('Promise gagal: ' + (e && e.reason && (e.reason.message || e.reason) || 'tidak diketahui'));
+            });
+            window.__setStatus = function (s) { var t = document.querySelector('.loading-text'); if (t) t.textContent = s; };
+        })();
+    </script>
 </head>
 <body>
     <div id="loading-screen">
         <div class="loading-container">
-            <div class="loader"></div>
-            <div class="loading-text">Loading Game...</div>
-            <div class="loading-progress">0%</div>
+            <div class="loading-title">Bisnis Kosan Gacor</div>
+            <div class="loading-sub">Virtual tour kos</div>
+            <div class="loading-bar"><div class="loading-fill"></div></div>
+            <div class="loading-progress">0 berkas</div>
+            <div class="loading-file"></div>
+            <div class="loading-text">Memuat…</div>
         </div>
     </div>
     <div id="ui-wrapper">
         <div id="stats-container"></div>
-        <div id="info">
-            WASD to move<br/>
-            Press G to toggle the GUI and UI overlay<br/>
-            Press V to toggle view mode
-        </div>
     </div>
     <div id="container"></div>
 
     <script type="importmap">
         {
             "imports": {
-                "three": "https://unpkg.com/three@0.163.0/build/three.module.js",
-                "three/addons/": "https://unpkg.com/three@0.163.0/examples/jsm/"
+                "three": "./vendor/three/three.module.js",
+                "three/addons/": "./vendor/three/addons/"
             }
         }
     </script>
