@@ -1,6 +1,10 @@
 import * as THREE from 'three';
+import { floorTileTexture, woodPlankTexture, graniteTexture, plasterTexture, archVariant } from './textures.js';
 
-// Material polos (warna saja, belum ada tekstur).
+// Permukaan arsitektur (sudah diskala (S,1,S)) memakai varian tekstur dengan repeat terkompensasi:
+// lantai/plafon (S,S), dinding (S,1). Lihat textures.js.
+const floorMap = (tex) => archVariant(tex, 'floor');
+const wallMap = () => archVariant(plasterTexture(), 'wall');
 
 const ROOM_WALL_TINTS = {
     '01': 0xF3ECE0,
@@ -24,12 +28,12 @@ function mat(key, factory) {
 const lambert = (p) => new THREE.MeshLambertMaterial(p);
 
 const M = {
-    wallDefault: () => mat('wallDefault', () => lambert({ color: 0xF2ECE2, side: THREE.DoubleSide })),
-    wallMaroon: () => mat('wallMaroon', () => lambert({ color: 0x6B3A35, side: THREE.DoubleSide })),
+    wallDefault: () => mat('wallDefault', () => lambert({ color: 0xF2ECE2, map: wallMap(), side: THREE.DoubleSide })),
+    wallMaroon: () => mat('wallMaroon', () => lambert({ color: 0x6B3A35, map: wallMap(), side: THREE.DoubleSide })),
     ceiling: () => mat('ceiling', () => lambert({ color: 0xF7F7F5, side: THREE.DoubleSide })),
-    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xE8E4DC, roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
-    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xA0704A, roughness: 0.7, side: THREE.DoubleSide })),
-    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0x8C8A86, roughness: 0.5, side: THREE.DoubleSide })),
+    floorRoom: () => mat('floorRoom', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(floorTileTexture()), roughness: 0.35, metalness: 0.05, side: THREE.DoubleSide })),
+    floorCorr: () => mat('floorCorr', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(woodPlankTexture()), roughness: 0.7, side: THREE.DoubleSide })),
+    floorBath: () => mat('floorBath', () => new THREE.MeshStandardMaterial({ color: 0xFFFFFF, map: floorMap(graniteTexture()), roughness: 0.5, side: THREE.DoubleSide })),
     granite: () => mat('granite', () => new THREE.MeshStandardMaterial({ color: 0x6E6A66, roughness: 0.6 })),
     tile: () => mat('tile', () => new THREE.MeshStandardMaterial({ color: 0xF4F4F2, roughness: 0.4 })),
     wood: () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0xC9A27E, roughness: 0.7 })),
@@ -43,6 +47,7 @@ const M = {
     metalDark: () => mat('metalDark', () => new THREE.MeshStandardMaterial({ color: 0x2E2F31, roughness: 0.5, metalness: 0.6 })),
     mirror: () => mat('mirror', () => new THREE.MeshStandardMaterial({ color: 0xAEC2CE, roughness: 0.05, metalness: 0.9 })),
     ac: () => mat('ac', () => new THREE.MeshStandardMaterial({ color: 0xF4F4F4, roughness: 0.6 })),
+    plant: () => mat('plant', () => lambert({ color: 0x4F7A3A, side: THREE.DoubleSide })),
     ground: () => mat('ground', () => lambert({ color: 0x7C7266 })),
     gravel: () => mat('gravel', () => lambert({ color: 0x9A948A })),
     roof: () => mat('roof', () => lambert({ color: 0x9A4B3B, side: THREE.DoubleSide })),
@@ -74,7 +79,7 @@ function pickMaterial(name, roomNumber) {
     if (/wall/i.test(name)) {
         if (roomNumber && ROOM_WALL_TINTS[roomNumber]) {
             const key = `wallRoom_${roomNumber}`;
-            return mat(key, () => lambert({ color: ROOM_WALL_TINTS[roomNumber], side: THREE.DoubleSide }));
+            return mat(key, () => lambert({ color: ROOM_WALL_TINTS[roomNumber], map: wallMap(), side: THREE.DoubleSide }));
         }
         return M.wallDefault();
     }
@@ -100,6 +105,8 @@ function pickMaterial(name, roomNumber) {
 
     if (/corr_end/i.test(name)) return M.wallDefault();
 
+    if (/ext_plant|tree_crown/i.test(name)) return M.plant();
+    if (/tree_trunk|planter/i.test(name)) return M.woodDark();
     if (/ext_ground/i.test(name)) return M.ground();
     if (/ext_gravel/i.test(name)) return M.gravel();
     if (/ext_roof/i.test(name)) return M.roof();
@@ -128,4 +135,14 @@ export function applyMaterials(root) {
             o.receiveShadow = true;
         }
     });
+}
+
+export function applyTexture(material, url) {
+    const tex = new THREE.TextureLoader().load(url);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(1, 1);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    material.map = tex;
+    material.needsUpdate = true;
+    return tex;
 }

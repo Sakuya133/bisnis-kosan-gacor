@@ -69,6 +69,7 @@ export function createZones(world, { getPreset, onChange } = {}) {
         for (const r of rooms) {
             const v = set.has(r.rg);
             if (r.rg.slotContainer.visible !== v) r.rg.slotContainer.visible = v;
+            if (r.rg.customContainer && r.rg.customContainer.visible !== v) r.rg.customContainer.visible = v;   // lapisan cat (Fase H)
         }
     }
 
