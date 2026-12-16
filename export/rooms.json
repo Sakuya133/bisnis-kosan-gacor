@@ -1,0 +1,50 @@
+[
+  {
+    "number": "01",
+    "offset": [
+      0.0,
+      0.0,
+      -0.0
+    ],
+    "room_preset": "Twin",
+    "bath_preset": "bath_1",
+    "seed": 3745,
+    "has_exit": true
+  },
+  {
+    "number": "02",
+    "offset": [
+      0.0,
+      0.0,
+      -4.0
+    ],
+    "room_preset": "Single",
+    "bath_preset": "bath_2",
+    "seed": 6089,
+    "has_exit": false
+  },
+  {
+    "number": "03",
+    "offset": [
+      0.0,
+      0.0,
+      -8.0
+    ],
+    "room_preset": "Double",
+    "bath_preset": "bath_1",
+    "seed": 1191,
+    "has_exit": false
+  },
+  {
+    "number": "04",
+    "offset": [
+      0.0,
+      0.0,
+      -12.0
+    ],
+    "room_preset": "SinglePlus",
+    "bath_preset": "bath_2",
+    "seed": 3173,
+    "has_exit": false
+  }
+]
