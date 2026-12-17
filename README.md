@@ -2,7 +2,7 @@
 
 Virtual tour kos berbasis three.js (tanpa bundler, tanpa CDN: semua pustaka di `vendor/`).
 
-Branch ini: **`1-gusde`** (Gusde — Kamar & fungsinya, tata letak acak, FPS & TPS). Penjelasan isinya: [`docs/tugas/1-gusde.md`](docs/tugas/1-gusde.md).
+Branch ini: **`2-jorrel`** (Jorrel — Import model & tekstur, hiasan luar). Penjelasan isinya: [`docs/tugas/2-jorrel.md`](docs/tugas/2-jorrel.md).
 
 ## Pembagian tugas & urutan branch
 
@@ -12,8 +12,8 @@ Untuk melihat "sebelum & sesudah" satu branch, bandingkan dengan branch sebelumn
 | # | Branch | Siapa | Isi | Status di branch ini |
 |---|---|---|---|---|
 | 0 | commit awal `317d6a1` | Ami | Framework: three.js, scene, kamera, renderer | ✅ |
-| 1 | `1-gusde` | Gusde | Kamar & fungsinya, tata letak acak, FPS & TPS ← **branch ini** | ✅ |
-| 2 | `2-jorrel` | Jorrel | Import model & tekstur, hiasan luar | ⏳ belum |
+| 1 | `1-gusde` | Gusde | Kamar & fungsinya, tata letak acak, FPS & TPS | ✅ |
+| 2 | `2-jorrel` | Jorrel | Import model & tekstur, hiasan luar ← **branch ini** | ✅ |
 | 3 | `3-ami` | Ami | Pencahayaan pagi, siang, sore, malam | ⏳ belum |
 | 4 | `4-andra` | Andra | Menggandakan kamar jadi banyak (mode play) | ⏳ belum |
 | 5 | `5-gusde` | Gusde | Mode 3D (denah) | ⏳ belum |
@@ -30,9 +30,9 @@ Buka http://127.0.0.1:8123/ (perlu server lokal karena modul ES & GLB dimuat lew
 ## Demo sebelum & sesudah
 
 ```bash
-git checkout 317d6a1   # sebelum
-git checkout 1-gusde   # sesudah
-git diff 317d6a1 1-gusde --stat   # file yang berubah
+git checkout 1-gusde   # sebelum
+git checkout 2-jorrel   # sesudah
+git diff 1-gusde 2-jorrel --stat   # file yang berubah
 ```
 
 Muat ulang halaman setelah ganti branch (server tidak perlu dimatikan).

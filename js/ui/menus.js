@@ -31,7 +31,7 @@ function creditsHtml() {
 }
 
 export function createMenus(ctx) {
-    const { renderer, camera, world, zones, quality, rig, stats, hemi, player } = ctx;
+    const { renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi, player } = ctx;
     const M = CONFIG.MENU, C = CONFIG.CAMERA, H = CONFIG.FLOORS.HEIGHT;
 
     let mode = 'orbit';
@@ -73,6 +73,7 @@ export function createMenus(ctx) {
                 <div class="mn-head">Jeda</div>
                 <nav class="mn-buttons">
                     <button type="button" data-action="resume" class="primary">Lanjut</button>
+                    <button type="button" data-action="custom">Kustomisasi Kamar</button>
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="main">Menu Utama</button>
                 </nav>
@@ -134,7 +135,7 @@ export function createMenus(ctx) {
         screen = name;
         for (const s of screens) s.hidden = s.dataset.screen !== name;
         if (name) openModal(name);
-        else { const m = currentModal(); if (m) closeModal(m); }
+        else { const m = currentModal(); if (m && m !== 'custom') closeModal(m); }
         if (name === 'settings') syncSettings();
         if (name === 'pause') pauseAt = performance.now();
         if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
@@ -185,6 +186,15 @@ export function createMenus(ctx) {
     function back() {
         show(parent || (mode === 'play' ? 'pause' : 'menu'));
     }
+    function openCustom() {
+        const rg = customizer.roomAt(player.getHead(new THREE.Vector3()));
+        const n = (rg && rg.def.number) || customPanel.room || world.roomGroups[0].def.number;
+        show(null);
+        customPanel.open(n, 'wall', { fromMenu: true });
+    }
+    function onCustomClosed(info) {
+        if (info && info.fromMenu && mode === 'play') openPause();
+    }
     function resetDefaults() {
         const d = SETTINGS_DEFAULTS;
         updateSettings({ fov: d.fov, sensitivity: d.sensitivity, headBob: d.headBob, showFps: d.showFps });
@@ -193,7 +203,7 @@ export function createMenus(ctx) {
     }
 
     const ACTIONS = {
-        start: startTour, resume, main: openMain, back,
+        start: startTour, resume, main: openMain, custom: openCustom, back,
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
@@ -245,6 +255,7 @@ export function createMenus(ctx) {
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'Escape' || e.repeat) return;
         const m = currentModal();
+        if (m === 'custom') return;                                   // panel kustomisasi menangani Esc sendiri
         if (performance.now() - pauseAt < M.ESC_DEBOUNCE * 1000) return;   // Esc yang barusan melepas pointer lock
         if (screen === 'settings' || screen === 'credits') { back(); return; }
         if (screen === 'pause') { resume(); return; }
@@ -287,7 +298,7 @@ export function createMenus(ctx) {
 
     const self = {
         start, frame, act, show, openPause, openMain, startTour, resume, back,
-        syncSettings,
+        onCustomClosed, syncSettings,
         setTestMode(v) { test = !!v; updateBlocker(); },
         get mode() { return mode; },
         get screen() { return screen; },

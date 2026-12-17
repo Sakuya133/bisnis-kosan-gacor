@@ -13,6 +13,7 @@ import { visibilitySettings } from './utils/loader.js';
 
 import { assembleKos, fillAllRooms, planFor, buildRoom } from './world/assembleKos.js';
 import { applyMaterials } from './world/materials.js';
+import { setMaxAnisotropy } from './world/textures.js';
 import { addProps } from './world/props.js';
 import { setupLighting } from './world/lighting.js';
 import { createCollisionSystem } from './world/collision.js';
@@ -26,6 +27,8 @@ import { mergeWorld } from './render/mergeStatic.js';
 import { createZones } from './render/zones.js';
 import { createQuality } from './render/quality.js';
 import { createCameraRig } from './core/cameraRig.js';
+import { createRoomCustomizer } from './world/roomCustom.js';
+import { createCustomPanel } from './ui/customPanel.js';
 import { currentModal } from './ui/uiState.js';
 import { initLoadingScreen } from './ui/loading.js';
 import { createMenus } from './ui/menus.js';
@@ -42,6 +45,8 @@ let layoutOverlay = null;
 let quality = null;
 let zones = null;
 let rig = null;
+let customizer = null;
+let customPanel = null;
 let menus = null;
 const _head = new THREE.Vector3();
 
@@ -80,6 +85,7 @@ let reshuffling = false;
 
 function afterFurnitureChange() {
     world.roomGroups.forEach((rg) => applyMaterials(rg.slotContainer));
+    if (customizer) customizer.reapply();             // kasur baru → clone seprai per kamar dipasang ulang
     scene.updateMatrixWorld(true);
     collision.rebuildFurniture();
     if (quality) quality.afterFurnitureChange();       // bayangan perabot ikut preset + render ulang peta bayangan
@@ -161,6 +167,7 @@ const status = (s) => loading.stage(s);
         status('Merakit kamar & memuat model…');
         world = await assembleKos(scene);
         status('Memasang material…');
+        setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
         addProps(world);
         status('Menyiapkan pencahayaan & collision…');
@@ -182,13 +189,20 @@ const status = (s) => loading.stage(s);
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
         });
+        // Fase H: kustomisasi kamar (lapisan cat + seprai per kamar, localStorage) + panel (E pada dinding/kasur)
+        customizer = createRoomCustomizer(world);
+        customPanel = createCustomPanel(customizer, {
+            getRoomNumbers: () => world.roomGroups.map((rg) => rg.def.number),
+            onClose: (n, info) => { if (menus) menus.onCustomClosed(info); },      // dibuka dari menu jeda → kembali ke jeda
+        });
+        interaction.setCustomHooks({ pickWall: customizer.pickWall, open: (n, tab) => customPanel.open(n, tab) });
         zones.refresh();
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
         // Fase I: menu utama/jeda/pengaturan/kredit
         status('Menyiapkan menu…');
         menus = createMenus({
-            renderer, camera, world, zones, quality, rig, stats, hemi: lighting.hemi,
+            renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi: lighting.hemi,
             player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
             testMode: TEST_MODE,
         });
@@ -196,7 +210,7 @@ const status = (s) => loading.stage(s);
         menus.start();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
-            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig,
+            world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
             menus, loading, lighting, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
