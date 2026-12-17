@@ -2,7 +2,7 @@
 
 Virtual tour kos berbasis three.js (tanpa bundler, tanpa CDN: semua pustaka di `vendor/`).
 
-Branch ini: **`4-andra`** (Andra — Menggandakan kamar jadi banyak (mode play)). Penjelasan isinya: [`docs/tugas/4-andra.md`](docs/tugas/4-andra.md).
+Branch ini: **`5-gusde`** (Gusde — Mode 3D (denah)). Penjelasan isinya: [`docs/tugas/5-gusde.md`](docs/tugas/5-gusde.md).
 
 ## Pembagian tugas & urutan branch
 
@@ -15,8 +15,8 @@ Untuk melihat "sebelum & sesudah" satu branch, bandingkan dengan branch sebelumn
 | 1 | `1-gusde` | Gusde | Kamar & fungsinya, tata letak acak, FPS & TPS | ✅ |
 | 2 | `2-jorrel` | Jorrel | Import model & tekstur, hiasan luar | ✅ |
 | 3 | `3-ami` | Ami | Pencahayaan pagi, siang, sore, malam | ✅ |
-| 4 | `4-andra` | Andra | Menggandakan kamar jadi banyak (mode play) ← **branch ini** | ✅ |
-| 5 | `5-gusde` | Gusde | Mode 3D (denah) | ⏳ belum |
+| 4 | `4-andra` | Andra | Menggandakan kamar jadi banyak (mode play) | ✅ |
+| 5 | `5-gusde` | Gusde | Mode 3D (denah) ← **branch ini** | ✅ |
 | 6 | `6-jorrel` | Jorrel | Dashboard pemesanan | ⏳ belum |
 
 ## Menjalankan
@@ -30,9 +30,9 @@ Buka http://127.0.0.1:8123/ (perlu server lokal karena modul ES & GLB dimuat lew
 ## Demo sebelum & sesudah
 
 ```bash
-git checkout 3-ami   # sebelum
-git checkout 4-andra   # sesudah
-git diff 3-ami 4-andra --stat   # file yang berubah
+git checkout 4-andra   # sebelum
+git checkout 5-gusde   # sesudah
+git diff 4-andra 5-gusde --stat   # file yang berubah
 ```
 
 Muat ulang halaman setelah ganti branch (server tidak perlu dimatikan).

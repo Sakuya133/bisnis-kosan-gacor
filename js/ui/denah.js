@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CONFIG } from '../config.js';
-import { roomInfo, formatRupiah } from '../data/rooms_info.js';
+import { roomInfo } from '../data/rooms_info.js';
 
 // Denah 3D (Fase I): OrbitControls di atas gedung, semua di atas bidang potong (plafon, atap, lantai atas) dibuang
 // lewat clipping plane global renderer — mesh statis digabung per material (Fase F) sehingga plafon tidak bisa
@@ -55,7 +55,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
             </div>
             <button type="button" class="dn-back" data-action="back">Kembali (Esc)</button>
         </div>
-        <div class="dn-help">Arahkan kursor ke kamar untuk info · klik kamar untuk masuk tur di depan pintunya ·
+        <div class="dn-help">Arahkan kursor ke kamar untuk info · <span data-dn="clickhelp">klik kamar untuk masuk tur di depan pintunya</span> ·
             seret kiri = putar · seret kanan = geser · roda = zoom · 1/2 = pilih lantai</div>`;
     // label nomor kamar (8 elemen HTML, diproyeksikan tiap frame)
     const labels = zones.rooms.map((r) => {
@@ -164,15 +164,12 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         hl.position.set(cx, fy, cz);
         hl.visible = true;
         focus.position.set(cx, fy + 2, cz);
-        const info = roomInfo(r.rg.def.number);
-        tip.innerHTML = info
-            ? `<div class="dt-title">Kamar ${info.number} · ${info.label}</div>` +
-              `<div class="dt-price">${formatRupiah(info.harga)} <span>/ bulan</span></div>` +
-              `<div class="dt-row">${info.kasur}</div>` +
-              (info.catatan ? `<div class="dt-row">${info.catatan}</div>` : '') +
-              (api.tipExtra ? api.tipExtra(r.rg.def.number) : '') +
-              `<div class="dt-foot">Klik untuk masuk tur di pintu kamar ini</div>`
-            : `<div class="dt-title">Kamar ${r.rg.def.number}</div>` + (api.tipExtra ? api.tipExtra(r.rg.def.number) : '');
+        const n = r.rg.def.number;
+        const info = roomInfo(n);
+        const base = info ? `<div class="dt-title">Kamar ${info.number} · ${info.label}</div><div class="dt-row">${info.kasur}</div>` +
+                (info.catatan ? `<div class="dt-row">${info.catatan}</div>` : '')
+                : `<div class="dt-title">Kamar ${n}</div>`;
+        tip.innerHTML = base + (api.tipExtra ? api.tipExtra(n) : '') + `<div class="dt-foot">${api.tipFoot}</div>`;
         tip.hidden = false;
         if (clientX !== undefined) placeTip(clientX, clientY);
         renderer.domElement.style.cursor = 'pointer';
@@ -315,10 +312,11 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         const before = renderer.info.programs.length;
         plane.constant = 1e6;
         renderer.clippingPlanes = [plane];
-        renderer.render(scene, camera);
+        const frame = () => renderer.render(scene, camera);
+        frame();
         renderer.compile(scene, camera);
         renderer.clippingPlanes = [];
-        renderer.render(scene, camera);
+        frame();
         // varian tanpa bidang potong untuk objek yang belum tampil (bintang/bulan siang hari, kembaran Standard L4):
         // setelah konteks WebGL pulih, compile() saat muat (lightingSystem) sudah hilang bersama semua program
         renderer.compile(scene, camera);
@@ -339,6 +337,8 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         onBack: null,
         // Step 3 L7: HTML tambahan di tooltip kamar (profil cahaya); refreshTip() menggambar ulang tooltip yang terbuka
         tipExtra: null,
+        // Step 4 (F2): blok info kamar (harga/status) dan teks kaki tooltip
+        tipFoot: 'Klik untuk masuk tur di pintu kamar ini',
         refreshTip() { if (active && hovered) setHover(hovered); },
         hover(clientX, clientY) { onMove({ clientX, clientY, buttons: 0 }); return hovered ? hovered.rg.def.number : null; },
         get active() { return active; },

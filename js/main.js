@@ -44,7 +44,7 @@ const clock = new THREE.Clock();
 const scene = setupScene();
 const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
-// Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur dan menu utama; berhenti di menu jeda.
+// Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur, menu utama, dan denah; berhenti di menu jeda.
 const time = createTimeOfDay();
 let colliderView = null;
 let layoutOverlay = null;
@@ -200,7 +200,7 @@ const status = (s) => loading.stage(s);
             getPreset: () => quality.preset,
             onChange: () => { if (quality.preset.furnitureShadows) requestShadowUpdate(); },
         });
-        // Step 3: langit, matahari/bulan, env map, exposure 
+        // Step 3: langit, matahari/bulan, env map, exposure (sebelum warmup denah: varian shader ikut dikompilasi)
         status('Menyiapkan langit & siklus waktu…');
         lightingSys = createLightingSystem({
             renderer, scene, camera, time, lighting, world, zones, quality,
@@ -228,22 +228,24 @@ const status = (s) => loading.stage(s);
         zones.refresh();
         setPlayerSpawn(world.spawn, world.spawnLookDir);
         setupGUI();
-        // Fase I: menu utama/jeda/pengaturan/kredit
-        status('Menyiapkan menu…');
+        // Fase I: menu utama/jeda/pengaturan/kredit + denah 3D; varian shader denah dikompilasi di balik layar muat
+        status('Menyiapkan menu & denah 3D…');
         menus = createMenus({
             renderer, camera, world, zones, quality, rig, customPanel, customizer, stats, hemi: lighting.hemi,
             player: { respawn, setPose: setPlayerPose, getState: getPlayerState, getHead: getHeadPosition },
             lightingSys, time,
             testMode: TEST_MODE,
         });
-        // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar
+        // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar, bilah waktu & profil di denah
         timeUI = createTimeUI({ time, sys: lightingSys, menus, zones, renderer, testMode: TEST_MODE });
+        const warm = menus.denah.warmup();
+        if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
         loading.done();
         menus.start();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -292,7 +294,7 @@ function animate() {
     const rawDelta = Math.min(CONFIG.PHYSICS.MAX_FRAME_DELTA, frameDelta);
     const deltaTime = rawDelta / STEPS_PER_FRAME;
     const octrees = collision ? collision.octrees() : [];
-    const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama
+    const simulate = !menus || menus.simulate;       // berhenti saat menu jeda/pengaturan/kredit, menu utama, denah
 
     // jam dunia: dt nyata (dibatasi 0,25 s supaya tab yang lama tidak aktif tidak melompat berjam-jam)
     if (!menus || menus.mode !== 'play' || menus.simulate) time.advance(Math.min(frameDelta, 0.25));
@@ -316,7 +318,7 @@ function animate() {
     probe.mark('bola', t2 - t);
     t = t2;
 
-    if (menus) menus.frame(rawDelta);           // kamera orbit menu utama, penghalang pointer lock
+    if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
     if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
     if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     t2 = performance.now();
