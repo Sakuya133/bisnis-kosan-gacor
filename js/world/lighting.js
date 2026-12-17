@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
+import { kelvinColor } from '../lighting/kelvin.js';
 
 // Cahaya: hemisphere + matahari (bayangan) + PointLight per empty light_* (posisi dunia, sudah ikut ARCH.SCALE).
 export function setupLighting(scene, world) {
@@ -51,6 +52,8 @@ function createLightPool(scene, world) {
         pool.dirty = true;
     }
     const floorOf = (y) => Math.max(0, Math.floor((y + 0.5) / H));
+    // Step 3 (L4): warna per jenis lampu dari suhu warnanya
+    const colors = Object.fromEntries(Object.entries(L.POINT).map(([k, P]) => [k, kelvinColor(P.kelvin, undefined, { desaturate: L.LAMP_WHITE_BALANCE })]));
     const cand = [];
     const pool = {
         lights, dirty: true, timer: 0, assigned: [], setSize,
@@ -70,7 +73,7 @@ function createLightPool(scene, world) {
                 if (!lt) { p.intensity = 0; return; }
                 const P = L.POINT[lt.kind] || L.POINT.room;
                 p.position.copy(lt.worldPos);
-                p.color.setHex(P.color);
+                p.color.copy(colors[lt.kind] || colors.room);
                 p.intensity = P.intensity;
                 p.distance = P.distance;
                 lt.pointLight = p;
