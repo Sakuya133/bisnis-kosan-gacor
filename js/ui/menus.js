@@ -61,7 +61,7 @@ export function createMenus(ctx) {
         <section class="mn-screen mn-main" data-screen="menu" hidden>
             <div class="mn-side">
                 <div class="mn-brand">Bisnis Kosan Gacor</div>
-                <div class="mn-tag">Virtual tour kos</div>
+                <div class="mn-tag">Virtual tour kos 2 lantai · 8 kamar</div>
                 <nav class="mn-buttons">
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
                     <button type="button" data-action="settings">Pengaturan</button>
