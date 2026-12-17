@@ -3,6 +3,7 @@ import { CONFIG } from '../config.js';
 import { requestLightRefresh } from './lighting.js';
 import { visualBoxIn } from './colliders.js';
 import { kelvinColor } from '../lighting/kelvin.js';
+import { loadGLB } from './kitLoader.js';
 
 const PR = CONFIG.PROPS;
 const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
@@ -41,10 +42,10 @@ export function setPlateStatus(world, num, statusColor) {
     return true;
 }
 
-export function addProps(world) {
+export async function addProps(world) {
     addDoorPlates(world);
     addCeilingLamps(world);
-    addWallSwitches(world);
+    await addWallSwitches(world);
 }
 
 function addDoorPlates(world) {
@@ -131,10 +132,10 @@ export function switchPoseFor(rg) {
     return { pos, rotY };
 }
 
-function addWallSwitches(world) {
-    const SW = PR.SWITCH;
-    const geo = new THREE.BoxGeometry(SW.W, SW.H, SW.D);
-    const mat = new THREE.MeshStandardMaterial({ color: 0xF0F0F0, roughness: 0.6 });
+async function addWallSwitches(world) {
+    const template = await loadGLB('./assets/bedroom/switch.glb');
+    const rawBox = new THREE.Box3().setFromObject(template);
+    const rawCenter = rawBox.getCenter(new THREE.Vector3());
 
     world.switches = [];
     for (const rg of world.roomGroups) {
@@ -145,17 +146,32 @@ function addWallSwitches(world) {
         const pose = switchPoseFor(rg);
         if (!pose) { console.warn(`[props] pintu kamar ${num} tidak ditemukan; saklar dilewati`); continue; }
 
-        const sw = new THREE.Mesh(geo, mat.clone());
+        const sw = new THREE.Group();
+        const model = template.clone();
+        model.position.set(-rawCenter.x, -rawCenter.y, -rawCenter.z);
+        model.traverse((o) => {
+            if (!o.isMesh) return;
+            o.material = Array.isArray(o.material)
+                ? o.material.map((m) => m.clone())
+                : o.material.clone();
+            o.userData.preserveMaterials = true;
+            o.userData.isSwitch = true;
+            o.userData.noMerge = true;
+            o.userData.roomNumber = num;
+        });
+        sw.add(model);
         sw.position.copy(pose.pos);
         sw.rotation.y = pose.rotY;
         sw.name = `switch_${num}`;
         sw.userData.isSwitch = true;
+        sw.userData.noMerge = true;
         sw.userData.roomNumber = num;
         rg.group.add(sw);
 
         // override (L4): null = ikut lampu otomatis malam; true/false = dipaksa saklar sampai pergantian siang/malam
         const entry = { mesh: sw, roomNumber: num, lights: roomLights, on: true, override: null };
         sw.userData.switchRef = entry;
+        sw.traverse((o) => { o.userData.switchRef = entry; });
         world.switches.push(entry);
     }
 }
@@ -171,7 +187,12 @@ export function setLampOn(L, on) {
 export function setSwitchState(entry, on) {
     entry.on = !!on;
     for (const L of entry.lights) setLampOn(L, entry.on);
-    entry.mesh.material.color.set(entry.on ? 0xF0F0F0 : 0x9aa0a6);
+    const tint = entry.on ? 0xffffff : 0x8a9096;
+    entry.mesh.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) if (m && m.color) m.color.set(tint);
+    });
     requestLightRefresh();
 }
 

@@ -75,7 +75,7 @@ export function buildUpperFloor(world, corridor, corridor2, exterior, stairs) {
 
     // ------------------------------------------------ pengisi celah
     // pelat koridor lantai 2 (di atas plafon koridor lantai 1 sampai di bawah lantai koridor 2)
-    wallGeos.push(boxMinMax([cf.min.x, cc.max.y + eps, cf.min.z], [cw.max.x + eps, cf.min.y + H - eps, cf.max.z]));
+    wallGeos.push(boxMinMax([cf.min.x + eps, cc.max.y + eps, cf.min.z], [cw.max.x + eps, cf.min.y + H - eps, cf.max.z]));
 
     const lower = world.roomGroups.filter((rg) => (rg.def.floor || 1) === 1);
     const roomsBox = new THREE.Box3();
@@ -91,15 +91,15 @@ export function buildUpperFloor(world, corridor, corridor2, exterior, stairs) {
         }
         if (!bb.isEmpty()) {
             const bf = box(findMesh(rg.group, 'bath_floor'), root);
-            wallGeos.push(boxMinMax([bb.min.x, bb.max.y + eps, bb.min.z], [bb.max.x, bf.min.y + H - eps, bb.max.z]));
+            wallGeos.push(boxMinMax([bb.min.x + eps, bb.max.y + eps, bb.min.z + eps], [bb.max.x - eps, bf.min.y + H - eps, bb.max.z - eps]));
         }
     }
     // sabuk di garis lantai antar-lantai, di luar dinding (menutup celah puncak dinding lt1 ↔ lantai lt2)
     const B = F.BELT, yb0 = wallTop - B.BELOW, yb1 = roomsBox.min.y + H + B.ABOVE;
     const r0 = roomsBox.min, r1 = roomsBox.max;
-    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r0.z - B.OUT], [r0.x, yb1, r1.z + B.OUT]));
-    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r0.z - B.OUT], [r1.x, yb1, r0.z]));
-    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r1.z], [r1.x, yb1, r1.z + B.OUT]));
+    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r0.z - B.OUT], [r0.x - eps, yb1, r1.z + B.OUT]));
+    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r0.z - B.OUT], [r1.x, yb1, r0.z - eps]));
+    wallGeos.push(boxMinMax([r0.x - B.OUT, yb0, r1.z + eps], [r1.x, yb1, r1.z + B.OUT]));
     // dinding selatan kamar lantai 2 paling selatan (di lantai 1 dinding ini datang dari r01_extras)
     const sw0 = [r0.x - B.OUT, r0.y + H, r1.z], sw1 = [r1.x, r0.y + H + wallTop, r1.z + 0.15];
     wallGeos.push(boxMinMax(sw0, sw1));

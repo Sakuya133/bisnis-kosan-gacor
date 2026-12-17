@@ -34,7 +34,7 @@ export const ASSET_SOURCES = {
     bak_putih: { url: './assets/bathroom/baskom.glb', textured: false, materialKey: 'ceramicDouble' },
     shower_column: { url: './assets/bathroom/shower1.glb', textured: true },
     shower_glass: { url: './assets/bathroom/shower2.glb', textured: true },
-    bath_mat: { url: `${EXPORT}/catalog/bath_mat.glb`, textured: false },
+    bath_mat: { url: './assets/bathroom/bath-mat.glb', textured: true },
 };
 
 const _info = new Map();

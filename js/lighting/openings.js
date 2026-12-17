@@ -329,6 +329,17 @@ export function prepareOpenings(world) {
             const res = cache.get(key);
             if (res) { bw.geometry = res.geometry; bw.userData.holed = 'roster'; report.cutBath++; }
         }
+        const bp = g.getObjectByName('bath_platform');
+        const squat = rg.slotContainer && rg.slotContainer.children.find((c) => c.userData.assetName === 'toilet_jongkok');
+        if (bp && squat && bp.isMesh) {
+            const key = `bp_${bp.geometry.uuid}`;
+            if (!cache.has(key)) {
+                const hole = new THREE.Box3().setFromObject(squat, true).expandByVector(new THREE.Vector3(-0.04, 0, -0.04));
+                cache.set(key, holedSlabGeometry(bp, [hole]));
+            }
+            const res = cache.get(key);
+            if (res) { bp.geometry = res.geometry; bp.userData.holed = 'toilet-jongkok'; }
+        }
     }
 
     // 2b. jendela koridor & bovenlight pintu: kusen di kit berupa balok pejal, kaca hanya ditempel di mukanya →
@@ -343,6 +354,7 @@ export function prepareOpenings(world) {
         if (!cache.has(key)) cache.set(key, holedSlabGeometry(fr, glass.map((gm) => new THREE.Box3().setFromObject(gm, true))));
         const res = cache.get(key);
         if (res) { fr.geometry = res.geometry; fr.userData.holed = base.startsWith('door_vent') ? 'bovenlight' : 'jendela-koridor'; report.cutFrames = (report.cutFrames || 0) + 1; }
+        if (base.startsWith('corr_window')) fr.position.x += 0.003;
     }
 
     // 3. gorden kamar 01 dikumpulkan ke ujung rel (kiri), sedikit menebal seperti kain yang terkumpul

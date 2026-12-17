@@ -198,7 +198,7 @@ const status = (s) => loading.stage(s);
         status('Memasang material…');
         setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
-        addProps(world);
+        await addProps(world);
         // Step 3 (L3): lubang jendela di dinding visual, kaca tanpa bayangan, gorden kamar 01 dibuka (sebelum merge)
         const openingsInfo = prepareOpenings(world);
         console.log('[main] Bukaan cahaya:', JSON.stringify(openingsInfo.report));

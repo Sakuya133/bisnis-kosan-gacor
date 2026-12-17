@@ -61,6 +61,8 @@ export async function assembleKos(scene) {
     const corridor = await loadGLB(`${EXPORT}/corridor.glb`);
     corridor.name = 'corridor';
     scaleArch(corridor);
+    const cCeil1 = corridor.getObjectByName('corr_ceiling');
+    if (cCeil1) cCeil1.position.x += 0.003;
     root.add(corridor);
 
     const exterior = await loadGLB(`${EXPORT}/exterior.glb`);
@@ -123,7 +125,11 @@ export async function assembleKos(scene) {
     root.add(stairs.group);
     const corridor2 = await loadGLB(`${EXPORT}/corridor.glb`);
     scaleArch(corridor2);
+    const cCeil2 = corridor2.getObjectByName('corr_ceiling');
+    if (cCeil2) cCeil2.position.x += 0.003;
     const upper = buildUpperFloor({ root, roomGroups }, corridor, corridor2, exterior, stairs);
+    await replaceCorridorBox(root, /^ac_out_\d+$/, './assets/corridor/outdoor_unit.glb', 'outdoor_unit');
+    await replaceCorridorBox(root, /^meter_box_\d+$/, './assets/corridor/electric_meter.glb', 'electric_meter');
 
     const world = {
         root, rooms: allRooms, layouts, slots, roomGroups,
@@ -267,3 +273,43 @@ function collectRefs(world) {
 }
 
 const DOOR_FALLBACK_DEG = { door_room: 90, door_bath: 90, door_exit: -90 };
+
+// Ganti mesh kotak koridor (ac_out_*, meter_box_*) dengan model GLB, pertahankan mesh asli sebagai collider tak terlihat.
+async function replaceCorridorBox(root, nameRe, url, prefix) {
+    const targets = [];
+    root.traverse((o) => { if (o.isMesh && nameRe.test(o.name)) targets.push(o); });
+    if (targets.length === 0) return;
+
+    const template = await loadGLB(url);
+    const rawBox = new THREE.Box3().setFromObject(template);
+    const rawSize = rawBox.getSize(new THREE.Vector3());
+    const rawCenter = rawBox.getCenter(new THREE.Vector3());
+
+    for (const box of targets) {
+        if (!box.geometry.boundingBox) box.geometry.computeBoundingBox();
+        const bb = box.geometry.boundingBox;
+        const size = bb.getSize(new THREE.Vector3());
+        const k = Math.min(size.z / rawSize.x, size.y / rawSize.y);
+
+        const wrap = new THREE.Group();
+        const model = template.clone();
+        model.position.set(-rawCenter.x, -rawCenter.y, -rawBox.min.z);
+        model.traverse((o) => {
+            if (!o.isMesh) return;
+            o.userData.preserveMaterials = true;
+            o.userData.noCollide = true;
+            o.castShadow = true;
+            o.receiveShadow = true;
+        });
+        wrap.add(model);
+        wrap.scale.setScalar(k);
+        wrap.rotation.y = Math.PI / 2;
+        wrap.position.set(box.position.x + bb.min.x, box.position.y, box.position.z);
+        wrap.name = `${prefix}_${box.name}`;
+        box.parent.add(wrap);
+
+        box.visible = false;
+        box.userData.isCollider = true;
+        box.userData.noMerge = true;
+    }
+}
