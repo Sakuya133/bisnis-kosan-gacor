@@ -47,8 +47,8 @@ export function createMenus(ctx) {
     let test = !!ctx.testMode;
     let tours = 0;
 
-    // klik kamar di denah → langsung tur di depan pintunya
-    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n) });
+    // Step 4 (F2): klik kamar di denah → kartu detail (self.onRoomClick dari roomCard); tanpa kartu → langsung tur
+    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => (self.onRoomClick ? self.onRoomClick(n) : pickRoom(n)) });
     denah.onBack = () => exitDenah();
     const center = denah.center;
 
@@ -64,6 +64,7 @@ export function createMenus(ctx) {
                 <nav class="mn-buttons">
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
                     <button type="button" data-action="denah">Denah 3D</button>
+                    ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="credits">Kredit</button>
                 </nav>
@@ -78,6 +79,7 @@ export function createMenus(ctx) {
                     <button type="button" data-action="custom">Kustomisasi Kamar</button>
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="denah">Denah 3D</button>
+                    ${CONFIG.FEATURES.booking ? '<button type="button" data-action="rooms">Daftar Kamar</button>' : ''}
                     <button type="button" data-action="main">Menu Utama</button>
                 </nav>
                 ${hintsHtml()}
@@ -103,6 +105,8 @@ export function createMenus(ctx) {
                 <label class="mn-row"><span>Kecepatan waktu awal</span>
                     <select data-set="timeSpeed">${CONFIG.LIGHTING.TIME.SPEEDS.map((s) => `<option value="${s}">${s === 0 ? '0× (berhenti)' : `${s}×`}</option>`).join('')}</select></label>
                 <div class="mn-note" data-note="lighting" hidden>Preset Rendah mematikan berkas cahaya, env map, dan isi cahaya jendela.</div>
+                ${CONFIG.FEATURES.admin ? `<div class="mn-sub">Pemilik kos</div>
+                <div class="mn-row"><span>Harga, status kamar, kontak WhatsApp</span><button type="button" data-action="owner" class="mn-inline">Mode Pemilik</button></div>` : ''}
                 <div class="mn-actions">
                     <button type="button" data-action="defaults">Kembalikan bawaan</button>
                     <button type="button" data-action="back" class="primary">Kembali</button>
@@ -251,6 +255,8 @@ export function createMenus(ctx) {
     const ACTIONS = {
         start: startTour, resume, denah: openDenah, main: openMain, custom: openCustom, back,
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
+        rooms: () => { if (self.onRoomList) self.onRoomList(); },
+        owner: () => { if (self.onOwner) self.onOwner(); },
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
 
@@ -375,6 +381,10 @@ export function createMenus(ctx) {
         get lightProbe() { return mode === 'denah' ? denah.lightFocus : camera; },
         get orbitAngle() { return orbitAngle; },
         denah, root, blocker,
+        // Step 4 (F2): dipasang roomCard
+        onRoomClick: null,
+        onRoomList: null,
+        onOwner: null,          // Step 4 (F3): ownerPanel
     };
     return self;
 }

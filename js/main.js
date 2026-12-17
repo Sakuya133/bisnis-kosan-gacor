@@ -12,6 +12,7 @@ import { spheres, initSpheres, updateSpheres } from './physics/physics.js';
 import { visibilitySettings } from './utils/loader.js';
 
 import { assembleKos, fillAllRooms, planFor, buildRoom } from './world/assembleKos.js';
+import { buildSurroundings } from './world/surroundings.js';
 import { applyMaterials } from './world/materials.js';
 import { setMaxAnisotropy } from './world/textures.js';
 import { addProps } from './world/props.js';
@@ -36,6 +37,9 @@ import { createTimeOfDay } from './lighting/timeOfDay.js';
 import { createLightingSystem } from './lighting/lightingSystem.js';
 import { createTimeUI } from './ui/timeUI.js';
 import { prepareOpenings } from './lighting/openings.js';
+import { loadRoomStore, parseDeepLink } from './data/roomStore.js';
+import { createRoomCard } from './ui/roomCard.js';
+import { createOwnerPanel } from './ui/ownerPanel.js';
 
 // Fase I: layar muat dipasang sebelum pemuatan apa pun (Soldier, kit, aset) supaya LoadingManager menghitung semuanya.
 const loading = initLoadingScreen();
@@ -46,6 +50,13 @@ const STEPS_PER_FRAME = CONFIG.PHYSICS.STEPS_PER_FRAME;
 const probe = createPerfProbe(renderer, scene);
 // Step 3 (L1): jam dunia (WIB, Surabaya). Berjalan di tur, menu utama, dan denah; berhenti di menu jeda.
 const time = createTimeOfDay();
+// Step 4 (F2): deep link ?time=16:30 mengatur jam sejak awal (?room=03 diproses setelah gedung dirakit)
+const deepLink = parseDeepLink(location.search);
+if (deepLink.minutes !== null) time.set({ minutes: deepLink.minutes });
+// data kamar (harga, status, kontak) dimuat paralel dengan model
+const roomStorePromise = CONFIG.FEATURES.booking
+    ? loadRoomStore().catch((e) => { console.error('[kamar] data kamar gagal dimuat:', e); return null; })
+    : Promise.resolve(null);
 let colliderView = null;
 let layoutOverlay = null;
 let quality = null;
@@ -56,6 +67,9 @@ let customPanel = null;
 let menus = null;
 let lightingSys = null;
 let timeUI = null;
+let roomStore = null;
+let roomCard = null;
+let ownerPanel = null;
 const _head = new THREE.Vector3();
 
 // Pegangan debug/uji (dipakai tools/perf.mjs & tools/selftest.mjs lewat Chrome headless).
@@ -174,6 +188,13 @@ const status = (s) => loading.stage(s);
     try {
         status('Merakit kamar & memuat model…');
         world = await assembleKos(scene);
+        // Lingkungan sekitar (rumah tetangga, jalan, trotoar): visual saja, dipasang ke scene (bukan world.root)
+        // supaya tidak ikut mergeWorld / zona / collision.
+        const tSurr = performance.now();
+        world.surroundings = buildSurroundings(world);
+        scene.add(world.surroundings);
+        const sst = world.surroundings.userData.stats;
+        if (sst) console.log(`[main] Lingkungan sekitar: ${sst.houses} rumah, ${sst.triangles} segitiga, ${sst.meshes} mesh, ${(performance.now() - tSurr).toFixed(1)} ms.`);
         status('Memasang material…');
         setMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
         applyMaterials(world.root);
@@ -238,14 +259,20 @@ const status = (s) => loading.stage(s);
         });
         // Step 3 (L7): HUD jam, panel waktu (T), [ / ], kartu profil cahaya kamar, bilah waktu & profil di denah
         timeUI = createTimeUI({ time, sys: lightingSys, menus, zones, renderer, testMode: TEST_MODE });
+        // Step 4 (F2): kartu kamar, Daftar Kamar, booking WhatsApp, plat pintu berstatus (setelah timeUI: profil cahaya)
+        roomStore = await roomStorePromise;
+        if (roomStore) roomCard = createRoomCard({ store: roomStore, menus, zones, world, time, denah: menus.denah, testMode: TEST_MODE });
+        // Step 4 (F3): Mode Pemilik (#admin / Pengaturan), PIN dari CONFIG.ADMIN (bukan pengaman)
+        if (roomStore && CONFIG.FEATURES.admin) ownerPanel = createOwnerPanel({ store: roomStore, menus, testMode: TEST_MODE });
         const warm = menus.denah.warmup();
         if (warm) console.log(`[main] Shader denah disiapkan: ${warm.programs} program, ${warm.ms.toFixed(0)} ms.`);
         loading.done();
-        menus.start();
+        menus.start({ room: parseDeepLink(location.search, world.roomGroups.map((rg) => rg.def.number)).room });
+        if (ownerPanel) ownerPanel.checkHash();
         console.log('[main] Kos dirakit. Pintu:', world.doors.length, '| Lampu:', world.lights.length, '| Saklar:', world.switches.length);
         Object.assign(kos, {
             world, collision, interaction, colliderView, layoutOverlay, quality, zones, rig, customizer, customPanel,
-            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, testMode: TEST_MODE,
+            menus, denah: menus.denah, loading, lighting, lightingSys, timeUI, roomStore, roomCard, ownerPanel, testMode: TEST_MODE,
             shadowRequests: shadowRequestCount, requestShadowUpdate,
             reshuffle, replanRoom, setLayoutMode,
             // fitur kamar + dimensi aset untuk tools/planner_bench.mjs (Node)
@@ -320,6 +347,7 @@ function animate() {
 
     if (menus) menus.frame(rawDelta);           // kamera orbit menu utama / OrbitControls denah, penghalang pointer lock
     if (timeUI) timeUI.frame();                 // HUD jam, kartu profil cahaya kamar (Step 3 L7)
+    if (roomCard) roomCard.frame();             // kartu kamar sekali per kamar per tur (Step 4 F2)
     if (rig && (!menus || menus.mode === 'play')) rig.update(rawDelta);   // kamera setelah fisika, sebelum raycast interaksi
     t2 = performance.now();
     probe.mark('kamera', t2 - t);
