@@ -304,7 +304,7 @@ async function replaceCorridorBox(root, nameRe, url, prefix) {
         wrap.add(model);
         wrap.scale.setScalar(k);
         wrap.rotation.y = Math.PI / 2;
-        wrap.position.set(box.position.x + bb.min.x, box.position.y, box.position.z);
+        wrap.position.set(box.position.x + bb.min.x + 0.003, box.position.y, box.position.z);
         wrap.name = `${prefix}_${box.name}`;
         box.parent.add(wrap);
 
