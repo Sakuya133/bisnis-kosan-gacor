@@ -4,35 +4,36 @@ import { geometryBaseBox } from './colliders.js';
 import { CONFIG } from '../config.js';
 
 // Katalog aset perabot (Fase D). Setiap model dinormalisasi ke konvensi kit (export/HANDOFF.md §1):
-// origin = tengah-BELAKANG-bawah, depan = +Z lokal, lebar = X, tinggi = Y. Semua model katalog
-// menghadap +Z, jadi normalisasi cukup skala + geser dari Box3 visual.
+// origin = tengah-BELAKANG-bawah, depan = +Z lokal, lebar = X, tinggi = Y. Semua model bertekstur di assets/
+// sudah menghadap +Z (diperiksa dengan lembar kontak), jadi normalisasi cukup skala + geser dari Box3 visual.
+// Ini menggantikan angka koreksi per model Step 1 (desk +0,3, bed_single −0,7, …).
 //
 // Hasil createAsset() adalah clone yang berbagi geometri & material dengan cache kitLoader: JANGAN dispose,
 // JANGAN ubah materialnya (clone dulu bila perlu per kamar).
 
 const EXPORT = './export';
 
-// Sementara semua perabot memakai model placeholder dari kit (export/catalog/<nama>.glb, tanpa tekstur).
+// Model bertekstur dari tim (assets/, commit 02af94b) dipakai bila ada; sisanya katalog kit.
 // textured: material bawaan dipertahankan; materialKey: paksa material bernama dari materials.js.
 export const ASSET_SOURCES = {
-    bed_single: { url: `${EXPORT}/catalog/bed_single.glb`, textured: false },
-    bed_double: { url: `${EXPORT}/catalog/bed_double.glb`, textured: false },
-    nightstand: { url: `${EXPORT}/catalog/nightstand.glb`, textured: false },
-    wardrobe_2door: { url: `${EXPORT}/catalog/wardrobe_2door.glb`, textured: false },
-    wardrobe_sliding: { url: `${EXPORT}/catalog/wardrobe_sliding.glb`, textured: false },
-    wardrobe_tall: { url: `${EXPORT}/catalog/wardrobe_tall.glb`, textured: false },
-    desk: { url: `${EXPORT}/catalog/desk.glb`, textured: false },
-    chair: { url: `${EXPORT}/catalog/chair.glb`, textured: false },
-    wall_shelf: { url: `${EXPORT}/catalog/wall_shelf.glb`, textured: false },
-    shelf_floating: { url: `${EXPORT}/catalog/shelf_floating.glb`, textured: false },
-    ac_split: { url: `${EXPORT}/catalog/ac_split.glb`, textured: false },
+    bed_single: { url: './assets/bedroom/single_bed.glb', textured: true },
+    bed_double: { url: './assets/bedroom/double_bed.glb', textured: true },
+    nightstand: { url: './assets/bedroom/nightstand1.glb', textured: true },
+    wardrobe_2door: { url: './assets/bedroom/wardrobe2.glb', textured: true },
+    wardrobe_sliding: { url: './assets/bedroom/wardrobe2.glb', textured: true },
+    wardrobe_tall: { url: './assets/bedroom/wardrobe_thin.glb', textured: true },
+    desk: { url: './assets/bedroom/desk.glb', textured: true },
+    chair: { url: './assets/bedroom/chair.glb', textured: true },
+    wall_shelf: { url: './assets/bedroom/shelf.glb', textured: true },
+    shelf_floating: { url: './assets/bedroom/shelf.glb', textured: true },
+    ac_split: { url: './assets/bedroom/air_conditioner.glb', textured: true },
     headboard_panel: { url: `${EXPORT}/catalog/headboard_panel.glb`, textured: false },
-    toilet_duduk: { url: `${EXPORT}/catalog/toilet_duduk.glb`, textured: false },
-    toilet_jongkok: { url: `${EXPORT}/catalog/toilet_jongkok.glb`, textured: false },
-    gentong: { url: `${EXPORT}/catalog/gentong.glb`, textured: false },
-    bak_putih: { url: `${EXPORT}/catalog/bak_putih.glb`, textured: false },
-    shower_column: { url: `${EXPORT}/catalog/shower_column.glb`, textured: false },
-    shower_glass: { url: `${EXPORT}/catalog/shower_glass.glb`, textured: false },
+    toilet_duduk: { url: './assets/bathroom/toilet.glb', textured: true },
+    toilet_jongkok: { url: './assets/bathroom/toilet_squat.glb', textured: true },
+    gentong: { url: './assets/bathroom/baskom.glb', textured: true },
+    bak_putih: { url: './assets/bathroom/baskom.glb', textured: false, materialKey: 'ceramicDouble' },
+    shower_column: { url: './assets/bathroom/shower1.glb', textured: true },
+    shower_glass: { url: './assets/bathroom/shower2.glb', textured: true },
     bath_mat: { url: `${EXPORT}/catalog/bath_mat.glb`, textured: false },
 };
 

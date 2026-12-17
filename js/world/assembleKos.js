@@ -40,14 +40,6 @@ function fixBathRoofs(exterior) {
     });
 }
 
-// Hiasan luar (pohon, tanaman, pot tanaman) belum dipakai: dibuang dari eksterior kit, tinggal tanah, pagar, atap.
-const DECOR_RE = /^(ext_tree_|ext_plant_|ext_planter)/;
-function removeDecor(exterior) {
-    const rm = [];
-    exterior.traverse((o) => { if (o !== exterior && o.name && DECOR_RE.test(o.name)) rm.push(o); });
-    for (const o of rm) if (o.parent) o.parent.remove(o);
-}
-
 const deg2rad = (d) => (d * Math.PI) / 180;
 const LC = CONFIG.LAYOUT;
 
@@ -73,7 +65,6 @@ export async function assembleKos(scene) {
     exterior.name = 'exterior';
     scaleArch(exterior);
     fixBathRoofs(exterior);
-    removeDecor(exterior);
     root.add(exterior);
 
     // Satu kamar dulu (kamar 01). Kamar lain dari export/rooms.json belum dipasang.
