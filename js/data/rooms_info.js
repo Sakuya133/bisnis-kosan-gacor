@@ -1,5 +1,6 @@
-// Info tipe kamar untuk tooltip Denah 3D. Tipe mengikuti export/rooms.json (lantai 2 = salinan lantai 1).
-// Harga tidak ditulis di sini (jangan mengarang harga).
+// Info tipe kamar untuk tooltip Denah 3D bila data kamar (Step 4 F2: js/data/rooms_info.json + roomStore.js) tidak
+// dimuat, mis. FEATURES.booking = false. Tipe mengikuti export/rooms.json (lantai 2 = salinan lantai 1).
+// Step 4: harga contoh Fase I DIHAPUS (aturan: jangan mengarang harga). Harga & status hanya dari rooms_info.json.
 export const ROOM_TYPES = {
     Single: { label: 'Single', kasur: '1 kasur single' },
     SinglePlus: { label: 'Single Plus', kasur: '1 kasur single + meja & lemari besar' },

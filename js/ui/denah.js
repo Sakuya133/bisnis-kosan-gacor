@@ -164,9 +164,11 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         hl.position.set(cx, fy, cz);
         hl.visible = true;
         focus.position.set(cx, fy + 2, cz);
+        // Step 4 (F2): tipInfo (roomCard: harga, status, tanggal) menggantikan info tipe bawaan bila data kamar dimuat
         const n = r.rg.def.number;
         const info = roomInfo(n);
-        const base = info ? `<div class="dt-title">Kamar ${info.number} · ${info.label}</div><div class="dt-row">${info.kasur}</div>` +
+        const base = api.tipInfo ? api.tipInfo(n)
+            : info ? `<div class="dt-title">Kamar ${info.number} · ${info.label}</div><div class="dt-row">${info.kasur}</div>` +
                 (info.catatan ? `<div class="dt-row">${info.catatan}</div>` : '')
                 : `<div class="dt-title">Kamar ${n}</div>`;
         tip.innerHTML = base + (api.tipExtra ? api.tipExtra(n) : '') + `<div class="dt-foot">${api.tipFoot}</div>`;
@@ -241,6 +243,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
     function enter(f = floor) {
         if (active) return;
         active = true;
+        if (world.surroundings) world.surroundings.scale.y = CONFIG.SURROUNDINGS.DENAH_SCALE_Y;   // di bawah bidang potong
         saved = { fov: camera.fov, near: camera.near, film: camera.filmOffset, hemi: hemi.intensity };
         zones.setEnabled(false);                      // semua kamar & perabot tampil
         renderer.clippingPlanes = [plane];
@@ -263,6 +266,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
     function exit() {
         if (!active) return;
         active = false;
+        if (world.surroundings) world.surroundings.scale.y = 1;
         controls.enabled = false;
         renderer.clippingPlanes = [];
         plane.constant = 1e6;
@@ -338,6 +342,7 @@ export function createDenah({ renderer, camera, world, zones, hemi, onPickRoom }
         // Step 3 L7: HTML tambahan di tooltip kamar (profil cahaya); refreshTip() menggambar ulang tooltip yang terbuka
         tipExtra: null,
         // Step 4 (F2): blok info kamar (harga/status) dan teks kaki tooltip
+        tipInfo: null,
         tipFoot: 'Klik untuk masuk tur di pintu kamar ini',
         refreshTip() { if (active && hovered) setHover(hovered); },
         hover(clientX, clientY) { onMove({ clientX, clientY, buttons: 0 }); return hovered ? hovered.rg.def.number : null; },
