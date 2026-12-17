@@ -1,0 +1,181 @@
+# Catatan Pemakaian AI
+
+Proyek ini memakai asisten AI. Catatan ini merangkum apa yang dikerjakan AI dan bagaimana hasilnya diverifikasi, supaya
+tim bisa menilai bagian mana yang perlu ditinjau manusia.
+
+## Step 2 (branch `feat/step2-game`)
+
+| Aspek | Keterangan |
+|---|---|
+| Alat | Asisten AI untuk coding (agen di terminal), dijalankan dari root repo di mesin pengembang |
+| Masukan manusia | Prompt "Step 2: Game Kos Lengkap" (fase A–J, keputusan desain, referensi) disiapkan oleh tim |
+| Dikerjakan AI | Membaca kode & kit, menulis rencana (`docs/STEP2_PLAN.md`), mengimplementasikan fase per fase, menulis alat uji headless (`tools/`), mengukur performa, menulis laporan |
+| Verifikasi | Tiap fase: server lokal + Chrome headless dengan GPU asli (`tools/perf.mjs`, `tools/selftest.mjs`), console harus 0 error, screenshot ditinjau, uji deterministik (collision, layout planner) |
+| Batasan | Pointer lock & input mouse asli tidak bisa diuji di headless (diganti API debug `window.__kos`). Rasa kontrol, kenyamanan kamera, dan estetika tetap perlu dicek manusia |
+| Data `export/` | Tidak diubah. Masalah data dicatat di `docs/BLENDER_ISSUES.md` |
+
+### Log per fase
+
+- **Fase A**: AI membuat `config.js`, `perfProbe` (F3), tampilan collider (F4), driver CDP, dan alat ukur. Baseline diukur
+  ulang oleh AI. Temuan: overhead presentasi headless membuat fps headless 1080p lebih rendah dari jendela sungguhan
+  (dibuktikan dengan halaman WebGL kosong).
+- **Fase B**: AI menulis aturan collider, resolusi tumbukan per kontak, ground-snap, pool bola, raycast proxy, dan uji
+  otomatis. Uji pertama menemukan pintu kamar bisa ditembus. AI menelusuri penyebabnya sampai ke margin kotak akar
+  `Octree` three.js, lalu memperbaikinya di kode proyek (file vendor tidak diubah).
+- **Fase C**: AI menerapkan skala arsitektur, tekstur prosedural dengan kompensasi repeat, penempatan saklar dari bbox
+  pintu, dan 10 uji `arch`. Pemeriksaan visual pertama menemukan z-fighting atap KM; diperbaiki di kode dan dicatat
+  untuk tim Blender.
+- **Fase D**: AI merancang dan menulis planner SA (biaya, gerakan, delayed acceptance), katalog aset ternormalisasi,
+  ekstraksi fitur kamar, overlay L, alat benchmark Node, dan 8 uji `layout`. Parameter (T0) dipilih dari sapuan
+  benchmark. Tinjauan screenshot oleh AI menemukan tiga masalah yang tidak tertangkap uji otomatis: ranjang twin di dinding
+  berbeda (→ gerakan kelompok), panel kepala tembus ke kamar sebelah karena dinding kit tanpa tebal (→ `WALL_GAP`), dan
+  baskom berlubang (→ material DoubleSide). Kualitas estetika tata letak tetap perlu dinilai tim.
+- **Fase E**: AI merancang tangga U (dimensi dari riser/tread target), pengisi celah eksterior, pagar balkon, pool lampu,
+  dan 7 uji `floors`. Tiga bug ditemukan lewat uji dan instrumentasi:
+  - hang octree akibat kotak ±Infinity (ditelusuri dengan `Debugger.pause` lewat CDP);
+  - bidang ramp menghadap ke bawah;
+  - kapsul "memanjat" pagar karena tepi internal segitiga. AI mencatat setiap kontak segitiga–kapsul pada substep yang
+    salah, lalu mengubah urutan resolusi kontak.
+
+  Tampilan tangga dan eksterior ditinjau dari screenshot headless. Rasa naik-turun tangga dengan mouse sungguhan tetap
+  perlu dicoba manusia.
+- **Fase F**: AI memprofil scene per kelompok (perabot vs shell, pass bayangan vs pass utama). Dari situ AI menemukan bahwa
+  `renderer.info` tidak menghitung pass bayangan dan bahwa VSM ikut menggambar semua penerima. Lalu AI menulis:
+  - penggabungan mesh, culling zona, preset, resolusi dinamis, blob shadow;
+  - 8 uji `perf`;
+  - opsi `--quality` di `perf.mjs`.
+
+  A/B Lambert vs Standard diukur dari kecerahan rata-rata screenshot. Blob shadow yang tidak tampil di screenshot dilacak
+  dengan membaca piksel sampai ke kanvas 2D yang kosong. Target "≥ 30 fps Rendah di perangkat lemah" hanya bisa
+  didekati dengan SwiftShader; perlu dicoba di laptop tim yang lebih lemah.
+- **Fase G**: AI menulis rig kamera (spring arm + first person + transisi V), traversal octree ruas dua sisi, dan 6 uji
+  `camera`, termasuk 8.700 pose kamera di koridor, KM, kamar, dan tangga. Kegagalan pertama (27 pose) dilacak dengan
+  membuang segitiga di sekitar kamera. Ternyata kamera berada di antara dua muka dinding tangga, dan sumbernya adalah
+  `Ray.intersectBox` yang mengembalikan titik keluar bila origin ada di dalam kotak. Screenshot diperiksa manual untuk
+  memastikan sudut pandang di KM dan koridor masuk akal.
+- **Fase H**: AI memeriksa struktur dinding dan menemukan satu material bersama, dinding tetangga yang dipakai bersama,
+  dan `wallRoom_XX` yang tidak pernah terpakai. Dari situ AI merancang lapisan cat per kamar. AI juga membaca isi GLB
+  kasur (nama material, gambar tekstur gingham) untuk menentukan material yang di-clone, lalu menulis:
+  - tekstur prosedural (3 wallpaper, 4 seprai);
+  - panel kustomisasi + status modal;
+  - 10 uji `custom`, termasuk uji piksel dari dua sisi dinding bersama.
+
+  Tiga masalah visual ditemukan lewat screenshot yang diperiksa manual: pola kotak dari normal map gingham, tartan samar
+  dari garis anyaman, dan nama material `double_bed.glb` yang tertukar (bantal vs selimut).
+- **Fase I**: AI men-vendor OrbitControls r163 dari repo three.js dan memeriksa isinya sebelum disalin: hanya impor
+  `'three'`, tanpa jaringan atau `eval`. Lalu AI menulis:
+  - layar muat berbasis LoadingManager;
+  - status menu (orbit / tur / denah) dan layar menu jeda, pengaturan, dan kredit;
+  - Denah 3D dengan bidang potong global;
+  - 13 uji `menus`, ditambah pengecekan input mouse/keyboard sungguhan lewat CDP.
+
+  Biaya kompilasi shader denah (857 ms) diukur, lalu dipindah ke layar muat. Saat warmup tampak gagal, AI menelusuri
+  jumlah program three.js per frame sampai menemukan bahwa Chrome headless kehilangan dan memulihkan konteks WebGL
+  ±1 s setelah start. Ini dibuktikan dengan halaman kosong. Peran tim, sumber/lisensi aset, harga kamar, dan referensi
+  "Undersander 2013" tidak ada di repo, jadi **tidak dikarang**: kredit memakai penanda `[isi …]` dan harga ditandai
+  contoh. Tim perlu melengkapinya.
+- **Fase J**: AI menyusun ringkasan akhir laporan dari data yang diukur ulang di build akhir:
+  - perf tiga preset di 6 pose, ditambah menu dan denah;
+  - 3 seed planner dirender ulang. Totalnya identik dengan Fase D, jadi determinisme terbukti.
+
+  Saat merender ulang seed, AI menemukan bahwa alat `plan_shots.mjs` rusak sejak Fase E/F (atap ikut tergambar) dan
+  memperbaikinya dengan bidang potong Denah 3D. README ditulis ulang untuk game Step 2 (kontrol lengkap, struktur,
+  alat uji). Daftar "masalah tersisa" memuat semua yang tidak bisa diverifikasi AI: GPU lemah, rasa kontrol dengan
+  mouse sungguhan, dan data kredit/harga dari tim.
+
+## Step 3 (branch `feat/step3-lighting`)
+
+| Aspek | Keterangan |
+|---|---|
+| Alat | Asisten AI untuk coding (agen di terminal), dijalankan dari root repo di mesin pengembang |
+| Masukan manusia | Prompt "Step 3: Siklus Waktu & Pencahayaan Siang–Malam" (fase L0–L8, keputusan desain, referensi) disiapkan oleh tim |
+| Dikerjakan AI | Membaca kode & kit, mengukur geometri bukaan di kit, menulis rencana (`docs/STEP3_PLAN.md`), mengimplementasikan fase per fase, memperluas alat uji headless, mengukur performa di 4 jam, menulis laporan (`docs/STEP3_REPORT.md`) |
+| Verifikasi | Tiap fase: server lokal + Chrome headless dengan GPU asli, console 0 error, `tools/selftest.mjs`, `tools/perf.mjs --jam`, screenshot ditinjau |
+
+- **Fase L0**: AI memeriksa empat prasyarat Step 2 langsung di halaman yang berjalan (zona, pool lampu,
+  `shadowMap.autoUpdate`, ARCH_SCALE), bukan hanya dari kode. AI juga mengukur geometri jendela di kit sebelum
+  merancang L3. Hasilnya: hanya jendela barat dan roster KM yang benar-benar "ditempel" di dinding utuh; jendela
+  koridor, bovenlight, dan jendela kamar 01 sudah berlubang; kotak `col_*` menutupi semua jendela. Ini menentukan
+  bagaimana penyebar bayangan dibuat.
+- **Fase L1**:
+  - AI mengunduh SunCalc v2.1.4 ke folder kosong terpisah, membaca seluruh kodenya, lalu menyalinnya ke `vendor/`
+    beserta lisensi dan sha256.
+  - Dari kode itu AI menemukan bahwa v2 berbeda dari v1 di tiga hal: satuan, titik nol azimuth, dan ketinggian
+    apparent vs geometris. Karena itu adapter juga menurunkan ketinggian geometris, supaya uji "sunrise ≈ −0,83°"
+    bermakna.
+  - Jalur v1 diuji dengan tiruan v1 yang dibangun dari v2, karena tidak ada salinan v1 di repo.
+- **Fase L2**:
+  - AI membaca shader Sky.js dan PMREMGenerator r163 sebelum merancang. Temuannya:
+    - kedalaman langit di far plane, jadi langit bisa digambar terakhir;
+    - `fromCubemap` bisa memakai ulang render target, asal panggilan pertama tanpa target;
+    - `renderer.compile` mencakup objek tak terlihat.
+  - Nilai cahaya disetel dari screenshot headless di 7 jam. Iterasi pertama terlalu gelap saat senja/malam; AI
+    menelusuri sebabnya ke kaki kurva ACES dengan menghitung keluaran tone mapping, bukan sekadar menaikkan angka.
+  - Uji rotasi bintang semula gagal 0,21°. Dari situ AI menemukan bahwa SunCalc v2 memakai rumus Meeus (bukan rumus
+    v1), lalu menyamakan rumus waktu sideris dan rumus pembanding.
+- **Fase L3**:
+  - Kesimpulan L0 "jendela koridor & bovenlight sudah berlubang" ternyata keliru. AI hanya memeriksa dinding kamar,
+    padahal kusennya balok pejal. Hal ini baru ketahuan saat raycast lewat tiap panel kaca, lalu diperbaiki dan
+    dicatat di `docs/BLENDER_ISSUES.md` (#10–#12).
+  - Tiga kesalahan visual ditelusuri sampai sebabnya dengan alat ukur headless, bukan dengan menyetel angka:
+    - render A/B/C/D: dengan & tanpa penghalang, tanpa bayangan, tanpa matahari;
+    - raycast per piksel layar;
+    - membaca peta bayangan langsung (`readRenderTargetPixels` + unpack kedalaman);
+    - profil CPU lewat CDP.
+  - Hasilnya:
+    - tambalan arah normalBias untuk sisi belakang bidang DoubleSide;
+    - pembungkus lintasan bayangan, karena three r163 mengabaikan layer kamera bayangan, ditambah pemasangan ulang
+      setelah konteks WebGL dipulihkan;
+    - penghalang per zona yang dirender dari sisi depan.
+  - Rancangan pertama (penghalang dari kotak `col_*`, dirender sisi belakang) dibuang, karena pengukuran menunjukkan
+    rancangan itu tidak pernah aktif dan secara prinsip tidak menutup sudut.
+  - Satu uji Step 2 (probe cat di koridor) disesuaikan, karena probenya mengarah ke jendela yang kini memang tembus
+    pandang.
+- **Fase L4**:
+  - Penyetelan cahaya siang memakai pengukuran, bukan tebakan. AI merender 4 arah dari pusat kamar dengan tiap komponen
+    cahaya dinyalakan sendiri (hemisphere, env map, matahari, isi jendela, lampu). Dari situ terlihat env map dan
+    hemisphere yang tidak terhalang dinding adalah penyebab kamar tampak datar.
+  - Uji kriteria membaca kecerahan tampil langsung dari kanvas setelah exposure + ACES. AI mendapati render target
+    three.js tidak memakai tone mapping maupun exposure, sehingga angka render target tidak cocok untuk kriteria
+    "tampak terang".
+  - Dua masalah ditelusuri sampai sumbernya:
+    - program bintang/bulan dikompilasi mendadak: perbedaan satu kunci cache shader (`numClippingPlanes`) karena konteks
+      WebGL pulih;
+    - uji cat Fase H gagal karena kembaran material terlambat satu frame.
+  - Opsi yang dicoba tapi tidak cukup dicatat sebagai batasan, yaitu dinding marun koridor lantai 1 yang gelap di siang
+    hari. Lampu koridor tidak dinyalakan diam-diam karena bertentangan dengan soal ("siang lampu mati").
+- **Fase L5**:
+  - AI menulis berkas cahaya geometri: satu mesh dengan buffer tetap, proyeksi sudut kaca ke BVH penghalang L4, tekstur
+    gradien prosedural, dan debu dalam koordinat prisma.
+  - Kurva opacity diperiksa lewat tangkapan layar di empat jam.
+  - Uji otomatis memeriksa geometri (rusuk sejajar sinar, petak di dalam kamar), aturan bangun ulang > 0,5°, dan bahwa
+    toggle/preset Rendah tidak menambah lampu atau program shader.
+- **Fase L6**:
+  - AI menulis analisis jam sinar (raycast tiap 6 menit) dan pengukur terang. Pemeriksaan hasil memakai dua tanggal
+    (21 Jun/21 Des) dan tiga arah jendela, bukan satu angka.
+  - Interval "06:36–06:36" yang janggal ditelusuri dengan menjejak sinar sampai keluar gedung. Ternyata celah 28 cm
+    antara plafon dan dinding koridor; dicatat untuk tim Blender (#13) dan disaring di analisis.
+  - Untuk pengukur, AI membaca kode three.js r163 dan menemukan bahwa render target memicu varian shader baru (tanpa
+    tone mapping, linear). Ditemukan juga bahwa tanda `isXRRenderTarget` hanya mengubah dua parameter program,
+    sehingga pengukuran memakai program layar (dibuktikan uji: jumlah program tetap).
+  - Kalibrasi ambang memakai pengukuran 8 kamar × 4 jam; exposure tetap dicoba lalu diganti adaptasi mata karena
+    membuat malam berlampu lebih terang dari siang.
+- **Fase L7**:
+  - AI membangun UI waktu (HUD jam, panel `T`, `[ / ]`, kartu profil kamar, bilah waktu dan tooltip denah, Pengaturan)
+    dan menulis 8 uji yang menekan tombol/klik DOM seperti pemain.
+  - Tata letak diperiksa lewat tangkapan layar. Dari situ ditemukan tumpang tindih dengan panel debug lil-gui di
+    kanan atas, lalu kartu dipindah ke kiri, panel waktu ke tengah, dan tombol jam dibuat satu baris.
+  - Interaksi `Esc` antara panel waktu dan menu jeda dicek dari kode `menus.js` sebelum ditulis, supaya `Esc` tidak
+    membuka menu jeda di atas panel.
+- **Fase L8**:
+  - AI menjalankan pengukuran akhir (3 pose × 4 jam, preset Sedang & Rendah, SwiftShader) dan membuat tangkapan layar
+    kamar 01 & 06.
+  - AI menemukan bahwa angka fps slot ke-2 dst. di semua fase sebelumnya terdongkrak clock GPU dari pengukur render ms.
+    Cara membuktikannya:
+    - membalik urutan jam;
+    - log clock `nvidia-smi` per detik;
+    - halaman WebGL kosong sebagai pembanding;
+    - mengukur ulang kode Step 2 dari worktree sementara dengan alat yang sama.
+  - Alat ukur dan laporan dikoreksi, termasuk penjelasan keliru di L7 dan catatan di laporan Step 2. Target fps yang
+    tidak terbukti ditulis apa adanya, bukan dibulatkan.
+  - AI juga menulis ringkasan akhir laporan (arsitektur, keputusan teknis, batasan analisis) dan bagian README.
