@@ -7,7 +7,7 @@ import { LIGHT_COPY } from '../data/lightCopy.js';
 // - HUD jam pojok kanan atas (jam WIB, ikon matahari/bulan, tanggal, kecepatan); klik/T = panel waktu
 // - Panel waktu (T): slider 00:00–24:00, lompat Pagi/Siang/Sore/Malam, kecepatan 0×/1×/10× + jeda, tanggal
 //   Hari ini/21 Juni/21 Desember. Di mode tur panel ini modal (pointer lock dilepas, pemain berhenti).
-// - Pintasan [ / ]: mundur/maju 30 menit (tur & denah)
+// - Pintasan [ / ]: mundur/maju 30 menit
 // - Kartu "Profil Cahaya Kamar 0X" sekali per kamar per tur saat masuk kamar, tombol 1–4 = lompat ke jam ukur
 // - Denah 3D: bilah waktu + ringkasan profil cahaya di tooltip hover kamar
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,7 +17,7 @@ const ICON_MOON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 2.
 
 export const JUMPS = [[420, 'Pagi'], [720, 'Siang'], [990, 'Sore'], [1200, 'Malam']];
 
-// HTML profil cahaya (kartu tur & tooltip denah). compact: tanpa teks rekomendasi panjang.
+// HTML profil cahaya (kartu tur). compact: tanpa teks rekomendasi panjang.
 export function profileHtml(profile, { compact = false, pending = false } = {}) {
     if (!profile || !profile.sun) return '';
     const { sun, meter, copy } = profile;
@@ -48,7 +48,6 @@ export function profileHtml(profile, { compact = false, pending = false } = {}) 
 
 export function createTimeUI({ time, sys, menus, zones, renderer, testMode = false }) {
     const T = CONFIG.LIGHTING.TIME;
-    const denah = menus.denah;
 
     // ---------------------------------------------------------------- DOM
     const hud = document.createElement('div');
@@ -84,15 +83,6 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
     const $ = (root, sel) => root.querySelector(sel);
     const slider = $(panel, '[data-tp="slider"]');
 
-    // denah: bilah waktu di HUD denah (bawah tengah)
-    const dbar = document.createElement('div');
-    dbar.className = 'dn-time';
-    dbar.innerHTML = `<span class="dn-clock"></span>
-        <input type="range" min="0" max="1439" step="1" data-dn="slider" aria-label="Jam">
-        ${JUMPS.map(([m]) => `<button type="button" data-min="${m}">${formatClock(m)}</button>`).join('')}
-        <select data-dn="date"><option value="today">Hari ini</option><option value="6-21">21 Juni</option><option value="12-21">21 Desember</option></select>`;
-    denah.hud.appendChild(dbar);
-    const dslider = $(dbar, '[data-dn="slider"]');
 
     // ---------------------------------------------------------------- status
     let panelOpen = false, dragging = false;
@@ -159,7 +149,6 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
             $(hud, '.th-time').textContent = clock;
             $(hud, '.th-date').textContent = time.dateLabel();
             $(hud, '.th-speed').textContent = speed;
-            $(dbar, '.dn-clock').textContent = `${clock} WIB`;
             if (!panel.hidden) {
                 $(panel, '.tp-clock').textContent = `${clock} WIB`;
                 const tm = time.times();
@@ -177,11 +166,7 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
             if (!dragging) {
                 const v = Math.floor(time.minutes);
                 if (+slider.value !== v) slider.value = v;
-                if (+dslider.value !== v) dslider.value = v;
             }
-            const sel = $(dbar, '[data-dn="date"]');
-            const d = time.date, dv = time.isToday ? 'today' : `${d.m}-${d.d}`;
-            if ([...sel.options].some((o) => o.value === dv) && sel.value !== dv) sel.value = dv;
         }
     }
 
@@ -213,9 +198,7 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
     function refreshProfiles() {
         lastCardKey = '';
         renderCard();
-        if (denah.active && denah.hovered) denah.refreshTip();
     }
-    denah.tipExtra = (n) => `<div class="dt-light">${profileHtml(profileFor(n), { compact: true, pending: true })}</div>`;
 
     // ---------------------------------------------------------------- input
     hud.addEventListener('click', () => { if (menus.mode === 'play') openPanel(); });
@@ -233,12 +216,8 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
         time.set({ minutes: +el.value });
         sync(true);
     };
-    for (const el of [slider, dslider]) {
-        el.addEventListener('input', () => onSlide(el));
-        el.addEventListener('change', () => { dragging = false; sys.settle(); sync(true); });
-    }
-    dbar.addEventListener('click', (e) => { const b = e.target.closest('button[data-min]'); if (b) jump(+b.dataset.min); });
-    $(dbar, '[data-dn="date"]').addEventListener('change', (e) => setDate(e.target.value));
+    slider.addEventListener('input', () => onSlide(slider));
+    slider.addEventListener('change', () => { dragging = false; sys.settle(); sync(true); });
     card.addEventListener('click', (e) => {
         const b = e.target.closest('button');
         if (!b) return;
@@ -256,7 +235,7 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
         }
         if (e.code === 'Escape' && panelOpen) { closePanel(); e.preventDefault(); return; }
         if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
-            if ((play && (!m || m === 'waktu')) || m === 'denah') { step(e.code === 'BracketLeft' ? -30 : 30); e.preventDefault(); }
+            if (play && (!m || m === 'waktu')) { step(e.code === 'BracketLeft' ? -30 : 30); e.preventDefault(); }
             return;
         }
         if (!play || m || cardRoom === null) return;
@@ -277,7 +256,7 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
             if (cardRoom !== null) hideCard();
             if (autoCard && !shown.has(room)) { shown.add(room); showCard(room); }
         }
-        const vis = (menus.mode === 'play' && !menus.screen) || menus.mode === 'denah';
+        const vis = menus.mode === 'play' && !menus.screen;
         if (hud.hidden === vis) hud.hidden = !vis;
         const m = currentModal();
         const hideC = cardRoom === null || !!menus.screen || (!!m && m !== 'waktu');
@@ -286,7 +265,7 @@ export function createTimeUI({ time, sys, menus, zones, renderer, testMode = fal
 
     sync(true);
     return {
-        hud, panel, card, denahBar: dbar,
+        hud, panel, card,
         frame, openPanel, closePanel, jump, step, setDate, setSpeed, togglePause, showCard, hideCard,
         get panelOpen() { return panelOpen; },
         get cardRoom() { return cardRoom; },

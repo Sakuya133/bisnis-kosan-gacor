@@ -2,3 +2,5 @@
 
 # Artefak sementara
 test_headless.html
+
+__pycache__/

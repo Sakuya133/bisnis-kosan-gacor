@@ -4,8 +4,6 @@ import { buildFurnitureCollider } from './colliders.js';
 import { createAsset, preloadAssets, catalogDims, ASSET_SOURCES } from './assetCatalog.js';
 import { planRoom, evaluateLayout } from './layoutPlanner.js';
 import { roomFeatures } from './roomFeatures.js';
-import { upperFloorDefs, buildUpperFloor } from './floors.js';
-import { buildStairs } from './stairs.js';
 import { CONFIG } from '../config.js';
 
 const EXPORT = './export';
@@ -69,9 +67,8 @@ export async function assembleKos(scene) {
     fixBathRoofs(exterior);
     root.add(exterior);
 
-    // Fase E: kamar lantai 2 (05–08) dibuat dari kamar lantai 1 (posisi +FLOORS.HEIGHT, seed +SEED_OFFSET)
-    const floor1 = rooms.map((r) => ({ ...r, floor: 1 }));
-    const allRooms = [...floor1, ...upperFloorDefs(floor1)];
+    // Satu kamar dulu (kamar 01). Kamar lain dari export/rooms.json belum dipasang.
+    const allRooms = rooms.slice(0, 1).map((r) => ({ ...r, floor: 1 }));
 
     const roomGroups = [];
     for (const r of allRooms) {
@@ -112,22 +109,9 @@ export async function assembleKos(scene) {
         roomGroups.push({ def: r, group: g, slotContainer });
     }
 
-    // menara tangga + lantai 2 (koridor balkon, pengisi celah, atap naik, batas utara)
-    root.updateMatrixWorld(true);
-    const corrFloor = corridor.getObjectByName('corr_floor');
-    const corrBox = new THREE.Box3().setFromObject(corrFloor);
-    const wallN = roomGroups[0].group.getObjectByName('room_wall_N');
-    const topY = (CONFIG.FLOORS.COUNT - 1) * CONFIG.FLOORS.HEIGHT + new THREE.Box3().setFromObject(wallN).max.y + CONFIG.STAIRS.ROOF_ABOVE;
-    const corrTop = new THREE.Box3().setFromObject(corridor.getObjectByName('corr_ceiling')).max.y;
-    const stairs = buildStairs(null, corrBox, { topY, corrTop });
-    root.add(stairs.group);
-    const corridor2 = await loadGLB(`${EXPORT}/corridor.glb`);
-    scaleArch(corridor2);
-    const upper = buildUpperFloor({ root, roomGroups }, corridor, corridor2, exterior, stairs);
-
     const world = {
         root, rooms: allRooms, layouts, slots, roomGroups,
-        floorHeight: CONFIG.FLOORS.HEIGHT, stairs, upper,
+        floorHeight: CONFIG.FLOORS.HEIGHT,
         archScale: S,
         doors: [], lights: [], switches: [], spawn: null, spawnLookDir: null,
         brokenColliders: new Map(),   // col_* bawaan perabot yang rusak (nama → ukuran), untuk laporan

@@ -4,10 +4,10 @@ export const CREDITS = {
     judul: 'Bisnis Kosan Gacor — Virtual Tour Kos',
 
     tim: [
-        { nama: 'Gusde', peran: '[isi peran]' },
-        { nama: 'Jorrel', peran: 'Material & tekstur di Three.js (export/HANDOFF.md)' },
-        { nama: 'Andra', peran: '[isi peran]' },
-        { nama: 'Ami', peran: '[isi peran]' },
+        { nama: 'Ami', peran: 'Framework awal (three.js, scene, kamera, renderer) · pencahayaan pagi, siang, sore, malam' },
+        { nama: 'Gusde', peran: 'Kamar & fungsinya, tata letak acak (procedural), kamera FPS & TPS, mode 3D (denah)' },
+        { nama: 'Jorrel', peran: 'Import model & tekstur (mengisi placeholder), hiasan luar kamar, dashboard pemesanan' },
+        { nama: 'Andra', peran: 'Menggandakan kamar jadi banyak (mode play & mode 3D)' },
     ],
 
     aset: [
@@ -20,7 +20,7 @@ export const CREDITS = {
     ],
 
     pustaka: [
-        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, OrbitControls, Sky (model langit Preetham), RectAreaLightUniformsLib (di-vendor di vendor/three/)' },
+        { nama: 'three.js r163', lisensi: 'MIT', ket: 'termasuk addon GLTFLoader, Octree, Capsule, BufferGeometryUtils, Sky (model langit Preetham), RectAreaLightUniformsLib (di-vendor di vendor/three/)' },
         { nama: 'lil-gui', lisensi: 'MIT', ket: 'panel debug (tombol G)' },
         { nama: 'stats.js', lisensi: 'MIT', ket: 'tampilan FPS (Pengaturan)' },
         { nama: 'SunCalc v2.1.4 (Volodymyr Agafonkin)', lisensi: 'BSD-2-Clause', ket: 'posisi matahari & bulan, fase bulan (vendor/suncalc/, lisensi di vendor/suncalc/LICENSE)' },

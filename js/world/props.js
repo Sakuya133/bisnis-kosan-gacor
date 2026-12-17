@@ -7,9 +7,8 @@ import { kelvinColor } from '../lighting/kelvin.js';
 const PR = CONFIG.PROPS;
 const BULB_ON = CONFIG.LIGHTING.BULB_EMISSIVE;
 
-function numberPlateTexture(num) {
-    const c = document.createElement('canvas');
-    c.width = 256; c.height = 192;
+// Plat nomor (CanvasTexture)
+function drawPlate(c, num) {
     const g = c.getContext('2d');
     g.fillStyle = '#1d1d1f'; g.fillRect(0, 0, c.width, c.height);
     g.fillStyle = '#c8a24a'; g.fillRect(6, 6, c.width - 12, c.height - 12);
@@ -17,6 +16,12 @@ function numberPlateTexture(num) {
     g.font = 'bold 120px Arial, sans-serif';
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText(num, c.width / 2, c.height / 2 + 6);
+}
+
+function numberPlateTexture(num) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 192;
+    drawPlate(c, num);
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;

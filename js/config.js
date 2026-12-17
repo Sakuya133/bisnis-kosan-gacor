@@ -8,33 +8,9 @@ export const CONFIG = {
         ROOM_PITCH: 4.0,           // jarak antar-kamar di kit (m, sebelum skala): offset kamar k = -k·PITCH·SCALE
     },
 
-    // Fase E: lantai 2 (kamar 05–08 di atas 01–04) + tangga U di ujung utara koridor
     FLOORS: {
-        COUNT: 2,
-        HEIGHT: 4.1,               // jarak antar-lantai (m)
-        SEED_OFFSET: 100,          // seed kamar lantai 2 = seed kamar di bawahnya + 100
-        FILL_EPS: 0.005,           // kotak pengisi celah eksterior dijauhkan dari bidang lantai/plafon (z-fighting)
-        BELT: { BELOW: 0.05, ABOVE: 0.05, OUT: 0.02 },   // sabuk di garis lantai antar-lantai (luar dinding)
-    },
-    STAIRS: {
-        RISERS: 11,                // per flight; tinggi anak tangga = LANDING_Y / RISERS ≈ 0,186
-        TREAD: 0.27,
-        WIDTH: 1.1,
-        LANDING_Y: 2.05,
-        LANDING_DEPTH: 1.2,
-        CORE_WALL: 0.2,            // dinding tengah di antara dua flight
-        HALL_DEPTH: 1.12,          // ruang datar di kaki flight 1 (lantai 1) dan di puncak flight 2 (lantai 2)
-        WALL: 0.15,                // tebal dinding menara tangga
-        SLAB: 0.2,                 // tebal pelat lantai 2 di atas hall
-        RAMP_DROP: 1 / 3,          // bidang collider miring diturunkan 1/3 tinggi anak tangga dari garis hidung tangga
-        ROOF_ABOVE: 0.1,           // atap menara di atas puncak dinding kamar lantai 2
-        HEADROOM_MIN: 2.1,
-    },
-    RAILING: {
-        HEIGHT: 1.0,               // tinggi visual
-        COLLIDER_HEIGHT: 1.5,      // collider lebih tinggi dari visual: tidak bisa dilompati
-        POST_SPACING: 1.2,
-        BAR: 0.05,
+        COUNT: 1,
+        HEIGHT: 4.1,               // tinggi satu lantai (m)
     },
 
     // ---------------------------------------------------------------- fisika & pemain
@@ -387,6 +363,7 @@ export const CONFIG = {
                       envMap: true, shafts: true, windowFill: true },
         },
     },
+
     ZONES: {
         // Culling per zona: perabot kamar hanya dirender bila kamera/kepala pemain ada di kamar itu, di koridor/tangga
         // lantai yang sama, atau di luar gedung dalam radius preset.outsideRadius (lantai 1 saja: dari tanah lantai 2 tak terlihat).
@@ -446,7 +423,7 @@ export const CONFIG = {
         },
     },
 
-    // ---------------------------------------------------------------- menu & denah 3D (Fase I)
+    // ---------------------------------------------------------------- menu (Fase I)
     MENU: {
         TEST_PARAM: 'uji',        // ?uji → langsung tur tanpa menu/penghalang pointer lock (alat headless)
         // menu utama: kamera mengorbit gedung pelan-pelan
@@ -456,21 +433,6 @@ export const CONFIG = {
         ESC_DEBOUNCE: 0.3,        // s: Esc yang melepas pointer lock tidak langsung menutup menu jeda lagi
         LOCK_TIMEOUT: 1.0,        // s: tunggu pointer lock sebelum penghalang "klik untuk lanjut" ditampilkan
     },
-    DENAH: {
-        FOV: 50,
-        NEAR: 0.3,                // near lebih jauh dari tur (0,05) supaya kedalaman tidak berkedip dari 30 m
-        CUT_ABOVE: 2.6,           // bidang potong (klip) 2,6 m di atas lantai terpilih: plafon, atap, lantai atas hilang
-        TARGET_Y: 1.0,            // titik orbit 1 m di atas lantai terpilih
-        HEMI_BOOST: 2.2,          // peta bayangan tidak ikut terpotong → cahaya hemisphere ditambah supaya kamar terbaca
-        MIN_DIST: 6, MAX_DIST: 70,
-        MAX_POLAR: 1.3,           // rad dari atas; tidak bisa melihat dari bawah tanah
-        DAMPING: 0.08,
-        START: { DIST: 30, POLAR: 0.75, AZIMUTH: 0.85 },
-        CLICK_PX: 6,              // geser mouse ≤ 6 px = klik (bukan putar kamera)
-        HIGHLIGHT: '#00ff9d', HIGHLIGHT_OPACITY: 0.3,
-        ENTER_OFFSET: 0.8,        // masuk tur: berdiri 0,8 m di depan pintu kamar (sisi koridor)
-    },
-
     // ---------------------------------------------------------------- debug & ukur
     DEBUG: {
         PERF_INTERVAL: 2.0,        // detik per sampel perfProbe

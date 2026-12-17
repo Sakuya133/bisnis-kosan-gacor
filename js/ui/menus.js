@@ -3,21 +3,23 @@ import { CONFIG } from '../config.js';
 import { getSettings, updateSettings, SETTINGS_DEFAULTS } from '../core/settings.js';
 import { currentModal, openModal, closeModal, lockPointer, unlockPointer } from './uiState.js';
 import { CREDITS, CONTROL_HINTS } from '../data/credits.js';
-import { createDenah } from './denah.js';
 
-// Menu (Fase I): menu utama di atas scene yang berputar pelan, menu jeda (Esc), Pengaturan, Kredit, Denah 3D,
+// Menu (Fase I): menu utama di atas scene yang berputar pelan, menu jeda (Esc), Pengaturan, Kredit,
 // dan penghalang pointer lock "klik untuk melanjutkan" (pola three.js misc_controls_pointerlock).
 //
-// mode  = apa yang menggerakkan kamera: 'orbit' (latar menu utama) | 'play' (pemain + rig) | 'denah' (OrbitControls)
+// mode  = apa yang menggerakkan kamera: 'orbit' (latar menu utama) | 'play' (pemain + rig)
 // screen = layar menu yang terbuka: 'menu' | 'pause' | 'settings' | 'credits' | null
 // Selama layar jeda/pengaturan/kredit terbuka di mode play, simulasi (pemain, bola) berhenti.
 const PAUSE_SCREENS = new Set(['pause', 'settings', 'credits']);
+// Modal yang menangani Esc sendiri: kustomisasi, panel waktu, kartu kamar & daftar, pemilik
+const SELF_ESC = new Set(['custom', 'waktu', 'kamar', 'daftar', 'pemilik']);
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function hintsHtml() {
-    return `<div class="mn-hints"><div class="mn-hints-title">Kontrol</div>${CONTROL_HINTS
+    const list = (rows, cls, title) => `<div class="mn-hints ${cls}"><div class="mn-hints-title">${title}</div>${rows
         .map(([k, v]) => `<div class="mn-hint"><kbd>${esc(k)}</kbd><span>${esc(v)}</span></div>`).join('')}</div>`;
+    return list(CONTROL_HINTS, 'mn-hints-desk', 'Kontrol');
 }
 
 function creditsHtml() {
@@ -36,7 +38,7 @@ export function createMenus(ctx) {
 
     let mode = 'orbit';
     let screen = null;
-    let parent = null;            // asal layar pengaturan/kredit/denah: 'menu' | 'pause'
+    let parent = null;            // asal layar pengaturan/kredit: 'menu' | 'pause'
     let orbitAngle = M.ORBIT.START_ANGLE;
     let pauseAt = -1e9;
     let lockPendingUntil = 0;
@@ -44,9 +46,12 @@ export function createMenus(ctx) {
     let test = !!ctx.testMode;
     let tours = 0;
 
-    const denah = createDenah({ renderer, camera, world, zones, hemi, onPickRoom: (n) => pickRoom(n) });
-    denah.onBack = () => exitDenah();
-    const center = denah.center;
+    // pusat gedung (orbit menu utama): gabungan kotak kamar + koridor + tangga
+    const bounds = new THREE.Box3();
+    for (const r of zones.rooms) bounds.union(r.box);
+    for (const c of zones.corridors) bounds.union(c.box);
+    if (zones.stairsBox) bounds.union(zones.stairsBox);
+    const center = bounds.getCenter(new THREE.Vector3());
 
     // ---------------------------------------------------------------- DOM
     const C_ = CONFIG.CAMERA;
@@ -56,10 +61,9 @@ export function createMenus(ctx) {
         <section class="mn-screen mn-main" data-screen="menu" hidden>
             <div class="mn-side">
                 <div class="mn-brand">Bisnis Kosan Gacor</div>
-                <div class="mn-tag">Virtual tour kos 2 lantai · 8 kamar</div>
+                <div class="mn-tag">Virtual tour kos</div>
                 <nav class="mn-buttons">
                     <button type="button" data-action="start" class="primary">Mulai Tur</button>
-                    <button type="button" data-action="denah">Denah 3D</button>
                     <button type="button" data-action="settings">Pengaturan</button>
                     <button type="button" data-action="credits">Kredit</button>
                 </nav>
@@ -73,7 +77,6 @@ export function createMenus(ctx) {
                     <button type="button" data-action="resume" class="primary">Lanjut</button>
                     <button type="button" data-action="custom">Kustomisasi Kamar</button>
                     <button type="button" data-action="settings">Pengaturan</button>
-                    <button type="button" data-action="denah">Denah 3D</button>
                     <button type="button" data-action="main">Menu Utama</button>
                 </nav>
                 ${hintsHtml()}
@@ -142,7 +145,7 @@ export function createMenus(ctx) {
         screen = name;
         for (const s of screens) s.hidden = s.dataset.screen !== name;
         if (name) openModal(name);
-        else { const m = currentModal(); if (m && m !== 'custom' && m !== 'denah') closeModal(m); }
+        else { const m = currentModal(); if (m && m !== 'custom') closeModal(m); }
         if (name === 'settings') syncSettings();
         if (name === 'pause') pauseAt = performance.now();
         if (document.activeElement && root.contains(document.activeElement)) document.activeElement.blur();
@@ -160,11 +163,6 @@ export function createMenus(ctx) {
         playLens();
         rig.snap();
         syncBody();
-    }
-
-    function playerFloor() {
-        const f = player.getState().feet.y;
-        return Math.max(1, Math.min(CONFIG.FLOORS.COUNT, Math.floor((f + 0.5) / H) + 1));
     }
 
     // ---------------------------------------------------------------- aksi
@@ -187,7 +185,6 @@ export function createMenus(ctx) {
         show('pause');
     }
     function openMain() {
-        if (denah.active) { denah.exit(); closeModal('denah'); }
         mode = 'orbit';
         parent = null;
         show('menu');
@@ -198,34 +195,6 @@ export function createMenus(ctx) {
     }
     function back() {
         show(parent || (mode === 'play' ? 'pause' : 'menu'));
-    }
-    function openDenah() {
-        parent = mode === 'play' ? 'pause' : 'menu';
-        const f = mode === 'play' ? playerFloor() : 1;
-        show(null);
-        mode = 'denah';
-        openModal('denah');
-        denah.enter(f);
-        syncBody();
-    }
-    function exitDenah() {
-        if (!denah.active) return;
-        denah.exit();
-        closeModal('denah');
-        if (parent === 'pause') { enterPlay(); show('pause'); } else { mode = 'orbit'; show('menu'); }
-    }
-    // klik kamar di denah: berdiri di depan pintunya, menghadap pintu
-    function pickRoom(n) {
-        const pose = denah.doorPose(n);
-        if (!pose) return false;
-        denah.exit();
-        closeModal('denah');
-        show(null);
-        enterPlay();
-        player.setPose(pose);
-        tours++;
-        requestLock();
-        return true;
     }
     function openCustom() {
         const rg = customizer.roomAt(player.getHead(new THREE.Vector3()));
@@ -245,7 +214,7 @@ export function createMenus(ctx) {
     }
 
     const ACTIONS = {
-        start: startTour, resume, denah: openDenah, main: openMain, custom: openCustom, back,
+        start: startTour, resume, main: openMain, custom: openCustom, back,
         settings: () => openSub('settings'), credits: () => openSub('credits'), defaults: resetDefaults,
     };
     function act(a) { const f = ACTIONS[a]; if (f) f(); return !!f; }
@@ -308,10 +277,9 @@ export function createMenus(ctx) {
     window.addEventListener('keydown', (e) => {
         if (e.code !== 'Escape' || e.repeat) return;
         const m = currentModal();
-        if (m === 'custom' || m === 'waktu') return;                  // panel kustomisasi / panel waktu menangani Esc sendiri
+        if (SELF_ESC.has(m)) return;                                  // panel yang menangani Esc sendiri
         if (performance.now() - pauseAt < M.ESC_DEBOUNCE * 1000) return;   // Esc yang barusan melepas pointer lock
         if (screen === 'settings' || screen === 'credits') { back(); return; }
-        if (m === 'denah') { exitDenah(); return; }
         if (screen === 'pause') { resume(); return; }
         if (screen === 'menu') return;
         if (mode !== 'play') return;
@@ -340,20 +308,18 @@ export function createMenus(ctx) {
             lens(O.FOV, O.NEAR, window.innerWidth > 900 ? O.FILM_OFFSET : 0);
             camera.position.set(center.x + Math.sin(orbitAngle) * O.RADIUS, O.HEIGHT, center.z + Math.cos(orbitAngle) * O.RADIUS);
             camera.lookAt(center.x, O.TARGET_Y, center.z);
-        } else if (mode === 'denah') {
-            lens(CONFIG.DENAH.FOV, CONFIG.DENAH.NEAR);
-            denah.update(dt);
         }
         updateBlocker();
     }
 
     // Awal: menu utama, atau langsung tur tanpa penghalang bila ?uji (alat headless).
+    // Step 4 (F2): deep link ?room=03 → langsung tur di depan pintu kamar itu (penghalang "klik untuk melanjutkan").
     function start() {
         if (test) { enterPlay(); show(null); } else { mode = 'orbit'; show('menu'); }
     }
 
-    return {
-        start, frame, act, show, openPause, openMain, openDenah, exitDenah, pickRoom, startTour, resume, back,
+    const self = {
+        start, frame, act, show, openPause, openMain, startTour, resume, back,
         onCustomClosed, syncSettings,
         setTestMode(v) { test = !!v; updateBlocker(); },
         get mode() { return mode; },
@@ -362,8 +328,9 @@ export function createMenus(ctx) {
         get tours() { return tours; },
         get testMode() { return test; },
         get simulate() { return mode === 'play' && !PAUSE_SCREENS.has(screen); },
-        get lightProbe() { return mode === 'denah' ? denah.lightFocus : camera; },
+        get lightProbe() { return camera; },
         get orbitAngle() { return orbitAngle; },
-        denah, root, blocker,
+        root, blocker,
     };
+    return self;
 }

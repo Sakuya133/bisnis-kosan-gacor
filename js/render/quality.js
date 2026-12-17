@@ -84,7 +84,8 @@ export function createQuality({ renderer, camera, sun, world }) {
         apply, update,
         // furnitur baru (R / replan) → bayangan perabot ikut preset
         afterFurnitureChange() { setFurnitureShadows(); requestShadowUpdate(); },
-        setDynamic(on) { dynamic = !!on; if (!dynamic) { scale = 1; applyPixelRatio(); } },
+        // jendela ukur fps dikosongkan saat diubah (sisa frame lambat sebelumnya tidak ikut menurunkan skala)
+        setDynamic(on) { dynamic = !!on; lowT = highT = acc = 0; frames = 0; if (!dynamic) { scale = 1; applyPixelRatio(); } },
         onChange(fn) { listeners.push(fn); },
         presets: Object.entries(CONFIG.QUALITY.PRESETS).map(([k, v]) => ({ key: k, label: v.label })),
     };
