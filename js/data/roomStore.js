@@ -9,7 +9,7 @@ import { CONFIG } from '../config.js';
 export const STATUS_LIST = ['tersedia', 'dipesan', 'terisi'];
 export const STATUS_LABEL = { tersedia: 'Tersedia', dipesan: 'Dipesan', terisi: 'Terisi' };
 export const PLACEHOLDER = { price: '[ISI HARGA]', date: '[ISI TANGGAL]', size: '[ISI UKURAN]', deposit: '[ISI DEPOSIT]' };
-export const ROOM_FIELDS = ['number', 'floor', 'type', 'price_month', 'price_week', 'deposit', 'status', 'available_from',
+export const ROOM_FIELDS = ['number', 'floor', 'type', 'price_month', 'deposit', 'status', 'available_from',
     'size_m2', 'facilities', 'notes'];
 
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
@@ -123,7 +123,6 @@ export function validateRoom(r, { strict = false } = {}) {
         if (!isNum(v) || (excl ? v <= min : v < min)) e.push(`${label} harus angka ${excl ? '>' : '≥'} ${min}`);
     };
     pos('price_month', 'harga per bulan', !strict);
-    pos('price_week', 'harga per minggu');
     pos('deposit', 'deposit', true, 0, false);
     pos('size_m2', 'ukuran (m²)');
     if (!STATUS_LIST.includes(r.status)) e.push(`status harus salah satu: ${STATUS_LIST.join(', ')}`);

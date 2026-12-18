@@ -81,8 +81,7 @@ export function createRoomCard({ store, menus, zones, world, time, denah, testMo
             <div class="rm-card" role="dialog" aria-label="Kamar ${esc(r.number)}">
                 <div class="rc-head"><span class="rm-title">Kamar ${esc(r.number)} · ${esc(typeLabel(r.type))}</span>${statusBadge(r.status)}
                     <button type="button" class="rc-x" data-rm="close" title="Tutup (Esc)">×</button></div>
-                <div class="rm-price">${esc(formatHarga(r.price_month))} <span>/ bulan</span>
-                    ${r.price_week ? `<span class="rm-week">· ${esc(formatHarga(r.price_week))} / minggu</span>` : ''}</div>
+                <div class="rm-price">${esc(formatHarga(r.price_month))} <span>/ bulan</span></div>
                 <div class="rm-grid">
                     <div><span>Lantai</span>${esc(r.floor)}</div>
                     <div><span>Ukuran</span>${r.size_m2 ? `${esc(String(r.size_m2).replace('.', ','))} m²` : esc(PLACEHOLDER.size)}</div>

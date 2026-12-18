@@ -131,7 +131,6 @@ export function createOwnerPanel({ store, menus, testMode = false }) {
                 <label>Status <select name="status">${STATUS_LIST.map((s) => `<option value="${s}" ${s === r.status ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`).join('')}</select></label>
                 <label>Tersedia mulai <input type="date" name="available_from" value="${esc(r.available_from || '')}"></label>
                 <label>Harga per bulan (Rp) <input type="text" name="price_month" inputmode="numeric" placeholder="mis. 1.500.000" value="${rp(r.price_month)}"></label>
-                <label>Harga per minggu (Rp, opsional) <input type="text" name="price_week" inputmode="numeric" placeholder="kosongkan bila tidak ada" value="${rp(r.price_week)}"></label>
                 <label>Deposit (Rp, 0 = tanpa deposit) <input type="text" name="deposit" inputmode="numeric" placeholder="kosongkan bila belum tahu" value="${rp(r.deposit)}"></label>
                 <label>Ukuran (m², opsional) <input type="text" name="size_m2" inputmode="decimal" placeholder="mis. 12,5" value="${esc(num(r.size_m2).replace('.', ','))}"></label>
                 <label class="op-wide">Fasilitas (satu per baris) <textarea name="facilities" rows="4">${esc(r.facilities.join('\n'))}</textarea></label>
@@ -155,7 +154,6 @@ export function createOwnerPanel({ store, menus, testMode = false }) {
             status: f.elements.status.value,
             available_from: f.elements.available_from.value || null,
             price_month: money('price_month', 'harga per bulan'),
-            price_week: money('price_week', 'harga per minggu'),
             deposit: money('deposit', 'deposit'),
             size_m2: (() => { const v = parseDecimal(f.elements.size_m2.value); if (Number.isNaN(v)) e.push('ukuran: tulis angka, mis. 12,5'); return Number.isNaN(v) ? undefined : v; })(),
             facilities: f.elements.facilities.value.split(/\n|,/).map((x) => x.trim()).filter(Boolean),
